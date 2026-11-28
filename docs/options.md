@@ -3,7 +3,7 @@
 [← Back to index](README.md)
 
 `/options` shows index option chains for **Nifty, Bank Nifty and Fin Nifty** from NSE's end-of-day
-F&O files: the chain, open-interest analysis and volatility. A strategy builder, downloadable datasets,
+F&O files: the chain, open-interest analysis, volatility and a strategy builder. Downloadable datasets,
 a strategy backtester and live data are planned next.
 
 ## Using it
@@ -37,6 +37,34 @@ a strategy backtester and live data are planned next.
   - the IV smile for the expiry (traded strikes only);
   - ATM IV over the cached days (the nearest expiry at least 2 days out);
   - the term structure (ATM IV per expiry).
+- **Strategy builder:**
+  - **Template…** fills a strategy around the ATM strike on the selected expiry:
+    - long call / put;
+    - bull and bear call/put spreads;
+    - long/short straddle and strangle;
+    - iron condor and iron butterfly;
+    - call/put ratio spreads;
+    - a call calendar, with its far leg on the next expiry.
+
+    Or add calls, puts and futures one by one.
+  - **Each leg:** buy/sell (click to flip), type, expiry, strike, lots, **entry** (defaults to that day's close
+    or settlement price, so edit it to your own fill), and **IV** (used to value a leg before its expiry; editable).
+  - **Summary:**
+    - net credit/debit;
+    - max profit and max loss at the first expiry ("Unlimited" when the payoff keeps sloping);
+    - breakevens (with % from spot);
+    - probability of profit;
+    - P&L now or on the target date;
+    - the combined Greeks: delta in ₹ per point, theta in ₹ per day, vega in ₹ per IV point.
+  - **Payoff chart:**
+    - a solid line at the first expiry, with profit shaded green and loss red;
+    - a dashed line on the target date;
+    - spot and breakeven markers, and hover for the P&L at any level.
+
+    **Days forward**, **IV ±** and **Range** reshape it.
+  - The legs are kept in the URL (`legs=…`), so a strategy survives a reload and can be shared as a link.
+    Switching the index clears them.
+  - No brokerage, taxes or margin yet. "Backtest this" arrives with the backtester.
 - **Settings › Options:** the **risk-free rate** used for IV and Greeks. Set it to the latest 91-day T-bill
   cut-off yield; the default is 5.5%.
 
@@ -68,6 +96,15 @@ shared link lands on the same view. The command palette lists the page and each 
   - vega: per 1 IV point.
 - **Max pain:** the expiry price at which the total intrinsic value of all open calls and puts is smallest.
 - **OI:** NSE reports it in shares (contracts × lot). Divide by the lot size for contracts.
+- **Strategy maths:** `frontend/src/lib/optionsMath.ts` holds the same Black-76 pricing as the backend, so a leg
+  entered at the close and valued now shows about ₹0. Details:
+  - **Valuation:** before the first expiry, legs are valued at their IV with the time left; at the first expiry, the
+    near legs sit at intrinsic value and later legs keep their time value (so a calendar curves).
+  - **Unlimited:** the payoff still slopes by more than 2% of the biggest leg's quantity far above spot. Otherwise max
+    profit/loss is taken over spot ±60% plus every strike exactly.
+  - **Probability of profit:** the lognormal chance that the first-expiry P&L is above 0, at the ATM IV. It's an
+    estimate, because real moves have fatter tails.
+  - **Self-check:** `node frontend/src/lib/optionsMath.selfcheck.ts`.
 - **Code:** `app/core/options_math.py` holds the pure functions; run it for its self-check.
   `app/routers/options.py` holds the endpoints:
   - `/api/options/status`;

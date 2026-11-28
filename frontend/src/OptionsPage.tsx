@@ -4,11 +4,13 @@
 //   Chain         the strike ladder: price, change, OI and its change, volume, IV, Greeks, buildup
 //   OI analysis   OI and change in OI by strike; PCR, max pain and total OI over the cached days
 //   Volatility    the IV smile, ATM IV over days and the term structure across expiries
+//   Builder       multi-leg strategies: payoff, breakevens, max profit/loss, POP, Greeks (OptionsBuilder)
 //
 // IV and Greeks are computed by the backend from closing prices against the forward the options
 // themselves imply (put-call parity), at the rate set in Settings > Options. They won't match a
 // broker's to the decimal - each picks its own rate and time convention.
 import { useMemo, useState } from 'react'
+import OptionsBuilder from './OptionsBuilder'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { SettingsIcon } from 'lucide-react'
@@ -32,6 +34,7 @@ import {
   TooltipTrigger,
 } from '@/design-system'
 import { compact, fmt, formatDate } from '@/lib/format'
+import { decodeLegs, encodeLegs } from '@/lib/optionsMath'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { cn } from '@/lib/utils'
 import type { OptionChain, OptionHistoryPoint, OptionSide, OptionUnderlying } from '@/services/api'
@@ -42,7 +45,7 @@ const OPTION_UNDERLYINGS: { id: OptionUnderlying; label: string }[] = [
   { id: 'BANKNIFTY', label: 'Bank Nifty' },
   { id: 'FINNIFTY', label: 'Fin Nifty' },
 ]
-export type OptionsTab = 'chain' | 'oi' | 'vol'
+export type OptionsTab = 'chain' | 'oi' | 'vol' | 'builder'
 
 const BUILDUP: Record<NonNullable<OptionSide['buildup']>, { label: string; short: string; tone: string }> = {
   long_buildup: {
@@ -102,6 +105,7 @@ export default function OptionsPage() {
     enabled: !!expiry,
   })
 
+  const legs = useMemo(() => decodeLegs(search.legs), [search.legs])
   const sync = status.data?.sync
   const noData = status.data && !status.data.latest
   return (
@@ -151,7 +155,7 @@ export default function OptionsPage() {
             <button
               key={x.id}
               type="button"
-              onClick={() => set({ u: x.id, expiry: undefined })}
+              onClick={() => set({ u: x.id, expiry: undefined, legs: x.id === u ? search.legs : undefined })}
               className={cn(
                 'rounded px-2.5 py-1 text-xs font-medium',
                 u === x.id ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground',
@@ -202,6 +206,7 @@ export default function OptionsPage() {
             <TabsTab value="chain">Chain</TabsTab>
             <TabsTab value="oi">OI analysis</TabsTab>
             <TabsTab value="vol">Volatility</TabsTab>
+            <TabsTab value="builder">Strategy builder</TabsTab>
             <TabsIndicator />
           </TabsList>
           {chain.error ? (
@@ -219,6 +224,15 @@ export default function OptionsPage() {
               </TabsPanel>
               <TabsPanel value="vol">
                 <VolTab c={chain.data} date={date} />
+              </TabsPanel>
+              <TabsPanel value="builder">
+                <OptionsBuilder
+                  c={chain.data}
+                  date={date}
+                  expiries={expiries}
+                  legs={legs}
+                  setLegs={(next) => set({ legs: next.length ? encodeLegs(next) : undefined })}
+                />
               </TabsPanel>
             </>
           )}

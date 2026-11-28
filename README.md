@@ -274,7 +274,10 @@ to guard rails you can see and control.
   cached in `local_data/fo_bhavcopy/`). Chain with OI, change in OI, volume, buildup tags, IV and Greeks
   (Black-76 on the forward implied by put-call parity, rate in Settings › Options); PCR, max pain, ATM
   straddle; OI and change in OI by strike; PCR / max pain / OI over days; IV smile, ATM IV history and
-  term structure. See [docs/options.md](docs/options.md).
+  term structure. **Strategy builder**: templates (spreads, straddles, strangles, iron condor/fly,
+  ratios, calendar) or hand-built legs; payoff at expiry and on a target date (days-forward and IV
+  sliders), breakevens, max profit/loss, probability of profit and the combined Greeks; legs kept in
+  the URL. See [docs/options.md](docs/options.md).
 - **Watchlists**: bookmark any tracked stock into named lists, move a stock
   between lists, filter the table by tab
 - A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Options, Chart,

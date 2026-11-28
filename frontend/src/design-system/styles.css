@@ -95,3 +95,18 @@
     letter-spacing: -0.02em;
   }
 }
+
+/* Native single-line selects: the browser paints its arrow at the inner edge of the border, and
+   padding can't move it. So the right border is widened (0.5rem, transparent, background still
+   paints under it) to inset the arrow, and the 1px frame is drawn as an inward outline instead.
+   Unlayered on purpose: beats Tailwind's `@layer utilities` (border-input, px-*). */
+select:not([multiple]):not([size]) {
+  border-color: transparent;
+  border-right-width: 0.5rem;
+  outline: 1px solid var(--input);
+  outline-offset: -1px;
+  padding-right: 0.5rem;
+}
+select:not([multiple]):not([size]):focus-visible {
+  outline-color: var(--ring);
+}

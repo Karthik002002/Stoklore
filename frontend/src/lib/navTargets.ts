@@ -99,6 +99,7 @@ export const OPTIONS_TABS = [
   { label: 'Options > Chain', tab: 'chain' },
   { label: 'Options > OI analysis', tab: 'oi' },
   { label: 'Options > Volatility', tab: 'vol' },
+  { label: 'Options > Strategy builder', tab: 'builder' },
 ] as const
 
 export const SIMULATION_MODES = [

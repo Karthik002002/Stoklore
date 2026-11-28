@@ -525,17 +525,19 @@ const earningsRoute = createRoute({
 // Strongest stocks in the strongest sectors (LeadersPage): RS rating, trend template, VCP scan and
 // sector rotation over the NSE bhavcopy history.
 // Index option chains, OI and volatility from NSE's EOD F&O bhavcopy (OptionsPage). Underlying,
-// expiry, end-of-day date and tab live in the URL so a reload or a shared link lands on the same view.
+// expiry, end-of-day date, tab and the builder's legs live in the URL so a reload or a shared link lands on the same view.
 const optionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/options',
   validateSearch: (
-    search: { u?: string; expiry?: string; date?: string; tab?: string } & SearchSchemaInput,
-  ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab } => ({
+    search: { u?: string; expiry?: string; date?: string; tab?: string; legs?: string } & SearchSchemaInput,
+  ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab; legs?: string } => ({
     u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
     expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
     date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
-    tab: search.tab === 'oi' || search.tab === 'vol' ? search.tab : 'chain',
+    tab: search.tab === 'oi' || search.tab === 'vol' || search.tab === 'builder' ? search.tab : 'chain',
+    // the strategy builder's legs (lib/optionsMath.ts encodeLegs) - decoded and validated there
+    legs: typeof search.legs === 'string' && search.legs.length < 2000 ? search.legs : undefined,
   }),
   component: OptionsPage,
 })

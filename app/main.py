@@ -20,6 +20,7 @@ from app.core import paper
 from app.core.config import UPLOAD_DIR
 from app.routers import router
 from app.routers import microcaps as microcaps_router
+from app.routers import options as options_router
 from app.routers import strength as strength_router
 from app.services import engine_jobs
 from app.services.jobs import (
@@ -70,6 +71,8 @@ def _startup():
     # Weekly microcap universe pull (screener fundamentals + strength + shareholding) - see
     # app/routers/microcaps.py. Idle without a screener.in session cookie.
     microcaps_router.start()
+    # Fetches each evening's NSE F&O bhavcopy for the /options page - see app/routers/options.py.
+    options_router.start()
 
 
 # --- the login gate ------------------------------------------------------------------------------

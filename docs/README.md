@@ -20,6 +20,7 @@ why it exists, see the main [README](../README.md) — these docs are the
 - [Holdings](holdings.md)
 - [Promoter shareholding](shareholding.md)
 - [Microcap universe](microcaps.md)
+- [Options](options.md) — index option chains, OI analysis and volatility (EOD)
 - [Backtesting — Auto](backtesting-auto.md) *(currently disabled, see the doc)*
 - [Backtesting — Manual (Trade Journal)](backtesting-manual.md)
 - [Bar Replay](bar-replay.md)

@@ -2712,3 +2712,89 @@ export const importCas = (file: File, password: string) => {
 }
 export const linkTradeAccount = (accountId: number) =>
   sendJson(`/api/finance/link-trade-account/${accountId}`, 'POST') as Promise<{ id: number }>
+
+// --- /options: index option chains from NSE's EOD F&O bhavcopy (app/routers/options.py) ----------
+
+export type OptionUnderlying = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY'
+export type OptionSide = {
+  price: number | null
+  change: number | null
+  oi: number | null
+  oi_change: number | null
+  volume: number | null
+  traded: boolean
+  iv: number | null
+  buildup: 'long_buildup' | 'short_buildup' | 'short_covering' | 'long_unwinding' | null
+  delta?: number
+  gamma?: number
+  theta?: number
+  vega?: number
+}
+export type OptionChain = {
+  underlying: OptionUnderlying
+  date: string
+  rate: number
+  expiry: string
+  dte: number
+  lot: number | null
+  spot: number | null
+  future: number | null
+  forward: number | null
+  forward_source: 'parity' | 'future' | 'carry' | null
+  atm: number | null
+  atm_iv: number | null
+  straddle: number | null
+  pcr_oi: number | null
+  pcr_volume: number | null
+  max_pain: number | null
+  ce_oi: number
+  pe_oi: number
+  ce_volume: number
+  pe_volume: number
+  rows: { strike: number; ce: OptionSide | null; pe: OptionSide | null }[]
+}
+export type OptionsStatus = {
+  days: string[]
+  latest: string | null
+  sync: { running: boolean; done: number; total: number; errors: number; last_error: string | null }
+  underlyings: OptionUnderlying[]
+  rate: number
+}
+export type OptionHistoryPoint = Pick<
+  OptionChain,
+  'spot' | 'future' | 'atm' | 'atm_iv' | 'straddle' | 'pcr_oi' | 'pcr_volume' | 'max_pain' | 'ce_oi' | 'pe_oi' | 'dte' | 'expiry'
+> & { date: string }
+
+const q = (params: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString()
+
+export const getOptionsStatus = () => fetch('/api/options/status').then(json<OptionsStatus>)
+export const getOptionUnderlyings = (date?: string) =>
+  fetch(`/api/options/underlyings?${q({ date })}`).then(
+    json<{
+      date: string
+      underlyings: {
+        underlying: OptionUnderlying
+        spot: number | null
+        expiries: { expiry: string; dte: number; lot: number | null }[]
+      }[]
+    }>,
+  )
+export const getOptionChain = (u: OptionUnderlying, expiry?: string, date?: string) =>
+  fetch(`/api/options/chain?${q({ u, expiry, date })}`).then(json<OptionChain>)
+export const getOptionHistory = (u: OptionUnderlying, expiry?: string) =>
+  fetch(`/api/options/history?${q({ u, expiry })}`).then(
+    json<{ underlying: OptionUnderlying; expiry: string | null; points: OptionHistoryPoint[] }>,
+  )
+export const getOptionTerm = (u: OptionUnderlying, date?: string) =>
+  fetch(`/api/options/term?${q({ u, date })}`).then(
+    json<{ underlying: OptionUnderlying; date: string; points: { expiry: string; dte: number; atm_iv: number }[] }>,
+  )
+export const getOptionsSettings = () =>
+  fetch('/api/settings/options').then(json<{ risk_free_rate: number; default: number }>)
+export const setOptionsSettings = (risk_free_rate: number) =>
+  fetch('/api/settings/options', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ risk_free_rate }),
+  }).then(json<{ risk_free_rate: number; default: number }>)

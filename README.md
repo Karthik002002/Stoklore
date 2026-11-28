@@ -269,9 +269,15 @@ to guard rails you can see and control.
 - Tracked-stocks table (every scraped symbol plus everything on a watchlist,
   report or not) with live price + day change, refreshed via a shared
   TTL cache (`stock_cache`) instead of hitting Yahoo Finance on every request
+- **Options** (`/options`, Discover menu) — Nifty, Bank Nifty and Fin Nifty option chains from NSE's
+  end-of-day F&O bhavcopy (the last ~6 weeks fetched once in the background, then one file each evening;
+  cached in `local_data/fo_bhavcopy/`). Chain with OI, change in OI, volume, buildup tags, IV and Greeks
+  (Black-76 on the forward implied by put-call parity, rate in Settings › Options); PCR, max pain, ATM
+  straddle; OI and change in OI by strike; PCR / max pain / OI over days; IV smile, ATM IV history and
+  term structure. See [docs/options.md](docs/options.md).
 - **Watchlists**: bookmark any tracked stock into named lists, move a stock
   between lists, filter the table by tab
-- A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Chart,
+- A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Options, Chart,
   Scans), **Research** (Events, Top news, Shareholding), **Trade** (Paper, Live, Holdings, Book risk,
   Alerts), **Review** (Backtesting, Bar Replay, Trade Simulation, Net worth & goals), **Automate** (Algo engine,
   Workflows, Agent, Dashboards) - each opening its pages in a menu on hover (or click); the group

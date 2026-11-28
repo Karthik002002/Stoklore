@@ -16,6 +16,7 @@ import {
   TargetIcon,
   TrendingUpIcon,
   TrophyIcon,
+  SigmaIcon,
   GemIcon,
   CalendarClockIcon,
   UsersIcon,
@@ -32,6 +33,7 @@ export const PAGES: { icon: typeof LayoutDashboardIcon; label: string; to: LinkP
   { icon: LayoutDashboardIcon, label: 'Stocks', to: '/' },
   { icon: ChartLineIcon, label: 'Chart', to: '/chart' },
   { icon: TrophyIcon, label: 'Leaders', to: '/leaders' },
+  { icon: SigmaIcon, label: 'Options', to: '/options' },
   { icon: GemIcon, label: 'Microcaps', to: '/microcaps' },
   { icon: CalendarClockIcon, label: 'Earnings', to: '/earnings' },
   { icon: SettingsIcon, label: 'Settings', to: '/settings' },
@@ -92,6 +94,13 @@ export const ENGINE_TABS = [
   { label: 'Algo engine > Jobs', tab: 'jobs' },
 ]
 
+// Mirrors OptionsPage's tabs (router.tsx's optionsRoute `tab`).
+export const OPTIONS_TABS = [
+  { label: 'Options > Chain', tab: 'chain' },
+  { label: 'Options > OI analysis', tab: 'oi' },
+  { label: 'Options > Volatility', tab: 'vol' },
+] as const
+
 export const SIMULATION_MODES = [
   { label: 'Trade Simulation > Single account', mode: 'single' },
   { label: 'Trade Simulation > Multiple accounts', mode: 'multiple' },
@@ -127,6 +136,7 @@ export const SETTINGS_TABS = [
   { label: 'Settings > Paper accounts', tab: 'paper-accounts' },
   { label: 'Settings > Algo engine', tab: 'engine' },
   { label: 'Settings > Chart templates', tab: 'chart-templates' },
+  { label: 'Settings > Options', tab: 'options' },
 ]
 
 // KEEP THIS FILE IN SYNC. It is the app's own index of itself: a new route, page tab or
@@ -167,6 +177,7 @@ export const NAV_TARGETS: NavTarget[] = [
     to: '/finance' as LinkProps['to'],
     search: { view: t.view },
   })),
+  ...OPTIONS_TABS.map((t) => ({ label: t.label, to: '/options' as LinkProps['to'], search: { tab: t.tab } })),
   ...SETTINGS_TABS.map((t) => ({
     label: t.label,
     to: '/settings' as LinkProps['to'],

@@ -23,6 +23,7 @@ import {
   IconRefresh,
   IconTrendingUp,
   IconTrophy,
+  IconChartDots3,
   IconDiamond,
   IconCalendarEvent,
   IconUsersGroup,
@@ -82,6 +83,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: '/', icon: IconLayoutDashboard, label: 'Stocks' },
       { to: '/leaders', icon: IconTrophy, label: 'Leaders' },
+      { to: '/options', icon: IconChartDots3, label: 'Options' },
       { to: '/microcaps', icon: IconDiamond, label: 'Microcaps' },
       { to: '/chart', icon: IconChartLine, label: 'Chart' },
       { to: '/scans', icon: IconScan, label: 'Scans' },

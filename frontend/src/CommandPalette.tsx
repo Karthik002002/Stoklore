@@ -75,6 +75,7 @@ import {
   PAPER_TABS,
   SETTINGS_TABS,
   SIMULATION_MODES,
+  OPTIONS_TABS,
   WORKFLOW_PAGES,
 } from '@/lib/navTargets'
 import { askInChat } from './ChatWidget'
@@ -169,6 +170,7 @@ const PAGE_HINTS: Record<string, string> = {
   Stocks: 'Indices, watchlist, screener',
   Chart: 'Full chart with indicators',
   Leaders: 'Top relative strength',
+  Options: 'Index option chains, OI, IV',
   Microcaps: 'Microcap universe',
   Earnings: 'Results calendar',
   Settings: 'Accounts, models, brokers',
@@ -466,6 +468,7 @@ export default function CommandPalette() {
       ...PAPER_TABS.map((t) => tab(t.label, IconFolders, '/paper', { view: t.view })),
       ...ENGINE_TABS.map((t) => tab(t.label, IconFolders, '/engine', { tab: t.tab })),
       ...SIMULATION_MODES.map((m) => tab(m.label, IconFolders, '/simulation', { mode: m.mode })),
+      ...OPTIONS_TABS.map((t) => tab(t.label, IconFolders, '/options', { tab: t.tab })),
       ...FINANCE_TABS.map((t) => tab(t.label, IconFolders, '/finance', { view: t.view })),
       ...WORKFLOW_PAGES.map((t) => tab(t.label, IconSitemap, t.to)),
       {

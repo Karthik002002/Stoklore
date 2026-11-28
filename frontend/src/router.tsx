@@ -25,6 +25,9 @@ import Holdings from './Holdings'
 import PaperTrading from './paper/PaperTrading'
 import EarningsPage from './EarningsPage'
 import LeadersPage from './LeadersPage'
+import OptionsPage from './OptionsPage'
+import type { OptionsTab } from './OptionsPage'
+import type { OptionUnderlying } from './services/api'
 import MicrocapsPage from './MicrocapsPage'
 import RiskPage from './RiskPage'
 import ChartPage from './ChartPage'
@@ -74,6 +77,7 @@ const SETTINGS_TABS = [
   'paper-accounts',
   'engine',
   'chart-templates',
+  'options',
 ] as const
 
 // Settings is its own page (/settings?tab=). `settings` stays on the root route only so a link from
@@ -520,6 +524,22 @@ const earningsRoute = createRoute({
 
 // Strongest stocks in the strongest sectors (LeadersPage): RS rating, trend template, VCP scan and
 // sector rotation over the NSE bhavcopy history.
+// Index option chains, OI and volatility from NSE's EOD F&O bhavcopy (OptionsPage). Underlying,
+// expiry, end-of-day date and tab live in the URL so a reload or a shared link lands on the same view.
+const optionsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/options',
+  validateSearch: (
+    search: { u?: string; expiry?: string; date?: string; tab?: string } & SearchSchemaInput,
+  ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab } => ({
+    u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
+    expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
+    date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
+    tab: search.tab === 'oi' || search.tab === 'vol' ? search.tab : 'chain',
+  }),
+  component: OptionsPage,
+})
+
 const leadersRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/leaders',
@@ -653,6 +673,7 @@ const routeTree = rootRoute.addChildren([
   chartRoute,
   riskRoute,
   leadersRoute,
+  optionsRoute,
   microcapsRoute,
   earningsRoute,
   settingsRoute,

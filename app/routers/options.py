@@ -14,11 +14,12 @@ import math
 import threading
 import time
 from datetime import date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core import db, fo_bhavcopy as fb, options_math as om
+from app.core import db, fo_bhavcopy as fb, options_backtest as ob, options_datasets as ods, options_math as om
 
 router = APIRouter(tags=["options"])
 
@@ -34,11 +35,12 @@ def rate_pct():
         return DEFAULT_RATE
 
 
-def _mark(r):
-    """The contract's price for the day (see module docstring)."""
+def _mark(r, expiry_day=False):
+    """The contract's price for the day (see module docstring). On expiry day the file's settle column
+    holds the underlying's settlement price, not the option's, so only the close is used."""
     if r["volume"] and r["close"]:
         return r["close"]
-    return r["settle"] or r["close"] or None
+    return (r["close"] or None) if expiry_day else (r["settle"] or r["close"] or None)
 
 
 def _day(d):
@@ -88,7 +90,7 @@ def _chain(rows, asof, expiry, r):
         fwd, fwd_src = om.forward(spot, r, t, _mark(fut) if fut else None), "future" if fut else "carry"
     by = {}
     for x in opts:
-        price = _mark(x)
+        price = _mark(x, asof == expiry)
         prev = x["prev_close"]
         iv = om.implied_vol(x["type"], price, fwd, x["strike"], t, r) if fwd and price else None
         g = om.greeks(x["type"], fwd, x["strike"], t, r, iv, spot) if iv else None
@@ -210,6 +212,71 @@ def term(u: str, date: str | None = None):
         if c and c["atm_iv"]:
             pts.append({"expiry": e.isoformat(), "dte": c["dte"], "atm_iv": c["atm_iv"], "ce_oi": c["ce_oi"], "pe_oi": c["pe_oi"]})
     return {"underlying": u, "date": asof.isoformat(), "points": pts}
+
+
+@router.get("/api/options/datasets")
+def datasets():
+    return ods.status()
+
+
+class DatasetPick(BaseModel):
+    underlying: str
+    years: list[int] = Field(min_length=1, max_length=40)
+
+
+@router.post("/api/options/datasets/download")
+def datasets_download(body: DatasetPick):
+    if body.underlying not in ods.UNDERLYINGS:
+        raise HTTPException(status_code=400, detail=f"underlying must be one of {', '.join(ods.UNDERLYINGS)}")
+    return ods.download([(body.underlying, y) for y in body.years])
+
+
+@router.delete("/api/options/datasets/{u}/{year}")
+def datasets_delete(u: str, year: int):
+    if u not in ods.UNDERLYINGS:
+        raise HTTPException(status_code=400, detail="unknown underlying")
+    ods.delete(u, year)
+    return ods.status()
+
+
+class BacktestLeg(BaseModel):
+    side: Literal["buy", "sell"]
+    type: Literal["CE", "PE"]
+    offset: int = Field(ge=-40, le=40)  # strikes from the ATM, + is higher
+    lots: int = Field(ge=1, le=50)
+
+
+class Backtest(BaseModel):
+    underlying: str
+    source: Literal["rissin", "bhavcopy"] = "rissin"
+    start: date | None = None
+    end: date | None = None
+    expiry: Literal["weekly", "monthly"] = "weekly"
+    entry_dte: int = Field(ge=0, le=60)  # calendar days before expiry
+    legs: list[BacktestLeg] = Field(min_length=1, max_length=8)
+    target_pct: float | None = Field(default=None, gt=0, le=1000)  # of the net premium
+    stop_pct: float | None = Field(default=None, gt=0, le=1000)
+    max_days: int | None = Field(default=None, ge=1, le=60)
+    slippage_pct: float = Field(default=0.5, ge=0, le=10)
+    cost_per_order: float = Field(default=20, ge=0, le=1000)
+    min_volume: int = Field(default=1, ge=0)
+    lot: int = Field(default=75, ge=1, le=10000)
+
+
+@router.post("/api/options/backtest")
+def backtest(body: Backtest):
+    u = _underlying(body.underlying)
+    span = ods.first_last(body.source, u)
+    if not span:
+        raise HTTPException(status_code=404, detail=f"No {u} history installed - download some on the Datasets tab")
+    start, end = max(body.start or span[0], span[0]), min(body.end or span[1], span[1])
+    if start > end:
+        raise HTTPException(status_code=400, detail=f"The installed {u} data covers {span[0]} to {span[1]}")
+    t0 = time.time()
+    days = ods.days(body.source, u, start, end, body.entry_dte)
+    out = ob.run(days, body.model_dump())
+    return {"underlying": u, "source": body.source, "start": start.isoformat(), "end": end.isoformat(),
+            "days": len(days), "seconds": round(time.time() - t0, 2), **out}
 
 
 class OptionsSettings(BaseModel):

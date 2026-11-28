@@ -535,7 +535,7 @@ const optionsRoute = createRoute({
     u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
     expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
     date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
-    tab: search.tab === 'oi' || search.tab === 'vol' || search.tab === 'builder' ? search.tab : 'chain',
+    tab: (['oi', 'vol', 'builder', 'backtest', 'datasets'] as const).find((t) => t === search.tab) ?? 'chain',
     // the strategy builder's legs (lib/optionsMath.ts encodeLegs) - decoded and validated there
     legs: typeof search.legs === 'string' && search.legs.length < 2000 ? search.legs : undefined,
   }),

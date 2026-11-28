@@ -10,7 +10,9 @@
 // themselves imply (put-call parity), at the rate set in Settings > Options. They won't match a
 // broker's to the decimal - each picks its own rate and time convention.
 import { useMemo, useState } from 'react'
+import OptionsBacktest from './OptionsBacktest'
 import OptionsBuilder from './OptionsBuilder'
+import OptionsDatasets from './OptionsDatasets'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { SettingsIcon } from 'lucide-react'
@@ -45,7 +47,7 @@ const OPTION_UNDERLYINGS: { id: OptionUnderlying; label: string }[] = [
   { id: 'BANKNIFTY', label: 'Bank Nifty' },
   { id: 'FINNIFTY', label: 'Fin Nifty' },
 ]
-export type OptionsTab = 'chain' | 'oi' | 'vol' | 'builder'
+export type OptionsTab = 'chain' | 'oi' | 'vol' | 'builder' | 'backtest' | 'datasets'
 
 const BUILDUP: Record<NonNullable<OptionSide['buildup']>, { label: string; short: string; tone: string }> = {
   long_buildup: {
@@ -188,7 +190,17 @@ export default function OptionsPage() {
         </div>
       </div>
 
-      {status.isPending || (unders.isPending && !noData) ? (
+      {search.tab === 'backtest' || search.tab === 'datasets' ? (
+        <Tabs value={search.tab} onValueChange={(next) => set({ tab: next as OptionsTab })}>
+          <TabList />
+          <TabsPanel value="backtest">
+            <OptionsBacktest u={u} lot={chain.data?.lot} />
+          </TabsPanel>
+          <TabsPanel value="datasets">
+            <OptionsDatasets />
+          </TabsPanel>
+        </Tabs>
+      ) : status.isPending || (unders.isPending && !noData) ? (
         <Spinner />
       ) : noData ? (
         <EmptyState
@@ -202,13 +214,7 @@ export default function OptionsPage() {
         />
       ) : (
         <Tabs value={search.tab} onValueChange={(next) => set({ tab: next as OptionsTab })}>
-          <TabsList>
-            <TabsTab value="chain">Chain</TabsTab>
-            <TabsTab value="oi">OI analysis</TabsTab>
-            <TabsTab value="vol">Volatility</TabsTab>
-            <TabsTab value="builder">Strategy builder</TabsTab>
-            <TabsIndicator />
-          </TabsList>
+          <TabList />
           {chain.error ? (
             <p className="mt-3 text-sm text-down">{chain.error.message}</p>
           ) : !chain.data ? (
@@ -239,6 +245,21 @@ export default function OptionsPage() {
         </Tabs>
       )}
     </div>
+  )
+}
+
+// Backtest and Datasets don't need the day's chain, so they render outside its loading states.
+function TabList() {
+  return (
+    <TabsList>
+      <TabsTab value="chain">Chain</TabsTab>
+      <TabsTab value="oi">OI analysis</TabsTab>
+      <TabsTab value="vol">Volatility</TabsTab>
+      <TabsTab value="builder">Strategy builder</TabsTab>
+      <TabsTab value="backtest">Backtest</TabsTab>
+      <TabsTab value="datasets">Datasets</TabsTab>
+      <TabsIndicator />
+    </TabsList>
   )
 }
 
@@ -464,7 +485,7 @@ type Series = {
 }
 
 /** Lines over shared x labels, own y scale, legend on top. Nulls break the line. */
-function LineChart({
+export function LineChart({
   labels,
   series,
   height = 180,

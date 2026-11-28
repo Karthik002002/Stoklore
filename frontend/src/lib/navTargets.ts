@@ -100,6 +100,8 @@ export const OPTIONS_TABS = [
   { label: 'Options > OI analysis', tab: 'oi' },
   { label: 'Options > Volatility', tab: 'vol' },
   { label: 'Options > Strategy builder', tab: 'builder' },
+  { label: 'Options > Backtest', tab: 'backtest' },
+  { label: 'Options > Datasets', tab: 'datasets' },
 ] as const
 
 export const SIMULATION_MODES = [

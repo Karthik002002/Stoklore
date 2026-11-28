@@ -3,8 +3,8 @@
 [← Back to index](README.md)
 
 `/options` shows index option chains for **Nifty, Bank Nifty and Fin Nifty** from NSE's end-of-day
-F&O files: the chain, open-interest analysis, volatility and a strategy builder. Downloadable datasets,
-a strategy backtester and live data are planned next.
+F&O files: the chain, open-interest analysis, volatility, a strategy builder, and an end-of-day strategy
+backtester over open history you download on request. Live data is planned next.
 
 ## Using it
 
@@ -64,7 +64,39 @@ a strategy backtester and live data are planned next.
     **Days forward**, **IV ±** and **Range** reshape it.
   - The legs are kept in the URL (`legs=…`), so a strategy survives a reload and can be shared as a link.
     Switching the index clears them.
-  - No brokerage, taxes or margin yet. "Backtest this" arrives with the backtester.
+  - No brokerage, taxes or margin.
+- **Datasets:** history for the backtester, downloaded only when you ask:
+  - **Open dataset** ([`rissin/nse-options-intraday`](https://huggingface.co/datasets/rissin/nse-options-intraday),
+    its end-of-day part): every contract's close, settle price, volume and OI per day, from the exchange's F&O
+    files. Nifty from 2001 and Bank Nifty from 2005, one file per index per year (about 150 MB for everything).
+    Click years to select them (or **select missing**), then **Download** or **Delete**. A year re-published
+    upstream shows **↻** and can be fetched again. There's no open Fin Nifty history.
+  - **Exchange files:** the ~6 weeks the chain already caches, for all three indices.
+- **Backtest:** one trade per expiry cycle.
+  - **Data** (open dataset or exchange files) and an optional **From / To** range; the default is everything installed.
+  - **Expiry:** every listed expiry, or the last one in each month.
+  - **Enter N days before:** the first trading day on or after expiry − N calendar days, at the close.
+  - **Legs:** buy/sell, call/put, strikes from the ATM (+ is higher, so −2 is a put two strikes below), and lots.
+    Templates: short straddle/strangle, iron condor/fly, long straddle, bull call and bear put spreads.
+  - **Exits**, checked on each later close in this order:
+    1. stop, as a % of the net premium;
+    2. target, as a % of the net premium;
+    3. max days held;
+    4. otherwise, cash settlement at intrinsic value on expiry day.
+  - **Costs:**
+    - slippage % on every entry and early exit;
+    - ₹ per order per leg (settlement is free);
+    - lot size (one value for every year);
+    - min volume (a cycle is skipped when a leg barely traded on the entry day).
+  - **Results:**
+    - trades and skipped cycles;
+    - win rate, net P&L after costs, expectancy;
+    - average win and loss, max drawdown, best and worst trade;
+    - P&L by year;
+    - an equity and drawdown chart;
+    - every trade, with its legs, fills and worst daily mark.
+
+    The form is remembered in this browser.
 - **Settings › Options:** the **risk-free rate** used for IV and Greeks. Set it to the latest 91-day T-bill
   cut-off yield; the default is 5.5%.
 
@@ -105,6 +137,15 @@ shared link lands on the same view. The command palette lists the page and each 
   - **Probability of profit:** the lognormal chance that the first-expiry P&L is above 0, at the ATM IV. It's an
     estimate, because real moves have fatter tails.
   - **Self-check:** `node frontend/src/lib/optionsMath.selfcheck.ts`.
+- **Backtest engine** (`app/core/options_backtest.py`, pure, run it for its self-check):
+  - **No look-ahead:** the ATM comes from the entry day's own chain. That's spot when the file has it, else the
+    put-call-parity forward of the traded strikes (the open dataset has no spot).
+  - **Marks:** the close if the contract traded, else the settle price. On expiry day the settle column holds the
+    index's settlement (or 0 in old files), so a leg settles at intrinsic value against that, falling back to parity.
+  - **Missing data:** a day with no price carries the last one forward and is counted. A cycle whose data ends
+    before its expiry is skipped as incomplete.
+  - **Data:** `app/core/options_datasets.py` downloads to `local_data/options_data/rissin/<INDEX>/<YEAR>.parquet`
+    (gitignored, size-checked) and reads it with DuckDB. Only huggingface.co is fetched.
 - **Code:** `app/core/options_math.py` holds the pure functions; run it for its self-check.
   `app/routers/options.py` holds the endpoints:
   - `/api/options/status`;
@@ -112,11 +153,26 @@ shared link lands on the same view. The command palette lists the page and each 
   - `/api/options/chain`;
   - `/api/options/history`;
   - `/api/options/term`;
+  - `/api/options/datasets` (GET; `download` POST; `{index}/{year}` DELETE);
+  - `/api/options/backtest` (POST);
   - `/api/settings/options`.
 
 ## Limits
 
 - **End of day only:** no live chain yet.
-- **History** is the last ~6 weeks. Longer history will come from downloadable datasets.
+- **History** on the chain pages is the last ~6 weeks. Longer history is for the backtester only, via Datasets.
+- **The backtest is end of day:** a stop hit during the day and recovered by the close isn't seen, and every
+  entry and exit is at a close. The open dataset ends mid-2026 and the exchange files start ~6 weeks back, so
+  there's a gap between them; each run uses one source, never a silent mix.
+- **The backtest uses one lot size for every year** (the open dataset has none), so ₹ figures for old years
+  are at today's lot. Points per trade are exact.
+- **Not in the backtester yet:**
+  - custom dataset URLs and uploads;
+  - the exchange's pre-July-2024 file layout;
+  - strike selection by delta or premium;
+  - parameter sweeps;
+  - sending results to Monte Carlo;
+  - "Backtest this" from the builder;
+  - statutory charges itemised (one ₹-per-order figure stands in).
 - **IV and Greeks won't match a broker's to the decimal.** Each picks its own rate, forward and time convention.
 - **Stock options** aren't covered yet.

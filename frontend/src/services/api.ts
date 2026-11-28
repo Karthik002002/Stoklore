@@ -2798,3 +2798,96 @@ export const setOptionsSettings = (risk_free_rate: number) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ risk_free_rate }),
   }).then(json<{ risk_free_rate: number; default: number }>)
+
+// /options?tab=datasets|backtest - open option history on request and the EOD strategy backtester
+export type OptionDatasetFile = {
+  underlying: 'NIFTY' | 'BANKNIFTY'
+  year: number
+  size: number | null
+  installed: boolean
+  installed_size: number | null
+  stale: boolean
+}
+export type OptionDatasets = {
+  repo: string
+  page: string
+  licence: string
+  reachable: boolean
+  files: OptionDatasetFile[]
+  coverage: Record<string, { first: string; last: string } | null>
+  job: { running: boolean; done: number; total: number; current: string | null; error: string | null }
+  bhavcopy: { days: number; first: string | null; last: string | null }
+}
+export const getOptionDatasets = () => fetch('/api/options/datasets').then(json<OptionDatasets>)
+export const downloadOptionDataset = (underlying: string, years: number[]) =>
+  fetch('/api/options/datasets/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ underlying, years }),
+  }).then(json<OptionDatasets['job']>)
+export const deleteOptionDataset = (underlying: string, year: number) =>
+  fetch(`/api/options/datasets/${underlying}/${year}`, { method: 'DELETE' }).then(json<OptionDatasets>)
+
+export type BacktestLeg = { side: 'buy' | 'sell'; type: 'CE' | 'PE'; offset: number; lots: number }
+export type OptionBacktestRequest = {
+  underlying: OptionUnderlying
+  source: 'rissin' | 'bhavcopy'
+  start?: string
+  end?: string
+  expiry: 'weekly' | 'monthly'
+  entry_dte: number
+  legs: BacktestLeg[]
+  target_pct?: number | null
+  stop_pct?: number | null
+  max_days?: number | null
+  slippage_pct: number
+  cost_per_order: number
+  min_volume: number
+  lot: number
+}
+export type OptionBacktestTrade = {
+  entry_date: string
+  exit_date: string
+  expiry: string
+  reason: 'expiry' | 'stop' | 'target' | 'days'
+  days: number
+  underlying: number
+  legs: (Omit<BacktestLeg, 'offset'> & { strike: number; entry: number; exit: number })[]
+  premium: number
+  points: number
+  mae: number
+  costs: number
+  pnl: number
+}
+export type OptionBacktestResult = {
+  underlying: OptionUnderlying
+  source: string
+  start: string
+  end: string
+  days: number
+  seconds: number
+  trades: OptionBacktestTrade[]
+  skipped: Record<'no_entry' | 'no_strike' | 'illiquid' | 'incomplete', number>
+  warnings: number
+  summary: {
+    trades: number
+    wins: number
+    win_rate: number | null
+    avg_win: number | null
+    avg_loss: number | null
+    expectancy: number | null
+    total: number
+    max_drawdown: number
+    best: number | null
+    worst: number | null
+    costs: number
+    by_year: Record<string, number>
+    equity: { date: string; equity: number; drawdown: number }[]
+  }
+}
+export const runOptionBacktest = (body: OptionBacktestRequest) =>
+  fetch('/api/options/backtest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(json<OptionBacktestResult>)

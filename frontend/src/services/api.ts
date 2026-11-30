@@ -2831,7 +2831,7 @@ export const deleteOptionDataset = (underlying: string, year: number) =>
 export type BacktestLeg = { side: 'buy' | 'sell'; type: 'CE' | 'PE'; offset: number; lots: number }
 export type OptionBacktestRequest = {
   underlying: OptionUnderlying
-  source: 'rissin' | 'bhavcopy'
+  source: 'rissin' | 'bhavcopy' | `custom:${string}`
   start?: string
   end?: string
   expiry: 'weekly' | 'monthly'
@@ -2891,3 +2891,72 @@ export const runOptionBacktest = (body: OptionBacktestRequest) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   }).then(json<OptionBacktestResult>)
+
+// Custom dataset URLs (app/core/options_sources.py)
+export type SourceFile = { path: string; url: string; size: number | null }
+export type SourceMappingField =
+  | 'date'
+  | 'expiry'
+  | 'strike'
+  | 'option_type'
+  | 'close'
+  | 'settle'
+  | 'volume'
+  | 'oi'
+  | 'underlying'
+  | 'spot'
+  | 'granularity'
+export type SourceMapping = Partial<Record<SourceMappingField, string | null>>
+export type ResolvedSource = {
+  kind: 'huggingface' | 'zenodo' | 'github' | 'direct'
+  name: string
+  licence: string | null
+  gated: boolean
+  version: string | null
+  files: SourceFile[]
+  skipped: number
+}
+export type SourcePreview = { columns: string[]; types: string[]; rows: (string | null)[][]; mapping: SourceMapping }
+export type CustomSource = {
+  id: string
+  name: string
+  url: string
+  kind: string | null
+  licence: string | null
+  version: string | null
+  files: SourceFile[]
+  mapping: SourceMapping
+  underlying: OptionUnderlying | null
+  enabled: boolean
+  created: string
+  synced: string | null
+  report: { path: string; rows?: number; kept?: number; dropped?: number; error?: string }[] | null
+  coverage?: Record<string, { first: string; last: string; days: number }>
+  update: { checked: string; changed: string[]; gone: string[]; new_version: boolean } | null
+  disk: number
+  job: { running: boolean; done: number; total: number; current: string | null; error: string | null } | null
+}
+export type SourceDefinition = Pick<
+  CustomSource,
+  'name' | 'url' | 'kind' | 'licence' | 'version' | 'files' | 'mapping'
+> & {
+  underlying?: OptionUnderlying | null
+}
+const optionsSend = <T>(url: string, body?: unknown, method = 'POST') =>
+  fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(json<T>)
+export const resolveSource = (url: string) => optionsSend<ResolvedSource>('/api/options/sources/resolve', { url })
+export const previewSource = (file: SourceFile) => optionsSend<SourcePreview>('/api/options/sources/preview', { file })
+export const getSources = () => fetch('/api/options/sources').then(json<CustomSource[]>)
+export const createSource = (d: SourceDefinition) => optionsSend<CustomSource>('/api/options/sources', d)
+export const patchSource = (
+  id: string,
+  d: Partial<Pick<CustomSource, 'name' | 'enabled' | 'mapping' | 'underlying'>>,
+) => optionsSend<CustomSource>(`/api/options/sources/${id}`, d, 'PATCH')
+export const checkSource = (id: string) =>
+  optionsSend<NonNullable<CustomSource['update']>>(`/api/options/sources/${id}/check`)
+export const syncSource = (id: string) => optionsSend<CustomSource['job']>(`/api/options/sources/${id}/sync`)
+export const deleteSource = (id: string) => optionsSend<CustomSource[]>(`/api/options/sources/${id}`, undefined, 'DELETE')

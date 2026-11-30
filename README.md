@@ -279,8 +279,10 @@ to guard rails you can see and control.
   sliders), breakevens, max profit/loss, probability of profit and the combined Greeks; legs kept in
   the URL. **Backtester** (end of day): one trade per expiry, entered N days out with legs counted from the
   ATM, stop / target / days-held exits, slippage and per-order costs; trades, equity and drawdown, P&L by
-  year. History is downloaded on request from an open dataset (Nifty from 2001, Bank Nifty from 2005) on a
-  Datasets tab. See [docs/options.md](docs/options.md).
+  year. History is downloaded on request from an open dataset (Nifty from 2001, Bank Nifty from 2005) in
+  Settings › Options, or from any dataset link (Hugging Face, Zenodo, GitHub, a direct parquet/CSV): files listed,
+  previewed, columns mapped, converted to daily rows, with update checks and export/import of the definition.
+  See [docs/options.md](docs/options.md).
 - **Watchlists**: bookmark any tracked stock into named lists, move a stock
   between lists, filter the table by tab
 - A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Options, Chart,

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Panel, PanelBody, PanelHeader, PanelTitle, Spinner } from '@/design-system'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import OptionsSources from './OptionsSources'
 import type { OptionDatasetFile } from '@/services/api'
 import { deleteOptionDataset, downloadOptionDataset, getOptionDatasets } from '@/services/api'
 
@@ -168,6 +169,7 @@ export default function OptionsDatasets() {
             : 'Not downloaded yet - opening the chain fetches the last six weeks.'}
         </PanelBody>
       </Panel>
+      <OptionsSources />
     </div>
   )
 }

@@ -3,6 +3,7 @@
 // exits on stop / target / days held / expiry, checked on daily closes. The form is kept per browser.
 import { Fragment, useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { PlayIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import {
   Button,
@@ -18,6 +19,7 @@ import {
 import { fmt, formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { LineChart } from './OptionsPage'
+import { useSources } from './OptionsSources'
 import type {
   BacktestLeg,
   OptionBacktestRequest,
@@ -124,6 +126,7 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
   const setLeg = (i: number, patch: Partial<BacktestLeg>) =>
     set({ legs: f.legs.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
   const run = useMutation({ mutationFn: () => runOptionBacktest({ ...f, underlying: u }) })
+  const sources = useSources().data?.filter((x) => x.enabled) ?? []
   const r = run.data
 
   return (
@@ -141,10 +144,23 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
                 value={f.source}
                 onChange={(e) => set({ source: e.target.value as Form['source'] })}
               >
-                <option value="rissin">Open dataset (Datasets tab)</option>
+                <option value="rissin">Open dataset (Settings › Options)</option>
                 <option value="bhavcopy">Exchange files (last ~6 weeks)</option>
+                {sources.map((x) => (
+                  <option key={x.id} value={`custom:${x.id}`}>
+                    {x.name}
+                  </option>
+                ))}
               </select>
             </label>
+            <Link
+              to="/settings"
+              search={{ tab: 'options' }}
+              title="Download the built-in history or add a dataset by link, in Settings › Options"
+              className="pb-1.5 text-2xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            >
+              Manage datasets
+            </Link>
             <label className="flex flex-col gap-0.5 text-2xs text-muted-foreground">
               From
               <input
@@ -306,7 +322,7 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
         <EmptyState
           bordered
           title="Pick a strategy and run it"
-          description="Download history on the Datasets tab first. Results are at daily resolution: a stop hit during the day and recovered by the close isn't seen."
+          description="Download history in Settings › Options first. Results are at daily resolution: a stop hit during the day and recovered by the close isn't seen."
         />
       )}
       {r && <Results r={r} lot={f.lot} />}

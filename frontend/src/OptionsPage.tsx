@@ -12,7 +12,6 @@
 import { useMemo, useState } from 'react'
 import OptionsBacktest from './OptionsBacktest'
 import OptionsBuilder from './OptionsBuilder'
-import OptionsDatasets from './OptionsDatasets'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { SettingsIcon } from 'lucide-react'
@@ -47,7 +46,7 @@ const OPTION_UNDERLYINGS: { id: OptionUnderlying; label: string }[] = [
   { id: 'BANKNIFTY', label: 'Bank Nifty' },
   { id: 'FINNIFTY', label: 'Fin Nifty' },
 ]
-export type OptionsTab = 'chain' | 'oi' | 'vol' | 'builder' | 'backtest' | 'datasets'
+export type OptionsTab = 'chain' | 'oi' | 'vol' | 'builder' | 'backtest'
 
 const BUILDUP: Record<NonNullable<OptionSide['buildup']>, { label: string; short: string; tone: string }> = {
   long_buildup: {
@@ -190,14 +189,11 @@ export default function OptionsPage() {
         </div>
       </div>
 
-      {search.tab === 'backtest' || search.tab === 'datasets' ? (
+      {search.tab === 'backtest' ? (
         <Tabs value={search.tab} onValueChange={(next) => set({ tab: next as OptionsTab })}>
           <TabList />
           <TabsPanel value="backtest">
             <OptionsBacktest u={u} lot={chain.data?.lot} />
-          </TabsPanel>
-          <TabsPanel value="datasets">
-            <OptionsDatasets />
           </TabsPanel>
         </Tabs>
       ) : status.isPending || (unders.isPending && !noData) ? (
@@ -248,7 +244,7 @@ export default function OptionsPage() {
   )
 }
 
-// Backtest and Datasets don't need the day's chain, so they render outside its loading states.
+// Backtest doesn't need the day's chain, so they render outside its loading states.
 function TabList() {
   return (
     <TabsList>
@@ -257,7 +253,6 @@ function TabList() {
       <TabsTab value="vol">Volatility</TabsTab>
       <TabsTab value="builder">Strategy builder</TabsTab>
       <TabsTab value="backtest">Backtest</TabsTab>
-      <TabsTab value="datasets">Datasets</TabsTab>
       <TabsIndicator />
     </TabsList>
   )

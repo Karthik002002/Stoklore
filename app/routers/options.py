@@ -16,10 +16,11 @@ import time
 from datetime import date, datetime
 from typing import Literal
 
+import requests
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from app.core import db, fo_bhavcopy as fb, options_backtest as ob, options_datasets as ods, options_math as om
+from app.core import db, fo_bhavcopy as fb, options_backtest as ob, options_datasets as ods, options_sources as osrc, options_math as om
 
 router = APIRouter(tags=["options"])
 
@@ -248,7 +249,7 @@ class BacktestLeg(BaseModel):
 
 class Backtest(BaseModel):
     underlying: str
-    source: Literal["rissin", "bhavcopy"] = "rissin"
+    source: str = Field(default="rissin", pattern=r"^(rissin|bhavcopy|custom:[0-9a-f]{12})$")
     start: date | None = None
     end: date | None = None
     expiry: Literal["weekly", "monthly"] = "weekly"
@@ -266,9 +267,12 @@ class Backtest(BaseModel):
 @router.post("/api/options/backtest")
 def backtest(body: Backtest):
     u = _underlying(body.underlying)
-    span = ods.first_last(body.source, u)
+    try:
+        span = ods.first_last(body.source, u)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="That custom source no longer exists")
     if not span:
-        raise HTTPException(status_code=404, detail=f"No {u} history installed - download some on the Datasets tab")
+        raise HTTPException(status_code=404, detail=f"No {u} history installed - download some in Settings › Options")
     start, end = max(body.start or span[0], span[0]), min(body.end or span[1], span[1])
     if start > end:
         raise HTTPException(status_code=400, detail=f"The installed {u} data covers {span[0]} to {span[1]}")
@@ -277,6 +281,107 @@ def backtest(body: Backtest):
     out = ob.run(days, body.model_dump())
     return {"underlying": u, "source": body.source, "start": start.isoformat(), "end": end.isoformat(),
             "days": len(days), "seconds": round(time.time() - t0, 2), **out}
+
+
+# --- custom dataset URLs (app/core/options_sources.py) ---
+
+class SourceUrl(BaseModel):
+    url: str = Field(max_length=2000)
+
+
+class SourceFile(BaseModel):
+    path: str = Field(max_length=1000)
+    url: str = Field(max_length=2000)
+    size: int | None = None
+
+
+class SourcePreview(BaseModel):
+    file: SourceFile
+
+
+class SourceMapping(BaseModel):
+    date: str | None = None
+    expiry: str | None = None
+    strike: str | None = None
+    option_type: str | None = None
+    close: str | None = None
+    settle: str | None = None
+    volume: str | None = None
+    oi: str | None = None
+    underlying: str | None = None
+    spot: str | None = None
+    granularity: str | None = None
+
+
+class SourceCreate(BaseModel):
+    name: str = Field(default="Custom dataset", max_length=80)
+    url: str = Field(max_length=2000)
+    kind: str | None = None
+    licence: str | None = Field(default=None, max_length=200)
+    version: str | None = Field(default=None, max_length=200)
+    files: list[SourceFile] = Field(min_length=1, max_length=2000)
+    mapping: SourceMapping
+    underlying: Literal["NIFTY", "BANKNIFTY", "FINNIFTY"] | None = None  # when no underlying column
+
+
+class SourcePatch(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    enabled: bool | None = None
+    mapping: SourceMapping | None = None
+    underlying: Literal["NIFTY", "BANKNIFTY", "FINNIFTY"] | None = None
+
+
+def _src(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="No such source")
+    except (ValueError, OSError, requests.RequestException) as e:
+        raise HTTPException(status_code=400, detail=str(e)[:300])
+
+
+@router.post("/api/options/sources/resolve")
+def sources_resolve(body: SourceUrl):
+    return _src(osrc.resolve, body.url)
+
+
+@router.post("/api/options/sources/preview")
+def sources_preview(body: SourcePreview):
+    return _src(osrc.preview, body.file.url, body.file.path)
+
+
+@router.get("/api/options/sources")
+def sources_list():
+    return osrc.listing()
+
+
+@router.post("/api/options/sources")
+def sources_create(body: SourceCreate):
+    d = body.model_dump()
+    d["files"] = [f for f in d["files"] if osrc.urlsplit(f["url"]).scheme == "https"]
+    return _src(osrc.create, d)
+
+
+@router.patch("/api/options/sources/{sid}")
+def sources_patch(sid: str, body: SourcePatch):
+    ch = body.model_dump(exclude_none=True)
+    return _src(osrc.patch, sid, **ch)
+
+
+@router.post("/api/options/sources/{sid}/check")
+def sources_check(sid: str):
+    return _src(osrc.check, sid)
+
+
+@router.post("/api/options/sources/{sid}/sync")
+def sources_sync(sid: str):
+    return _src(osrc.sync, sid)
+
+
+@router.delete("/api/options/sources/{sid}")
+def sources_delete(sid: str):
+    _src(osrc.delete, sid)
+    return osrc.listing()
 
 
 class OptionsSettings(BaseModel):

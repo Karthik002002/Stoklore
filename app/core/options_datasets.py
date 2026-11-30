@@ -17,7 +17,7 @@ from pathlib import Path
 import duckdb
 import requests
 
-from app.core import fo_bhavcopy as fb
+from app.core import fo_bhavcopy as fb, options_sources as osrc
 from app.core.config import IST
 
 REPO = "rissin/nse-options-intraday"
@@ -92,7 +92,7 @@ def _download(items):
                 raise RuntimeError(f"{u} {y}: got {got} bytes, expected {want}")
             part.replace(dest)
             job["done"] += 1
-    except Exception as e:  # noqa: BLE001 - shown on the Datasets tab
+    except Exception as e:  # noqa: BLE001 - shown in Settings > Options
         job["error"] = str(e)
     finally:
         job.update(running=False, current=None, finished=datetime.now(IST).isoformat())
@@ -142,18 +142,28 @@ def days(source, u, start, end, max_dte):
                 c["q"][(r["strike"], r["type"])] = (r["close"], r["settle"], r["volume"])
             out[d] = day
         return sorted(out.items())
-    files = [str(path(u, y)) for y in range(start.year, end.year + 1) if path(u, y).exists()]
+    if source.startswith("custom:"):
+        # normalised by options_sources.convert: one row per contract-day, any underlying
+        files = osrc.days_files(source[7:])
+        where, spot = "underlying = ? and", "spot"
+        args = [u, start, end, max_dte]
+    else:
+        files = [str(path(u, y)) for y in range(start.year, end.year + 1) if path(u, y).exists()]
+        where, spot = "granularity = '1d' and option_type in ('CE', 'PE') and", "NULL"
+        args = [start, end, max_dte]
     if not files:
         return []
     rows = duckdb.execute(
-        f"""select date::date d, expiry::date e, strike, option_type, close, settle_price, volume
+        f"""select date::date d, expiry::date e, strike, option_type, close, settle_price, volume, {spot}
             from read_parquet({files!r})
-            where granularity = '1d' and option_type in ('CE', 'PE') and date::date between ? and ?
+            where {where} date::date between ? and ?
               and date_diff('day', date::date, expiry::date) between 0 and ?""",
-        [start, end, max_dte],
+        args,
     ).fetchall()
-    for d, e, k, t, close, settle, vol in rows:
-        out.setdefault(d, {}).setdefault(e, {"q": {}, "spot": None})["q"][(k, t)] = (close, settle, vol)
+    for d, e, k, t, close, settle, vol, sp in rows:
+        c = out.setdefault(d, {}).setdefault(e, {"q": {}, "spot": None})
+        c["q"][(k, t)] = (close, settle, vol)
+        c["spot"] = c["spot"] or sp
     return sorted(out.items())
 
 
@@ -161,5 +171,8 @@ def first_last(source, u):
     if source == "bhavcopy":
         ds = fb.cached_days()
         return (ds[0], ds[-1]) if ds else None
+    if source.startswith("custom:"):
+        c = osrc.coverage(source[7:], u).get(u) if osrc.days_files(source[7:]) else None  # disabled: nothing
+        return (date.fromisoformat(c["first"]), date.fromisoformat(c["last"])) if c else None
     c = coverage(u)
     return (date.fromisoformat(c["first"]), date.fromisoformat(c["last"])) if c else None

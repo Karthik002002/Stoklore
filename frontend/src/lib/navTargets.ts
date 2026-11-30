@@ -101,7 +101,6 @@ export const OPTIONS_TABS = [
   { label: 'Options > Volatility', tab: 'vol' },
   { label: 'Options > Strategy builder', tab: 'builder' },
   { label: 'Options > Backtest', tab: 'backtest' },
-  { label: 'Options > Datasets', tab: 'datasets' },
 ] as const
 
 export const SIMULATION_MODES = [
@@ -140,6 +139,7 @@ export const SETTINGS_TABS = [
   { label: 'Settings > Algo engine', tab: 'engine' },
   { label: 'Settings > Chart templates', tab: 'chart-templates' },
   { label: 'Settings > Options', tab: 'options' },
+  { label: 'Settings > Option datasets', tab: 'options' },
 ]
 
 // KEEP THIS FILE IN SYNC. It is the app's own index of itself: a new route, page tab or

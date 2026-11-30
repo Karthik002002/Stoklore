@@ -529,13 +529,18 @@ const earningsRoute = createRoute({
 const optionsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/options',
+  // dataset management moved to Settings > Options; an old /options?tab=datasets link still lands there
+  beforeLoad: ({ location }) => {
+    if ((location.search as { tab?: string }).tab === 'datasets')
+      throw redirect({ to: '/settings', search: { tab: 'options' }, replace: true })
+  },
   validateSearch: (
     search: { u?: string; expiry?: string; date?: string; tab?: string; legs?: string } & SearchSchemaInput,
   ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab; legs?: string } => ({
     u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
     expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
     date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
-    tab: (['oi', 'vol', 'builder', 'backtest', 'datasets'] as const).find((t) => t === search.tab) ?? 'chain',
+    tab: (['oi', 'vol', 'builder', 'backtest'] as const).find((t) => t === search.tab) ?? 'chain',
     // the strategy builder's legs (lib/optionsMath.ts encodeLegs) - decoded and validated there
     legs: typeof search.legs === 'string' && search.legs.length < 2000 ? search.legs : undefined,
   }),

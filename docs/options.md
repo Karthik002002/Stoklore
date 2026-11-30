@@ -65,15 +65,34 @@ backtester over open history you download on request. Live data is planned next.
   - The legs are kept in the URL (`legs=…`), so a strategy survives a reload and can be shared as a link.
     Switching the index clears them.
   - No brokerage, taxes or margin.
-- **Datasets:** history for the backtester, downloaded only when you ask:
+- **Datasets** (in **Settings › Options**, below the rate; an old `/options?tab=datasets` link redirects there):
+  history for the backtester, downloaded only when you ask:
   - **Open dataset** ([`rissin/nse-options-intraday`](https://huggingface.co/datasets/rissin/nse-options-intraday),
     its end-of-day part): every contract's close, settle price, volume and OI per day, from the exchange's F&O
     files. Nifty from 2001 and Bank Nifty from 2005, one file per index per year (about 150 MB for everything).
     Click years to select them (or **select missing**), then **Download** or **Delete**. A year re-published
     upstream shows **↻** and can be fetched again. There's no open Fin Nifty history.
   - **Exchange files:** the ~6 weeks the chain already caches, for all three indices.
+  - **My sources:** any other dataset, added by link with **Add from URL**:
+    - a Hugging Face dataset page (or a folder `…/tree/main/<path>`, or one file `…/blob/…` / `…/resolve/…`);
+    - a Zenodo record (`zenodo.org/records/<id>`);
+    - a GitHub repo, folder or file;
+    - any direct `https://` link to a `.parquet`, `.csv` or `.csv.gz` file.
+
+    **List files** shows the data files with sizes, the licence (amber when unknown, flagged when non-commercial)
+    and whether the dataset is gated. Filter (e.g. `NIFTY 2024`), tick files, then **Preview** reads the first
+    one: 20 rows and the columns, with the mapping guessed from the header names. Fix any wrong column; date,
+    expiry, strike, CE/PE and close are required. Settle, volume, OI, spot and granularity are optional, and
+    without an underlying column you pick the index. **Add** downloads the files, converts each to one row per
+    contract per day (minute data is rolled up: last close, summed volume) and reports the rows kept and dropped.
+
+    Each source then has **Check for updates** (upstream sizes and version), **Sync** (fetches changed files),
+    **Edit mapping** (re-converts without downloading again), **Rename**, **Disable** (hidden from the backtester,
+    files kept), **Export** (the definition as JSON, without the data) and **Delete**. **Import** adds an exported
+    definition and downloads it again. Enabled sources appear in the backtest's **Data** picker.
 - **Backtest:** one trade per expiry cycle.
-  - **Data** (open dataset or exchange files) and an optional **From / To** range; the default is everything installed.
+  - **Data** (open dataset, exchange files or one of your sources; **Manage datasets** beside it opens Settings ›
+    Options) and an optional **From / To** range; the default is everything installed.
   - **Expiry:** every listed expiry, or the last one in each month.
   - **Enter N days before:** the first trading day on or after expiry − N calendar days, at the close.
   - **Legs:** buy/sell, call/put, strikes from the ATM (+ is higher, so −2 is a put two strikes below), and lots.
@@ -98,7 +117,7 @@ backtester over open history you download on request. Live data is planned next.
 
     The form is remembered in this browser.
 - **Settings › Options:** the **risk-free rate** used for IV and Greeks. Set it to the latest 91-day T-bill
-  cut-off yield; the default is 5.5%.
+  cut-off yield; the default is 5.5%. The same tab manages the datasets (above).
 
 Everything is in the URL (`/options?u=BANKNIFTY&expiry=2026-12-29&tab=oi&date=2026-11-26`), so a reload or a
 shared link lands on the same view. The command palette lists the page and each tab.
@@ -146,6 +165,16 @@ shared link lands on the same view. The command palette lists the page and each 
     before its expiry is skipped as incomplete.
   - **Data:** `app/core/options_datasets.py` downloads to `local_data/options_data/rissin/<INDEX>/<YEAR>.parquet`
     (gitignored, size-checked) and reads it with DuckDB. Only huggingface.co is fetched.
+  - **Custom sources** (`app/core/options_sources.py`, run it for its self-check):
+    - Definitions are kept in `local_data/options_data/custom/sources.json`, and data in `custom/<id>/raw` and
+      `custom/<id>/norm`. No database table is used.
+    - Conversion is DuckDB SQL over the mapped columns. Dates can be ISO, `02-Jan-2025`, `20250102`, epoch
+      seconds or ms, or tz-aware timestamps (all read as IST). CALL/PUT/C/P become CE/PE.
+    - A row is dropped and counted when its date, expiry, strike or type is missing, its price is ≤ 0, its
+      volume is negative, or its expiry is before its date.
+    - **Safety**, since the server fetches the link: https only. Every host and redirect hop must resolve to a
+      public address (private, loopback and link-local are refused). Caps are 2 GB per file and 10 GB per
+      source. Files are only parsed, never executed.
 - **Code:** `app/core/options_math.py` holds the pure functions; run it for its self-check.
   `app/routers/options.py` holds the endpoints:
   - `/api/options/status`;
@@ -154,6 +183,8 @@ shared link lands on the same view. The command palette lists the page and each 
   - `/api/options/history`;
   - `/api/options/term`;
   - `/api/options/datasets` (GET; `download` POST; `{index}/{year}` DELETE);
+  - `/api/options/sources` (GET, POST; `resolve` and `preview` POST; `{id}` PATCH and DELETE; `{id}/check`
+    and `{id}/sync` POST);
   - `/api/options/backtest` (POST);
   - `/api/settings/options`.
 
@@ -167,7 +198,10 @@ shared link lands on the same view. The command palette lists the page and each 
 - **The backtest uses one lot size for every year** (the open dataset has none), so ₹ figures for old years
   are at today's lot. Points per trade are exact.
 - **Not in the backtester yet:**
-  - custom dataset URLs and uploads;
+  - file uploads and zip archives (links to .parquet / .csv / .csv.gz work);
+  - tokens for gated Hugging Face datasets;
+  - Hugging Face folders of more than 1000 files (only the first page is listed);
+  - presets for layouts with the expiry in the file path or strikes written as "ATM+10";
   - the exchange's pre-July-2024 file layout;
   - strike selection by delta or premium;
   - parameter sweeps;

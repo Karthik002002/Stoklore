@@ -30,10 +30,14 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   to pick once. Live value, today's change, P&L, invested, today's movers in ₹, allocation by sector,
   holding period with a long-term marker; add to or replace what's there.
   **Notifications** (open 09:20, every hour or every 2 hours at :15, close 15:35, trading days only;
-  "Send one now" to try it) and **alerts**: portfolio falls to / rises to ₹X, **protect profit** (give
-  back no more than ₹X from the high since the alert was set), down more than ₹X today, a stock falls
-  to / rises to ₹X, any holding down X% today. Each fires once per crossing and re-arms 0.5% back past
-  its line ("every time") or only once; the notification lists what moved since the last check.
+  "Send one now" to try it) and **alerts** (v3.4): holdings value, holdings today %, a stock's price or
+  a stock's today % that **is above / is below**, **crosses up / down / either way**, or **enters / leaves a
+  zone**; plus **protect profit** (give back no more than ₹X from the high since the alert was set), down
+  more than ₹X today, any holding down X% today. Crossing modes need a real crossing (seen on the other side
+  first); each fires once and re-arms 0.5% (0.1 points for %) back past its line ("every time") or only once;
+  the notification lists what moved since the last check. Opening Holdings also runs the check; a **test**
+  button replays a ±15% swing with real notifications. Rules: `Portfolio.java` (`test/PortfolioCheck.java`,
+  and `test/AlertSim.java` replays 10 days of dummy prices against an independent model).
   Runs in a 15-minute Android job (`PortfolioJob`) even with the app closed; Android can delay it when
   the phone is idle ("Run on time" opens battery settings). Quantities and prices never leave the
   phone. Plan and choices: [HOLDINGS_PLAN.md](HOLDINGS_PLAN.md).
@@ -114,7 +118,8 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
     list. Loaded from `fonts.googleapis.com` on demand and cached; offline falls back to a system font
     of the same kind. Charts use the body font. **Text size** 90–120% (WebView text zoom).
   - **Chart** — default type and range. **Feed** — the filter, clear it, show today's seen cards again,
-    filter templates (use / remove). **Data & backup** — export / restore a backup, **auto-refresh** (also on
+    filter templates (use / remove). **Data & backup** — export / restore a backup, **auto-backup to a folder** you pick (survives an
+    uninstall; a reinstall offers to restore from it), **auto-refresh** (also on
     every top bar: ⟳ reloads now, the label next to it — e.g. `5m` — opens the picker; struck through
     while a short beat waits for the market to open)
     (Off, 15s, 30s, 1m, 5m — the default — or 15m; 15s–1m run only while NSE is open, and nothing

@@ -1302,6 +1302,7 @@ function savePortfolio(pf) {
     err = r === true || r === '' || r == null ? '' : r === false ? 'unknown error' : String(r)
   } catch (e) { err = e?.message || String(e) }
   if (err) toast(`Could not save on the phone: ${err}`)
+  else autoBackup(3000)
   return !err
 }
 const jobState = () => { try { return JSON.parse(window.Native?.readFile('portfolio_state.json') || '{}') } catch { return {} } }
@@ -1341,6 +1342,7 @@ async function loadHoldings(force) {
   await priceHoldings(force)
   spin(false)
   if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings()
+  if (pf.alerts.length) window.Native?.checkAlerts?.() // a crossing seen on screen notifies now, not at the next job run
   resolveScr().then(() => loadFilings(force))
 }
 
@@ -1407,7 +1409,17 @@ function toggleWatch(sym, name, et) {
   return !on
 }
 const H_SORTS = [['value:desc', 'Value'], ['pnl:desc', 'P&L ₹'], ['pnlPct:desc', 'P&L %'], ['dayPct:desc', 'Today %'], ['dayPct:asc', 'Today % (losers)'], ['sym:asc', 'Symbol A → Z']]
+const pctLevel = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${+Math.abs(v).toFixed(2)}%`
 const ALERT_TEXT = (a) => {
+  const m = ALERT_METRICS.find(([x]) => x === a.kind)
+  if (m) {
+    const f = (v) => m[2] === '%' ? pctLevel(v) : inr(v, a.kind === 'price' ? 2 : 0)
+    const lo = Math.min(a.value, a.value2), hi = Math.max(a.value, a.value2)
+    const what = m[3] ? `${a.sym} ${a.kind === 'price' ? 'price' : 'today'}` : m[1]
+    const how = { above: `is above ${f(a.value)}`, below: `is below ${f(a.value)}`, up: `crosses above ${f(a.value)}`, down: `crosses below ${f(a.value)}`,
+      cross: `crosses ${f(a.value)} either way`, enter: `enters ${f(lo)} – ${f(hi)}`, exit: `leaves ${f(lo)} – ${f(hi)}` }[a.mode]
+    return `${a.pf ? `${pfName(a.pf)}: ` : ''}${what} ${how}`
+  }
   const k = ALERT_KINDS.find(([x]) => x === a.kind)
   return `${a.pf ? `${pfName(a.pf)}: ` : ''}${k[1]}${a.sym ? ` · ${a.sym}` : ''} ${k[2] === '%' ? `${a.value}%` : inr(a.value, a.kind.startsWith('p') ? 2 : 0)}`
 }
@@ -1439,7 +1451,7 @@ function renderHoldings() {
       <div class="fstory" style="margin:6px 0 12px">Add what you hold once - symbol, quantity, buy price. The app values it live, sends an update at the open, every hour and at the close, and warns you when your own limits are hit. Nothing leaves this phone; there is no broker login.</div>
       <div class="links fl"><button class="go primary" data-h="add">Add a stock<span>search, quantity, price</span></button><button class="go" data-h="upload">Upload CSV / Excel<span>from your broker</span></button>
       <button class="go" data-h="paste">Paste rows<span>"TCS 10 3450"</span></button><button class="go" data-h="cas">Import CAS PDF<span>password-protected, read on the phone</span></button>
-      <button class="go" data-h="restore" style="grid-column:span 2">Restore a backup<span>Stoklore .json</span></button></div></div>
+      <button class="go" data-h="restore">Restore a backup<span>Stoklore .json</span></button><button class="go" data-act="bk-pick">Restore from backup folder<span>after a reinstall</span></button></div></div>
       ${watchHtml()}${filingsHtml()}
       <div class="note">CAS: the consolidated account statement from CDSL, NSDL, CAMS or KFintech - every stock, ETF and fund across your brokers. It's opened on this phone with its password (usually your PAN); neither is kept. CSV: any broker's holdings export works when it has a symbol (or name) column and a quantity column; the average / buy price column is used when there. Zerodha: Console → Portfolio → Holdings → Download → CSV. Groww, Dhan, Upstox: Holdings → Download. Excel files: save as CSV first.</div>`
     return window.scrollTo(0, 0)
@@ -1474,11 +1486,10 @@ function renderHoldings() {
         <div class="r"><div class="b">${r.value != null ? inr(r.value) : '—'}</div><div class="t2">${r.pnl != null ? `<span class="${pctClass(r.pnl)}">${sinr(r.pnl)}</span>` : ''}${r.dayPct != null ? ` · ${pctSpan(r.dayPct)}` : ''}</div></div></button>`
     }).join('')}</div>
     ${watchHtml()}${filingsHtml()}
-    <div class="sec">Alerts<span class="act"><button class="pill" data-h="alert">+ add</button></span></div>
-    <div class="panel">${pf.alerts.length ? pf.alerts.map((a) => {
-      const s = astate[a.id], status = !s ? 'Watching from the next check' : s.done ? 'Fired · done' : s.armed === false ? 'Fired · re-arms when it moves back' : 'Watching'
-      return `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(ALERT_TEXT(a))}</div><div class="t2">${status}${s?.last ? ` · last ${ago(s.last)}` : ''} · ${a.repeat ? 'every time' : 'once'}</div></div><button class="pill" data-h="adel:${esc(a.id)}">remove</button></div>`
-    }).join('') : '<div class="state" style="padding:16px">No alerts. Add one: "tell me if my holdings fall to ₹1,08,000", "don\'t let me give back more than ₹10,000 of profit", "any stock down 5% today".</div>'}</div>
+    <div class="sec">Alerts<span class="act">${pf.alerts.length ? '<button class="pill" data-h="atest">test</button>' : ''}<button class="pill" data-h="alert">+ add</button></span></div>
+    <div class="panel">${pf.alerts.length ? pf.alerts.map((a) => `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(ALERT_TEXT(a))}</div><div class="t2">${alertStatus(a, astate[a.id])} · ${a.repeat ? 'every time' : 'once'}</div></div><button class="pill" data-h="adel:${esc(a.id)}">remove</button></div>`).join('')
+      : '<div class="state" style="padding:16px">No alerts. Add one: "tell me if my holdings fall to ₹1,08,000", "TCS crosses ₹3,500", "Nifty BeES leaves ₹260–₹290", "any stock down 5% today".</div>'}</div>
+    ${pf.alerts.length ? checkNote(st) : ''}
     ${(st.log || []).length ? `<div class="note" style="padding-top:6px">Last alert: ${esc(st.log.at(-1).msg)} (${ago(st.log.at(-1).t)})</div>` : ''}
     <div class="sec">Notifications</div>
     <div class="btnrow"><div class="seg full">${NOTIFY.map(([k, l]) => `<button data-h="notify:${k}" class="${notify === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -1793,28 +1804,90 @@ function saveReview() {
 }
 
 // ---- alerts ----
+/** One alert's line under it: what it is doing now, with the last reading the job took. */
+function alertStatus(a, s) {
+  if (!s) return 'Watching from the next check'
+  if (s.done) return `Fired${s.last ? ` ${ago(s.last)}` : ''} · done`
+  const m = ALERT_METRICS.find(([x]) => x === a.kind)
+  const now = m && s.lastV != null ? ` · now ${m[2] === '%' ? pctLevel(s.lastV) : inr(s.lastV, a.kind === 'price' ? 2 : 0)}` : ''
+  const last = s.last ? ` · last fired ${ago(s.last)}` : ''
+  if (m && ['up', 'down', 'cross', 'enter', 'exit'].includes(a.mode) && !s.seen) return `Learning which side it's on at the next check${now}`
+  if (m && ['enter', 'exit'].includes(a.mode)) return `Watching · ${s.zone === 'in' ? 'inside the zone' : s.zone === 'low' ? 'below the zone' : 'above the zone'}${now}${last}`
+  if (m && a.mode === 'cross') return `Watching${now}${last}`
+  return `${s.armed === false ? 'Fired · re-arms once it moves clearly back' : 'Watching'}${now}${last}`
+}
+/** When the job last ran, and a warning when the phone is holding it back during market hours. */
+function checkNote(st) {
+  const late = marketOpen() && (!st.lastAt || Date.now() - st.lastAt > 40 * 60e3)
+  const limited = window.Native?.batteryState && Native.batteryState() !== 'ok'
+  return `<div class="note" style="padding-top:6px">${st.lastAt ? `Last check ${ago(st.lastAt)}` : 'Not checked yet'}${late
+    ? ` - <b>running late.</b> ${limited ? 'Android is limiting Stoklore in the background: tap <button class="pill" data-h="battery">run on time</button> and set it to Unrestricted.' : 'Opening the app checks right away.'}`
+    : ' · also checked whenever you open Holdings'}${(st.log || []).length ? `<br>Last alert: ${esc(st.log.at(-1).msg)} (${ago(st.log.at(-1).t)})` : ''}</div>`
+}
+const ALERT_HELP = {
+  above: (b) => `Fires when it's at or above the level - straight away if it already is. Fires again only after it drops ${b} back under.`,
+  below: (b) => `Fires when it's at or below the level - straight away if it already is. Fires again only after it rises ${b} back over.`,
+  up: (b) => `Fires only on a real crossing: it has to be seen below the level first. If it's above now, it waits for a dip and a new cross. Re-arms ${b} under the level.`,
+  down: (b) => `Fires only on a real crossing: it has to be seen above the level first. If it's below now, it waits for a bounce and a new cross. Re-arms ${b} over the level.`,
+  cross: (b) => `A crossing either way. Each direction re-arms once it's clearly (${b}) back on the other side, so a price hovering on the line stays quiet.`,
+  enter: (b) => `Fires when it moves into the zone from outside and says from which side. Seen inside at the first check: it waits until it leaves and comes back.`,
+  exit: (b) => `Fires when it breaks out of the zone, up or down. Pokes past an edge by less than ${b} don't count.`,
+}
 function alertSheet() {
-  if (!hd.alert) hd.alert = { kind: 'below', sym: portfolio().holdings[0]?.sym || null, repeat: true, value: null, pf: selPf() === 'all' ? null : hd.sel }
+  if (!hd.alert) hd.alert = { kind: 'value', mode: 'below', sym: portfolio().holdings[0]?.sym || null, repeat: true, value: null, value2: null, pf: selPf() === 'all' ? null : hd.sel }
   const t = hd.val && (hd.alert.pf ? valuePortfolio(inPortfolio(portfolio().holdings, hd.alert.pf), priceOf) : hd.val)?.total
-  const a = hd.alert, k = ALERT_KINDS.find(([x]) => x === a.kind), w = portfolio().watch.find((x) => x.sym === a.sym)
+  const a = hd.alert, lm = ALERT_METRICS.find(([x]) => x === a.kind), w = portfolio().watch.find((x) => x.sym === a.sym)
   const r = (hd.val?.rows || []).find((x) => x.sym === a.sym) || (w && { ...w, ...priceOf(w) })
+  const picks = `<div class="fchips">${[...ALERT_METRICS.map(([x, l]) => [x, l]), ['trail', 'Protect profit'], ['dayloss', 'Down today ₹'], ['stockdrop', 'Any holding down %']]
+    .map(([x, l]) => `<button data-h="akind:${x}" class="${a.kind === x ? 'on' : ''}">${l}</button>`).join('')}</div>`
+  const stockPick = `<div class="fxh">Stock (holdings and watchlist)</div><div class="fchips">${[...portfolio().holdings, ...portfolio().watch].filter((h, i, all) => all.findIndex((x) => x.sym === h.sym) === i).map((h) => `<button data-h="asym:${esc(h.sym)}" class="${a.sym === h.sym ? 'on' : ''}">${esc(h.kind === 'mf' ? h.name.slice(0, 24) : h.sym)}</button>`).join('')}</div>`
+  const pfPick = (show) => show && portfolio().portfolios.length > 1 ? `<div class="fxh">Portfolio</div><div class="fchips">${[[null, 'All'], ...portfolio().portfolios.map((p) => [p.id, p.name])].map(([id, n]) => `<button data-h="apf:${esc(id || '')}" class="${(a.pf || null) === id ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : ''
+  const notifyPick = `<div class="fxh">Notify</div><div class="seg full"><button data-h="arep:0" class="${!a.repeat ? 'on' : ''}">Once</button><button data-h="arep:1" class="${a.repeat ? 'on' : ''}">Every time</button></div>`
+  const buttons = '<div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-h="asave">Save alert</button></div>'
+  if (lm) {
+    const pct = lm[2] === '%', zone = ['enter', 'exit'].includes(a.mode)
+    const cur = { value: t?.value, pday: t?.dayPct, price: r?.price, sday: r?.price != null && r?.prev ? (r.price / r.prev - 1) * 100 : r?.dayPct }[a.kind]
+    const rnd = (v) => v == null || !Number.isFinite(v) ? '' : pct ? Math.round(v * 10) / 10 : v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v * 100) / 100
+    const step = (k) => pct ? cur + k : cur * (1 + k / 100)
+    const def = cur == null ? [null, null] : zone ? [step(-2), step(2)] : [step({ above: 2, up: 2, below: -2, down: -2, cross: 0 }[a.mode] ?? 0), null]
+    const band = pct ? '0.1 points' : '0.5%'
+    $('sheet').innerHTML = `<h3>New alert</h3>${picks}
+      ${lm[3] ? stockPick : pfPick(true)}
+      <div class="fxh">When it…</div><div class="fchips">${ALERT_MODES.map(([x, l]) => `<button data-h="amode:${x}" class="${a.mode === x ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${zone ? `<div class="fxh">Zone (${lm[2]})</div><div style="display:flex;gap:6px"><input class="in hin" id="aval" inputmode="decimal" placeholder="from" value="${a.value ?? rnd(def[0])}"><input class="in hin" id="aval2" inputmode="decimal" placeholder="to" value="${a.value2 ?? rnd(def[1])}"></div>`
+        : `<div class="fxh">Level (${lm[2]})</div><input class="in hin" id="aval" inputmode="decimal" value="${a.value ?? rnd(def[0])}">`}
+      <div class="mute" style="font-size:11px;margin-top:4px">${cur != null && Number.isFinite(cur) ? `Now ${pct ? pctLevel(cur) : inr(cur, a.kind === 'price' ? 2 : 0)}. ` : ''}${esc(ALERT_HELP[a.mode](band))}</div>
+      ${notifyPick}${buttons}`
+    $('sheet').classList.add('on', 'big')
+    return
+  }
+  const k = ALERT_KINDS.find(([x]) => x === a.kind)
   const round = (v) => v >= 1000 ? Math.round(v / 100) * 100 : Math.round(v * 100) / 100
   const sugg = !t ? null : { below: t.value * 0.9, above: t.value * 1.1, trail: Math.max(t.pnl * 0.25, t.value * 0.05), dayloss: t.value * 0.02,
     pbelow: r?.price * 0.95, pabove: r?.price * 1.05, stockdrop: 5 }[a.kind]
   const hint = { below: `Now ${inr(t?.value)}`, above: `Now ${inr(t?.value)}`, trail: `Watches the highest value from now (${inr(t?.value)}) and tells you once it falls this much below it`,
     dayloss: `Today ${sinr(t?.day)}`, pbelow: r ? `${a.sym} now ₹${fmt(r.price)}` : '', pabove: r ? `${a.sym} now ₹${fmt(r.price)}` : '', stockdrop: 'Each holding is reported once a day' }[a.kind]
-  $('sheet').innerHTML = `<h3>New alert</h3>
-    <div class="fchips">${ALERT_KINDS.map(([x, l]) => `<button data-h="akind:${x}" class="${a.kind === x ? 'on' : ''}">${l.replace(': give back no more than', '')}</button>`).join('')}</div>
-    ${k[3] ? `<div class="fxh">Stock (holdings and watchlist)</div><div class="fchips">${[...portfolio().holdings, ...portfolio().watch].filter((h, i, all) => all.findIndex((x) => x.sym === h.sym) === i).map((h) => `<button data-h="asym:${esc(h.sym)}" class="${a.sym === h.sym ? 'on' : ''}">${esc(h.kind === 'mf' ? h.name.slice(0, 24) : h.sym)}</button>`).join('')}</div>` : ''}
-    ${!k[3] && portfolio().portfolios.length > 1 ? `<div class="fxh">Portfolio</div><div class="fchips">${[[null, 'All'], ...portfolio().portfolios.map((p) => [p.id, p.name])].map(([id, n]) => `<button data-h="apf:${esc(id || '')}" class="${(a.pf || null) === id ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : ''}
+  $('sheet').innerHTML = `<h3>New alert</h3>${picks}
+    ${k[3] ? stockPick : pfPick(true)}
     <div class="fxh">${esc(k[1])} (${k[2]})</div><input class="in hin" id="aval" inputmode="decimal" value="${a.value ?? (sugg != null && Number.isFinite(sugg) ? round(sugg) : '')}">
     <div class="mute" style="font-size:11px;margin-top:4px">${esc(hint || '')}</div>
-    <div class="fxh">Notify</div><div class="seg full"><button data-h="arep:0" class="${!a.repeat ? 'on' : ''}">Once</button><button data-h="arep:1" class="${a.repeat ? 'on' : ''}">Every time it crosses</button></div>
-    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-h="asave">Save alert</button></div>`
+    ${notifyPick}${buttons}`
   $('sheet').classList.add('on', 'big')
 }
 function saveAlert() {
-  const a = hd.alert, value = parseNum($('aval').value), pf = portfolio()
+  const a = hd.alert, value = parseNum($('aval').value), pf = portfolio(), lm = ALERT_METRICS.find(([x]) => x === a.kind)
+  if (lm) {
+    const value2 = $('aval2') ? parseNum($('aval2').value) : null
+    const alert = { id: `a${Date.now().toString(36)}`, kind: a.kind, mode: a.mode, value, value2: ['enter', 'exit'].includes(a.mode) ? value2 : null,
+      sym: lm[3] ? a.sym : null, repeat: a.repeat, created: Date.now(), pf: lm[3] ? null : a.pf || null, start: null }
+    if (lm[3] && !a.sym) return toast('Pick the stock')
+    if (!levelAlertOk(alert)) return toast(alert.value2 === null ? `Enter a ${lm[2] === '₹' ? 'price above 0' : 'number'}` : 'Enter both ends of the zone (different numbers)')
+    if (!savePortfolio({ ...pf, alerts: [...pf.alerts, alert] })) return
+    hd.alert = null; closeSheet(); renderHoldings(); toast('Alert saved - checked every 15 minutes in market hours, and whenever you open Holdings')
+    if (window.Native && Native.notifyState() !== 'on') Native.requestNotify()
+    window.Native?.checkAlerts?.()
+    return
+  }
   if (!(value > 0)) return toast('Enter an amount above 0')
   if (ALERT_KINDS.find(([x]) => x === a.kind)[3] && !a.sym) return toast('Pick the stock')
   const alert = { id: `a${Date.now().toString(36)}`, kind: a.kind, value, sym: ALERT_KINDS.find(([x]) => x === a.kind)[3] ? a.sym : null,
@@ -1827,12 +1900,59 @@ function saveAlert() {
 
 // ---- backup: holdings, alerts and settings in one file ----
 const BACKUP_KEYS = /^(theme\.|font\.|chart\.|sectors\.|markets\.|search\.recent$|feed\.filter$|feed\.templates$|refresh\.every$|holdings\.sort$|holdings\.pf$)/
-function exportBackup() {
+function backupText() {
   const settings = {}
   try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (BACKUP_KEYS.test(k)) settings[k] = localStorage.getItem(k) } } catch {}
-  const text = JSON.stringify({ app: 'stoklore', kind: 'backup', v: 1, exported: new Date().toISOString(), settings, portfolio: portfolio() }, null, 1)
-  if (window.Native) Native.exportFile(`stoklore-backup-${todayIST()}.json`, text)
+  return JSON.stringify({ app: 'stoklore', kind: 'backup', v: 1, exported: new Date().toISOString(), settings, portfolio: portfolio() }, null, 1)
+}
+function exportBackup() {
+  if (window.Native) Native.exportFile(`stoklore-backup-${todayIST()}.json`, backupText())
   else toast('Export works inside the app')
+}
+
+// ---- auto-backup: the same file, written to a folder the user picked (it survives an uninstall) ----
+const backupFolder = () => { try { return window.Native?.backupFolder?.() || '' } catch { return '' } }
+const emptyPortfolio = (p) => !p.holdings.length && !p.watch.length && !p.alerts.length
+let backupTimer = 0
+/** Writes the backup now (or `delay` ms later, coalesced). Never writes an empty portfolio: a fresh install
+ *  must not overwrite the backup it is about to be restored from (the dated copies keep a week anyway). */
+function autoBackup(delay = 0) {
+  clearTimeout(backupTimer)
+  backupTimer = setTimeout(() => {
+    if (!backupFolder() || emptyPortfolio(portfolio())) return
+    const err = Native.writeBackup(backupText(), todayIST())
+    if (err) toast(`Auto-backup failed: ${err}`)
+    else store.set('backup.day', todayIST())
+  }, delay)
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoBackup() }) // settings changed meanwhile
+/** The folder picker answered: name '' = nothing picked; text = a backup already in that folder. */
+window.onBackupFolder = (name, text) => {
+  if (!name) return toast('No folder picked')
+  let o = null
+  try { o = text ? JSON.parse(text) : null } catch {}
+  if (o?.app === 'stoklore' && o.kind === 'backup') {
+    const n = cleanPortfolio(o.portfolio), when = o.exported ? new Date(o.exported).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : 'an earlier date'
+    hd.found = text
+    $('sheet').innerHTML = `<h3>Backup found in ${esc(name)}</h3>
+      <div class="note" style="padding:6px 0">From ${esc(when)}: ${n.holdings.length} holdings, ${n.alerts.length} alerts, ${n.watch.length} watched stocks and your settings.</div>
+      ${emptyPortfolio(portfolio()) ? '' : '<div class="note" style="padding:0 0 6px">Restoring replaces what is on this phone now.</div>'}
+      <div class="btnrow fxbtns"><button class="btn" data-act="bk-keep">${emptyPortfolio(portfolio()) ? 'Not now' : 'Keep this phone\'s'}</button><button class="btn primary" data-act="bk-restore">Restore it</button></div>`
+    $('sheet').classList.add('on', 'big')
+    return
+  }
+  toast(`Auto-backup on: ${name}`)
+  autoBackup()
+  if (current.name === 'settings') route()
+}
+/** First launch with nothing on the phone (a new install or a reinstall): offer the backup folder once. */
+function offerRestore() {
+  if (!window.Native?.pickBackupFolder || backupFolder() || !emptyPortfolio(portfolio()) || store.get('backup.asked', '')) return
+  store.set('backup.asked', '1')
+  $('sheet').innerHTML = `<h3>Reinstalled Stoklore?</h3>
+    <div class="note" style="padding:6px 0">If auto-backup was on, your holdings, alerts and settings are still in your backup folder (for example Documents/Stoklore) - uninstalling doesn't touch it. Pick that folder to bring everything back; Stoklore keeps backing up there.</div>
+    <div class="btnrow fxbtns"><button class="btn" data-act="bk-skip">Start fresh</button><button class="btn primary" data-act="bk-pick">Pick backup folder</button></div>`
+  $('sheet').classList.add('on', 'big')
 }
 window.onExported = (ok) => toast(ok ? 'Backup saved' : 'Backup not saved')
 function importBackup(text) {
@@ -1852,6 +1972,22 @@ function importBackup(text) {
 window.onLockState = () => renderSettings()
 window.onNotifyState = () => { if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() }
 window.onCheckNow = (r) => toast(r === 'ok' ? 'Sent - check your notifications' : `Not sent: ${r}`)
+window.onAlertsChecked = () => { if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() }
+/** "Test my alerts": what each alert did over the dummy swing (-15% .. +15%), in a sheet. */
+window.onTestAlerts = (json) => {
+  let r
+  try { r = JSON.parse(json) } catch { return toast('Test failed') }
+  if (r.error) return toast(r.error)
+  const pf = portfolio()
+  $('sheet').innerHTML = `<h3>Alert test</h3><div class="mute" style="font-size:11px">Every price was moved together: down 15%, up to +15%, back (yesterday's close = today's start). Nothing real was changed. ${r.notify ? 'The first message of each alert was sent as a notification.' : '<b>Notifications are off</b> - nothing could be sent.'}</div>
+    <div class="panel" style="margin:8px 0">${r.alerts.map((x) => {
+      const a = pf.alerts.find((y) => y.id === x.id)
+      return `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(a ? ALERT_TEXT(a) : x.id)}</div><div class="t2" style="white-space:normal">${x.fired.length
+        ? x.fired.slice(0, 4).map((f) => `${f.move > 0 ? '+' : ''}${f.move}%: ${esc(f.msg)}`).join('<br>') + (x.fired.length > 4 ? `<br>… ${x.fired.length - 4} more` : '')
+        : 'Not reached in a ±15% swing (or a holding has no price yet)'}</div></div></div>`
+    }).join('')}</div><div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
 
 /** Every data-h tap (Holdings screen and its cards). */
 function holdTap(el) {
@@ -1911,7 +2047,7 @@ function holdTap(el) {
     }
     case 'fpf': { const q = $('hqty')?.value, av = $('havg')?.value, dt = $('hdate')?.value; Object.assign(hd.form, { pf: v, qty: parseNum(q), avg: parseNum(av), date: dt || null }); return renderForm() }
     case 'rpf': hd.review.pf = v; hd.review.mode = inPortfolio(pf.holdings, v).length ? 'add' : 'replace'; return renderReview()
-    case 'apf': hd.alert.pf = v || null; hd.alert.value = parseNum($('aval').value); return alertSheet()
+    case 'apf': hd.alert.pf = v || null; hd.alert.value = parseNum($('aval').value); if ($('aval2')) hd.alert.value2 = parseNum($('aval2').value); return alertSheet()
     case 'upload': return pickFile('.csv,.txt,.tsv,.xlsx,text/*', (buf, name) => importBytes(new Uint8Array(buf), name), true)
     case 'paste': return pasteSheet()
     case 'pasted': return startReview($('hpaste').value, 'pasted')
@@ -1924,9 +2060,13 @@ function holdTap(el) {
     case 'rcancel': hd.review = null; return renderHoldings()
     case 'rsave': return saveReview()
     case 'alert': hd.alert = null; return alertSheet()
-    case 'akind': hd.alert.kind = v; hd.alert.value = null; return alertSheet()
+    case 'akind': hd.alert.kind = v; hd.alert.value = null; hd.alert.value2 = null; hd.alert.mode = hd.alert.mode || 'below'; return alertSheet()
+    case 'amode': hd.alert.mode = v; hd.alert.value = null; hd.alert.value2 = null; return alertSheet()
+    case 'atest':
+      if (window.Native && Native.notifyState() !== 'on') { toast('Allow notifications first'); return Native.requestNotify() }
+      toast('Testing your alerts on a dummy price swing…'); return window.Native?.testAlerts?.()
     case 'asym': hd.alert.sym = v; hd.alert.value = null; return alertSheet()
-    case 'arep': hd.alert.repeat = v === '1'; hd.alert.value = parseNum($('aval').value); return alertSheet()
+    case 'arep': hd.alert.repeat = v === '1'; hd.alert.value = parseNum($('aval').value); if ($('aval2')) hd.alert.value2 = parseNum($('aval2').value); return alertSheet()
     case 'asave': return saveAlert()
     case 'adel': savePortfolio({ ...pf, alerts: pf.alerts.filter((a) => a.id !== v) }); return renderHoldings()
     case 'notify':
@@ -1949,7 +2089,11 @@ function settingsScreen() {
   setTop({ title: 'Settings', small: 'Theme, fonts, chart, feed',
     sub: `<div class="chips setnav">${SET_SECTIONS.map(([id, l]) => `<button data-act="set-jump" data-v="${id}">${l}</button>`).join('')}</div>` })
   renderSettings(); endIntro()
-  loadFont('Great Vibes') // the signature on About
+  // the About credit's name is always Inter Tight (light + semibold), whatever font the app uses
+  if (!document.getElementById('font-inter-tight')) {
+    const l = document.createElement('link'); l.id = 'font-inter-tight'; l.rel = 'stylesheet'
+    l.href = 'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&display=swap'; document.head.appendChild(l)
+  }
   for (const [f] of FONTS) loadFont(f) // so each font chip shows in its own face
   for (const f of customFonts()) loadFont(f)
 }
@@ -2010,6 +2154,12 @@ function renderSettings() {
     <div class="sec" id="set-data">Data</div>
     <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="restore">Restore backup</button></div>
     <div class="note" style="padding-bottom:8px">One .json file with your holdings, alerts and every setting here - keep it in Drive or send it to yourself, and restore it on a new phone.</div>
+    ${window.Native?.pickBackupFolder ? (() => {
+      const f = backupFolder(), at = f ? +Native.backupAt() : 0
+      return `<div class="panel"><div class="li"><div class="grow"><div class="t1">Auto-backup ${f ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
+        <div class="t2" style="white-space:normal">${f ? `${esc(f)} · ${at ? `last backup ${ago(at)}` : 'nothing written yet'} · after every change, the last 7 days kept` : 'Keeps the backup in a folder you pick (e.g. Documents/Stoklore) after every change. Uninstalling the app doesn\'t delete it; after a reinstall, pick the folder to restore.'}</div></div>
+        <button class="pill" data-act="bk-pick">${f ? 'change' : 'choose folder'}</button>${f ? '<button class="pill" data-act="bk-off">off</button>' : ''}</div></div>`
+    })() : ''}
     <div class="fxh setpad">Auto-refresh</div>
     <div class="btnrow" style="padding-top:6px"><div class="seg full">${REFRESH.map(([sec, l]) => `<button data-act="refresh-every" data-v="${sec}" class="${refreshEvery() === sec ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="note" style="padding-bottom:8px">Feed, Holdings, Markets, Sectors and the stock / index screens reload on this beat. 15s-1m run only while NSE is open (Mon-Fri 09:15-15:30 IST) - the data doesn't move otherwise; nothing reloads while a card is open or the app is in the background.</div>
@@ -2017,11 +2167,8 @@ function renderSettings() {
     <div class="note">Feeds refresh every 5 minutes on screen. Holdings and settings stay on this phone; only stock symbols go to ET and Moneycontrol for prices.</div>
 
     <div class="sec" id="set-about">About</div>
-    <div class="panel sig">
-      <div class="signame">Karthik</div>
-      <div class="sigline"></div>
-      <div class="sigsub">Stoklore ${esc(appVersion())}</div>
-      <div class="links fl" style="margin-top:12px">
+    <div class="panel"><div class="sigstage" id="sigstage"><div class="sigglass" id="sigglass"><div class="nm"><span>Made by</span> Karthik</div><div class="rule"></div><div class="brand">STOKLORE</div></div></div>
+      <div class="links fl" style="margin:0 12px 12px">
         <button class="go primary" style="grid-column:span 2" data-ext="${CREDIT.repo}" data-pkg="">GitHub · Karthik002002/Stoklore<span>the source, issues, releases</span></button>
       </div>
     </div>
@@ -2031,6 +2178,14 @@ function renderSettings() {
     <div class="note">Stoklore ${esc(appVersion())} · public market screens: index quotes and charts from Moneycontrol; sectors, movers, indices, search and headlines from ET Markets. Screens that need a login or Stoklore's own server (journal, watchlists, earnings, events, scans, shareholding) stay on the web app; NSE's and BSE's own feeds refuse apps outside a browser.</div>`
   window.scrollTo(0, top)
 }
+// the glass credit card tilts a little toward a finger dragged over it
+document.addEventListener('pointermove', (e) => {
+  const st = e.target.closest?.('#sigstage'), g = st && st.querySelector('#sigglass')
+  if (!g) return
+  const r = st.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5
+  g.style.setProperty('--ry', `${x * 10}deg`); g.style.setProperty('--rx', `${-y * 10}deg`)
+})
+document.addEventListener('pointerout', (e) => { const g = e.target.closest?.('#sigstage')?.querySelector('#sigglass'); if (g && !e.relatedTarget?.closest?.('#sigstage')) { g.style.setProperty('--ry', '0deg'); g.style.setProperty('--rx', '0deg') } })
 // the author's credit on Settings → About: the GitHub repo only, no personal details
 const CREDIT = { repo: 'https://github.com/Karthik002002/Stoklore' }
 // ---- app updates: GitHub's newest published release of this app (lib.js latestRelease / newerVersion) ----
@@ -2040,16 +2195,33 @@ async function checkUpdate(manual) {
   let rel
   try { rel = latestRelease(await getJson(RELEASES_API)) } catch (e) { if (manual) toast(`Couldn't check for updates: ${e.message}`); return }
   store.set('update.checked', String(Date.now()))
+  const dev = /-dev\.\d+$/.test(installed)
+  if (rel && dev && !newerVersion(rel.version, installed)) return devBuildCard(rel, installed, manual)
   if (!rel || !newerVersion(rel.version, installed)) { if (manual) toast(`You're on the latest version${installed ? ` (${installed})` : ''}`); return }
   if (!manual && store.get('update.skip', '') === rel.version) return
   // release notes as plain text: markdown marks and links stripped, the install / checksum footer left out
   const notes = rel.notes.split(/\n---\n/)[0].replace(/\*\*|`|#+ /g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').trim().slice(0, 1200)
   $('sheet').innerHTML = `<h3>Stoklore ${esc(rel.version)} is available</h3><div class="mute" style="font-size:11px">You have ${esc(installed || 'an older version')}.</div>
     ${notes ? `<pre class="prose panel" style="margin:8px 0;max-height:38vh;overflow:auto;white-space:pre-wrap;font-size:11px">${esc(notes)}</pre>` : ''}
-    <div class="note" style="padding:0 0 8px">Downloads in the background - tap the "download complete" notification to install it over this version; your holdings and settings stay.</div>
+    <div class="note" style="padding:0 0 8px">Downloads in the background - tap the "download complete" notification to install it over this version; your holdings and settings stay.${dev ? ' You\'re on a development build; this stable release installs over it.' : ''}</div>
     <div class="btnrow fxbtns"><button class="btn" data-act="upd-later" data-v="${esc(rel.version)}">Later</button>${rel.apk && window.Native?.downloadUpdate
       ? `<button class="btn primary" data-act="upd-dl" data-url="${esc(rel.apk)}" data-v="${esc(rel.version)}">Download ${esc(rel.version)}</button>`
       : `<button class="btn primary" data-ext="${esc(rel.apk || rel.url)}" data-pkg="">Download ${esc(rel.version)}</button>`}</div>`
+  $('sheet').classList.add('on', 'big')
+}
+/** A development build (3.3.2-dev.1) with no newer stable release: suggest the stable one, never force it.
+ *  A dev build is numbered just above its stable release, so Android won't install the stable one over it -
+ *  it takes an uninstall, which wipes the phone's data, so a backup comes first. Shown once per stable
+ *  version on its own; "Check for updates" always shows it. */
+function devBuildCard(rel, installed, manual) {
+  if (!manual && store.get('update.devskip', '') === rel.version) return
+  store.set('update.devskip', rel.version)
+  $('sheet').innerHTML = `<h3>You're on a development build</h3><div class="mute" style="font-size:11px">${esc(installed)} · latest stable release ${esc(rel.version)}</div>
+    <div class="note" style="padding:8px 0">Development builds are for testing and can have unfinished changes. For everyday use, the stable ${esc(rel.version)} is recommended - but it's your call; this build keeps working.</div>
+    <div class="panel" style="padding:10px;font-size:12px;line-height:1.6">Android counts ${esc(rel.version)} as older than this build, so it can't install over it. To switch:<br>
+      1. <b>Export a backup</b> (holdings, alerts, settings)<br>2. Uninstall Stoklore<br>3. Install ${esc(rel.version)} and import the backup in Settings</div>
+    <div class="btnrow" style="padding-top:8px"><button class="btn" data-act="upd-backup">Export backup</button><button class="btn" data-ext="${esc(rel.url)}" data-pkg="">Get ${esc(rel.version)}</button></div>
+    <div class="btnrow fxbtns"><button class="btn primary" data-act="upd-stay">Stay on this build</button></div>`
   $('sheet').classList.add('on', 'big')
 }
 window.onUpdateTap = () => checkUpdate(true) // the update notification was tapped
@@ -2071,6 +2243,13 @@ document.addEventListener('click', (e) => {
   if ((el = q('[data-beat]'))) return beatTap(el)
   if ((el = q('[data-z]'))) return zoomTap(el)
   if ((el = q('[data-act="upd-later"]'))) { store.set('update.skip', el.dataset.v); return closeSheet() } // inside the card
+  if (q('[data-act="upd-backup"]')) return exportBackup()
+  if (q('[data-act="bk-pick"]')) { closeSheet(); return window.Native?.pickBackupFolder?.() }
+  if (q('[data-act="bk-skip"]')) return closeSheet()
+  if (q('[data-act="bk-off"]')) { window.Native?.forgetBackupFolder?.(); toast('Auto-backup off - the files stay in the folder'); return route() }
+  if (q('[data-act="bk-restore"]')) { const t = hd.found; hd.found = null; closeSheet(); return t && importBackup(t) }
+  if (q('[data-act="bk-keep"]')) { hd.found = null; closeSheet(); autoBackup(); toast(`Auto-backup on: ${backupFolder()}`); return current.name === 'settings' && route() }
+  if (q('[data-act="upd-stay"]')) return closeSheet()
   if ((el = q('[data-act="upd-dl"]'))) { // inside the card; the browser if the download manager refuses
     const err = Native.downloadUpdate(el.dataset.url, `stoklore-v${el.dataset.v}.apk`)
     if (err) { toast(`Opening in the browser (${err})`); extOpen('', el.dataset.url) } else toast('Downloading - tap the notification when it finishes to install')
@@ -2241,6 +2420,8 @@ route()
 // a newer release on GitHub? checked at most every 12 hours (the background job also checks daily and notifies)
 try {
   if (portfolio().updates && Date.now() - +store.get('update.checked', '0') > 12 * 3600e3) setTimeout(() => { if (!sheetOn()) checkUpdate(false) }, 5000)
+  setTimeout(() => { if (!sheetOn()) offerRestore() }, 1500)
+  if (store.get('backup.day', '') !== todayIST()) autoBackup(4000) // at least one a day, settings included
 } catch {}
 // the last crash (MainActivity records it): shown once, so it can be screenshotted and fixed
 try {

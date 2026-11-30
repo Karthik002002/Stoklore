@@ -1,7 +1,7 @@
 # Stoklore Android app — full context
 
 Everything about the `mobile/` app: what was asked, what was built, how it works, what is left.
-State as of 2026-11-27, app version **3.3** (versionCode 24): author signature card on Settings → About. 3.2: TradingView-style heatmap, full-screen zoomable sectors, reopen last screen, job permission fix. 3.0: Excel import, every broker's export format, sector map charts. 2.9: multiple portfolios, broker CSV fixes (Dhan), native file reading / share-to-app, crash recorder. Before that 2.3: CAS PDF import (password-protected, on the phone), mutual funds, ETFs by symbol, watchlist, filings alerts, app lock, home-screen widget.
+State as of 2026-11-30, app version **3.4** (versionCode 3040000): alerts rebuilt (metric + mode: above / below / cross up / down / either / enter / leave a zone, re-arm margins, checked on opening Holdings too, test button), auto-backup to a user-picked folder with restore after reinstall, a development-build notice on the update card, a frosted-glass credit card on Settings → About. 3.3: author signature card on Settings → About. 3.2: TradingView-style heatmap, full-screen zoomable sectors, reopen last screen, job permission fix. 3.0: Excel import, every broker's export format, sector map charts. 2.9: multiple portfolios, broker CSV fixes (Dhan), native file reading / share-to-app, crash recorder. Before that 2.3: CAS PDF import (password-protected, on the phone), mutual funds, ETFs by symbol, watchlist, filings alerts, app lock, home-screen widget.
 
 ---
 

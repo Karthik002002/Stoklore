@@ -195,6 +195,17 @@ const cp2 = L.cleanPortfolio({ holdings: [{ sym: 'MF153725', qty: 5, kind: 'mf',
   watch: [{ sym: 'INFY', scr: '1234' }, { sym: 'INFY' }, { sym: 'bad!' }, { sym: 'MF1' }], alerts: [{ kind: 'pbelow', sym: 'INFY', value: 1000 }], filings: false })
 assert.deepEqual(cp2.holdings.map((h) => [h.sym, h.kind, h.code, h.scr, h.isin]), [['MF153725', 'mf', '153725', null, 'INF204KC1FU1'], ['TCS', 'stock', null, '3365', null]])
 assert.deepEqual(cp2.watch.map((w) => w.sym), ['INFY']); assert.equal(cp2.alerts.length, 1, 'price alert on a watched stock'); assert.equal(cp2.filings, false)
+// level / zone alerts: metric + mode; % levels may be 0 or negative, ₹ must be above 0, zones need two ends
+const la = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 1, avg: 1 }], alerts: [
+  { id: 'a', kind: 'price', sym: 'TCS', mode: 'up', value: 3500 }, { id: 'b', kind: 'sday', sym: 'TCS', mode: 'below', value: -3 },
+  { id: 'c', kind: 'pday', mode: 'enter', value: -1, value2: 1, pf: 'main' }, { id: 'd', kind: 'value', mode: 'exit', value: 9e5, value2: 1.1e6 },
+  { id: 'e', kind: 'value', mode: 'enter', value: 5, value2: 5 }, { id: 'f', kind: 'value', mode: 'sideways', value: 5 },
+  { id: 'g', kind: 'price', sym: 'NOPE', mode: 'up', value: 5 }, { id: 'h', kind: 'value', mode: 'below', value: -5 },
+  { id: 'i', kind: 'pday', mode: 'cross', value: 0 }, { id: 'j', kind: 'price', sym: 'TCS', mode: 'up', value: 5, pf: 'main' }] })
+assert.deepEqual(la.alerts.map((x) => x.id), ['a', 'b', 'c', 'd', 'i', 'j'])
+assert.deepEqual([la.alerts[2].mode, la.alerts[2].value2, la.alerts[2].pf], ['enter', 1, 'main'])
+assert.equal(la.alerts[0].value2, null); assert.equal(la.alerts[5].pf, null, 'a stock alert is never scoped to a portfolio')
+assert.equal(L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 1 }], alerts: [{ kind: 'below', value: 5 }] }).alerts[0].mode, undefined, 'old kinds stay as they were')
 // filter templates: cleaned, feed-ordered kinds, same-name replace, junk dropped; market hours
 assert.deepEqual(L.cleanFilter({ kinds: ['news', 'gainers', 'evil'], caps: ['small', 'large', 'huge'], sectors: ['b', 'a', 'a', 5, 'x'.repeat(50)], minMove: 7 }),
   { kinds: ['gainers', 'news'], caps: ['large', 'small'], sectors: ['a', 'b'], minMove: 0 })

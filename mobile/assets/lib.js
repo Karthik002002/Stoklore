@@ -690,6 +690,19 @@ const ALERT_KINDS = [
   ['trail', 'Protect profit: give back no more than', '₹', false], ['dayloss', 'Down today by more than', '₹', false],
   ['pbelow', 'Stock falls to', '₹', true], ['pabove', 'Stock rises to', '₹', true], ['stockdrop', 'Any holding down today by', '%', false],
 ]
+// Level / zone alerts (Portfolio.java METRICS and MODES): what they watch [id, label, unit, needs a stock] ...
+const ALERT_METRICS = [['value', 'Holdings value', '₹', false], ['pday', 'Holdings today', '%', false], ['price', 'Stock price', '₹', true], ['sday', 'Stock today', '%', true]]
+// ... and when they fire. above / below fire whenever past the line (also at the first check); up / down /
+// cross only on a crossing seen happen; enter / exit when moving into / out of the zone value..value2.
+const ALERT_MODES = [['above', 'Is above'], ['below', 'Is below'], ['up', 'Crosses up'], ['down', 'Crosses down'], ['cross', 'Crosses either way'], ['enter', 'Enters zone'], ['exit', 'Leaves zone']]
+const ZONE_MODES = new Set(['enter', 'exit'])
+/** Is alert `a` (kind = a metric) well formed? ₹ levels above 0, % levels any number, a zone with two different ends. */
+function levelAlertOk(a) {
+  const m = ALERT_METRICS.find(([x]) => x === a?.kind), ok = (n) => typeof n === 'number' && Number.isFinite(n)
+  if (!m || !ALERT_MODES.some(([x]) => x === a.mode) || !ok(a.value) || (m[2] === '₹' && a.value <= 0)) return false
+  if (!ZONE_MODES.has(a.mode)) return true
+  return ok(a.value2) && a.value2 !== a.value && (m[2] === '%' || a.value2 > 0)
+}
 const NOTIFY = [['off', 'Off'], ['openclose', 'Open & close'], ['2h', 'Every 2 hours'], ['hourly', 'Every hour']]
 const SYM_RE = /^[A-Z0-9&.\-]{1,20}$/
 /** portfolio.json from an import or the device file -> only well-formed holdings and alerts. */
@@ -712,11 +725,13 @@ function cleanPortfolio(o) {
   const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 100)
     .map((w) => ({ sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }) })).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
   const syms = new Set([...holdings.map((h) => h.sym), ...watch.map((w) => w.sym)])
-  const alerts = (Array.isArray(o?.alerts) ? o.alerts : []).filter((a) => a && ALERT_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value > 0
-    && (!ALERT_KINDS.find(([k]) => k === a.kind)[3] || syms.has(a.sym))).slice(0, 50)
+  const needsSym = (a) => ALERT_METRICS.find(([k]) => k === a.kind)?.[3] ?? ALERT_KINDS.find(([k]) => k === a.kind)?.[3]
+  const alerts = (Array.isArray(o?.alerts) ? o.alerts : []).filter((a) => a && (levelAlertOk(a) || (ALERT_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value > 0))
+    && (!needsSym(a) || syms.has(a.sym))).slice(0, 50)
     .map((a) => ({ id: str(a.id, 40) || `a${Math.round(a.value)}`, kind: a.kind, value: a.value, sym: SYM_RE.test(a.sym || '') ? a.sym : null,
+      ...(levelAlertOk(a) ? { mode: a.mode, value2: ZONE_MODES.has(a.mode) ? a.value2 : null } : {}),
       repeat: !!a.repeat, start: ok(a.start) ? a.start : null, created: ok(a.created) ? a.created : 0,
-      pf: a.pf && a.pf !== 'all' && pfs.some((x) => x.id === a.pf) ? a.pf : null })) // a portfolio alert on one portfolio, or (null) on all
+      pf: !needsSym(a) && a.pf && a.pf !== 'all' && pfs.some((x) => x.id === a.pf) ? a.pf : null })) // a portfolio alert on one portfolio, or (null) on all
   return { v: 1, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
@@ -956,4 +971,4 @@ function barFacts(bars, volumeK) {
   return { fromHigh: hi ? (last.c / hi - 1) * 100 : null, streak, volX: avg && vol ? vol / avg : null }
 }
 
-if (typeof module !== 'undefined') module.exports = { fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

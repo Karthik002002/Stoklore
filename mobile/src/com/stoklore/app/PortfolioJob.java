@@ -118,6 +118,10 @@ public class PortfolioJob extends JobService {
             price(p, w.optString("et", ""), et, today);
             wl.add(p);
         }
+        // a holding the feeds missed this time keeps its last known price, so the total doesn't dip by its
+        // whole value (which would trip "holdings below" alerts); it just shows no move today
+        JSONObject lastPx = obj(read(c, STATE), "lastPx");
+        for (Portfolio.Pos p : ps) if (!p.priced() && lastPx.has(p.sym)) p.price = lastPx.optDouble(p.sym, Double.NaN);
         Portfolio.Totals tot = Portfolio.totals(ps);
         if (tot.priced == 0) return "no prices (offline?)";
 
@@ -140,7 +144,8 @@ public class PortfolioJob extends JobService {
                         JSONObject a = as.getJSONObject(i);
                         String id = a.getString("id");
                         Portfolio.Alert al = new Portfolio.Alert(id, a.getString("kind"), a.isNull("sym") ? null : a.optString("sym", null),
-                            a.getDouble("value"), a.optBoolean("repeat"), a.isNull("start") ? Double.NaN : a.optDouble("start", Double.NaN));
+                            a.getDouble("value"), a.isNull("value2") ? Double.NaN : a.optDouble("value2", Double.NaN), a.optString("mode", null),
+                            a.optBoolean("repeat"), a.isNull("start") ? Double.NaN : a.optDouble("start", Double.NaN));
                         Portfolio.State s = state(astates.optJSONObject(id));
                         String pfId = a.isNull("pf") ? "" : a.optString("pf", "");
                         List<Portfolio.Pos> scope = pfId.isEmpty() ? ps : byPf.containsKey(pfId) ? byPf.get(pfId) : new ArrayList<>();
@@ -167,8 +172,10 @@ public class PortfolioJob extends JobService {
                     st.put("sent", sent);
                 }
             }
-            JSONObject vals = new JSONObject();
-            for (Portfolio.Pos p : ps) if (p.priced()) vals.put(p.sym, p.value());
+            JSONObject vals = new JSONObject(), px = obj(st, "lastPx");
+            for (Portfolio.Pos p : ps) if (p.priced()) { vals.put(p.sym, p.value()); px.put(p.sym, p.price); }
+            for (Portfolio.Pos p : wl) if (p.priced()) px.put(p.sym, p.price);
+            st.put("lastPx", px);
             st.put("lastVals", vals).put("lastValue", tot.value).put("lastAt", nowMs).put("mf", mf)
                 .put("lastDay", tot.day).put("lastDayPct", nan0(tot.dayPct())).put("lastPnl", tot.pnl).put("lastPnlPct", nan0(tot.pnlPct()))
                 .put("lastMissing", tot.missing);
@@ -183,6 +190,63 @@ public class PortfolioJob extends JobService {
     }
 
     private static double nan0(double v) { return Double.isNaN(v) ? 0 : v; }
+
+    /** The price swing "Test my alerts" replays: from now down 15%, up to +15%, back to now, in 61 steps. */
+    static double[] testPath() {
+        double[] f = new double[61];
+        for (int i = 0; i < f.length; i++) {
+            double x = i / 60.0;
+            f[i] = x < 0.25 ? 1 - 0.6 * x : x < 0.75 ? 0.85 + 0.6 * (x - 0.25) : 1.15 - 0.6 * (x - 0.75);
+        }
+        return f;
+    }
+
+    /** Every alert over testPath() applied to the last prices the job saw (every price moves together; the
+     *  starting price doubles as yesterday's close, so "today %" swings -15% .. +15% too). Fresh alert states,
+     *  so nothing real changes. The first message each alert gives is posted as a real notification. */
+    static String testAlerts(Context c) throws Exception {
+        JSONObject pf = read(c, PORTFOLIO), st = read(c, STATE), lastPx = obj(st, "lastPx");
+        JSONArray hs = pf.optJSONArray("holdings"), as = pf.optJSONArray("alerts"), ws = pf.optJSONArray("watch");
+        JSONObject out = new JSONObject();
+        if (as == null || as.length() == 0) return out.put("error", "No alerts to test yet").toString();
+        if (lastPx.length() == 0) return out.put("error", "No prices yet - open Holdings in market hours (or tap Send one now) first").toString();
+        double[] f = testPath();
+        JSONArray res = new JSONArray();
+        int posted = 0;
+        for (int i = 0; i < as.length(); i++) {
+            JSONObject a = as.getJSONObject(i);
+            Portfolio.Alert al = new Portfolio.Alert(a.getString("id"), a.getString("kind"), a.isNull("sym") ? null : a.optString("sym", null),
+                a.getDouble("value"), a.isNull("value2") ? Double.NaN : a.optDouble("value2", Double.NaN), a.optString("mode", null),
+                true, a.isNull("start") ? Double.NaN : a.optDouble("start", Double.NaN));
+            String pfId = a.isNull("pf") ? "" : a.optString("pf", "");
+            Portfolio.State s = new Portfolio.State();
+            JSONArray fired = new JSONArray();
+            for (int k = 0; k < f.length; k++) {
+                List<Portfolio.Pos> ps = new ArrayList<>(), wl = new ArrayList<>();
+                for (int j = 0; hs != null && j < hs.length(); j++) {
+                    JSONObject h = hs.getJSONObject(j);
+                    if (!pfId.isEmpty() && !pfId.equals(h.optString("pf", "main"))) continue;
+                    ps.add(testPos(h, lastPx, f[k]));
+                }
+                for (int j = 0; ws != null && j < ws.length(); j++) wl.add(testPos(ws.getJSONObject(j), lastPx, f[k]));
+                String m = Portfolio.check(al, s, ps, wl, "test", k);
+                if (m != null) fired.put(new JSONObject().put("step", k).put("move", Math.round((f[k] - 1) * 1000) / 10.0).put("msg", m));
+            }
+            if (fired.length() > 0 && posted < 8) {
+                post(c, "alerts", 900 + i, "Test · " + fired.getJSONObject(0).getString("msg"), "A dummy price swing, not a real move. Your alerts work.");
+                posted++;
+            }
+            res.put(new JSONObject().put("id", al.id).put("fired", fired));
+        }
+        return out.put("alerts", res).put("notify", c.getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();
+    }
+
+    private static Portfolio.Pos testPos(JSONObject h, JSONObject lastPx, double f) throws Exception {
+        Portfolio.Pos p = new Portfolio.Pos(h.getString("sym"), h.optDouble("qty", 0), h.isNull("avg") ? Double.NaN : h.optDouble("avg", Double.NaN));
+        double px = lastPx.optDouble(p.sym, Double.NaN);
+        if (!Double.isNaN(px)) { p.price = px * f; p.prev = px; }
+        return p;
+    }
 
     /** A portfolio's name from portfolio.json, for an alert's title. */
     private static String name(JSONObject pf, String id) {
@@ -402,6 +466,10 @@ public class PortfolioJob extends JobService {
         Portfolio.State s = new Portfolio.State();
         if (j == null) return s;
         s.armed = j.optBoolean("armed", true);
+        s.armed2 = j.optBoolean("armed2", true);
+        s.seen = j.optBoolean("seen", false);
+        s.zone = j.optString("zone", "");
+        s.lastV = j.optDouble("lastV", Double.NaN);
         s.done = j.optBoolean("done", false);
         s.high = j.optDouble("high", Double.NaN);
         s.day = j.optString("day", "");
@@ -412,8 +480,10 @@ public class PortfolioJob extends JobService {
     }
 
     private static JSONObject json(Portfolio.State s) throws Exception {
-        JSONObject j = new JSONObject().put("armed", s.armed).put("done", s.done).put("day", s.day).put("last", s.last).put("syms", new JSONArray(s.syms));
+        JSONObject j = new JSONObject().put("armed", s.armed).put("armed2", s.armed2).put("seen", s.seen).put("zone", s.zone)
+            .put("done", s.done).put("day", s.day).put("last", s.last).put("syms", new JSONArray(s.syms));
         if (!Double.isNaN(s.high)) j.put("high", s.high);
+        if (!Double.isNaN(s.lastV)) j.put("lastV", s.lastV);
         return j;
     }
 }

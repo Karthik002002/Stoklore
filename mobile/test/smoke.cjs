@@ -8,7 +8,7 @@ const { JSDOM, VirtualConsole, ResourceLoader } = require('jsdom')
 const path = require('path')
 const ASSETS = process.argv[2]
 const errors = [], files = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-let exported = null
+let exported = null, folder = '', folderFiles = {} // the auto-backup folder stand-in
 // served from a made-up https origin so localStorage works (jsdom gives file: pages none)
 const fs = require('fs'), ORIGIN = 'https://app.local/'
 class Local extends ResourceLoader { fetch(url) { return url.startsWith(ORIGIN) ? Promise.resolve(fs.readFileSync(path.join(ASSETS, url.slice(ORIGIN.length)))) : Promise.reject(new Error('offline: ' + url)) } }
@@ -42,6 +42,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
         savePortfolio: (j) => { JSON.parse(j); files['portfolio.json'] = j; return '' },
         checkNow() {}, notifyState: () => 'off', requestNotify() {}, openBattery() {}, lockState: () => 'off', setLock() {},
         exportFile: (n, t) => { exported = t; w.onExported(true) },
+        backupFolder: () => folder, backupAt: () => 0, forgetBackupFolder() { folder = '' },
+        pickBackupFolder() { folder = 'Documents/Stoklore'; setTimeout(() => w.onBackupFolder(folder, folderFiles['stoklore-backup.json'] || null), 10) },
+        writeBackup: (t, day) => { JSON.parse(t); folderFiles['stoklore-backup.json'] = t; folderFiles[`stoklore-backup-${day}.json`] = t; return '' },
       }
     },
   })
@@ -54,14 +57,19 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   // app updates: the real releases list (the stand-in bridge reports version 2.0, so the published 3.x is newer)
   await go('#/settings', 600)
   click('[data-act="upd-check"]'); await sleep(6000)
-  step('update check offers the newer release', /Stoklore \d+\.\d+ is available/.test($('#sheet').textContent) && !!$('#sheet [data-ext*="github.com/Karthik002002/Stoklore/releases/"]'), $('#sheet h3')?.textContent)
+  w.Native.version = () => '99.0-dev.3'; w.eval('closeSheet()')
+  click('[data-act="upd-check"]'); await sleep(6000)
+  step('dev build: suggests the stable release, not forced', /development build/.test($('#sheet').textContent) && /Stay on this build/.test($('#sheet').textContent) && /Export a backup/.test($('#sheet').textContent), $('#sheet h3')?.textContent)
+  w.Native.version = () => '2.0'; w.eval('closeSheet()')
+  click('[data-act="upd-check"]'); await sleep(6000)
+  step('update check offers the newer release', /Stoklore \d+\.\d+(\.\d+)? is available/.test($('#sheet').textContent) && !!$('#sheet [data-ext*="github.com/Karthik002002/Stoklore/releases/"]'), $('#sheet h3')?.textContent)
   const offered = $('#sheet [data-act="upd-later"]')?.dataset.v; click('[data-act="upd-later"]'); await sleep(100)
   step('"Later" skips that version', w.localStorage.getItem('update.skip') === offered && !$('#sheet').classList.contains('on'))
   // the author's credit on Settings → About (ONLY=about runs just this)
   await go('#/settings', 800)
-  const sigOk = $('.signame')?.textContent === 'Karthik' && !!$('[data-ext="https://github.com/Karthik002002/Stoklore"]')
+  const sigOk = $('.sigglass .nm')?.textContent === 'Made by Karthik' && $('.sigglass .brand')?.textContent === 'STOKLORE' && !!$('[data-ext="https://github.com/Karthik002002/Stoklore"]')
     && !d.querySelector('[data-ext^="mailto:"]') && !/linkedin/i.test($('#view').innerHTML)
-  step('About: signature and GitHub repo only, no personal details', sigOk, $('.sigsub')?.textContent)
+  step('About: glass credit card and GitHub repo only, no personal details', sigOk, $('.sigglass')?.textContent)
   if (process.env.ONLY === 'about') { console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0) }
   await go('#/feed', 300)
   // Dhan's holdings exports (test/fixtures, personal lines replaced), shared to the app; ONLY=dhan runs just this
@@ -103,9 +111,16 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('[data-h="alert"]'); await sleep(100)
   const suggested = $('#aval')?.value
   click('[data-h="asave"]'); await sleep(100)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:pbelow"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="amode:up"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:sday"]'); await sleep(100); click('[data-h="amode:exit"]'); await sleep(100)
+  const zone = [$('#aval')?.value, $('#aval2')?.value]
+  click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:trail"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
   const al = JSON.parse(files['portfolio.json']).alerts
-  step('alerts saved', al.length === 2 && al[0].kind === 'below' && al[1].kind === 'pbelow' && al[1].sym, `suggested ${suggested}; ${al.map((a) => a.kind + ':' + (a.sym || '') + ':' + a.value).join(', ')}`)
+  step('alerts saved', al.length === 4 && al[0].kind === 'value' && al[0].mode === 'below' && al[1].kind === 'price' && al[1].mode === 'up' && al[1].sym
+    && al[2].kind === 'sday' && al[2].mode === 'exit' && al[2].value < al[2].value2 && al[3].kind === 'trail',
+    `suggested ${suggested}, zone ${zone}; ${al.map((a) => a.kind + '/' + (a.mode || '') + ':' + (a.sym || '') + ':' + a.value + (a.value2 != null ? '..' + a.value2 : '')).join(', ')}`)
+  step('alert lines read', /crosses above ₹/.test($('#view').textContent) && /today leaves/.test($('#view').textContent), [...d.querySelectorAll('.t1')].map((x) => x.textContent).filter((x) => /above|below|leaves|Protect/.test(x)).join(' | '))
   click('[data-h="notify:2h"]'); await sleep(100)
   step('notify setting saved', JSON.parse(files['portfolio.json']).notify === '2h')
 
@@ -115,10 +130,24 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
 
   click('[data-h="export"]'); await sleep(200)
   const bk = JSON.parse(exported || '{}')
-  step('backup export', bk.app === 'stoklore' && bk.portfolio.holdings.length === 4 && bk.portfolio.alerts.length === 2, Object.keys(bk.settings || {}).join(','))
+  step('backup export', bk.app === 'stoklore' && bk.portfolio.holdings.length === 4 && bk.portfolio.alerts.length === 4, Object.keys(bk.settings || {}).join(','))
   files['portfolio.json'] = '{}'; w.eval('hd.pf = null')
   w.eval(`importBackup(${JSON.stringify(exported)})`); await sleep(2000)
   step('backup import', JSON.parse(files['portfolio.json']).holdings.length === 4)
+
+  // auto-backup: pick a folder, a save writes it; a "reinstall" (phone emptied, folder access lost) restores from it
+  await go('#/settings', 800)
+  click('[data-act="bk-pick"]'); await sleep(300)
+  const bk1 = folderFiles['stoklore-backup.json'] && JSON.parse(folderFiles['stoklore-backup.json'])
+  step('auto-backup written to the folder', bk1?.portfolio?.holdings.length === 4 && Object.keys(folderFiles).length === 2 && /Auto-backup/.test($('#view').textContent), Object.keys(folderFiles).join(','))
+  const before = files['portfolio.json']
+  files['portfolio.json'] = JSON.stringify({ holdings: [], watch: [], alerts: [] }); w.eval('hd.pf = null'); folder = ''
+  w.eval('autoBackup()'); await sleep(50)
+  step('an empty phone never overwrites the backup', JSON.parse(folderFiles['stoklore-backup.json']).portfolio.holdings.length === 4)
+  click('[data-act="bk-pick"]'); await sleep(300)
+  step('reinstall: the folder offers its backup', /Backup found in Documents\/Stoklore/.test($('#sheet').textContent) && /4 holdings/.test($('#sheet').textContent), $('#sheet h3')?.textContent)
+  click('[data-act="bk-restore"]'); await sleep(800)
+  step('reinstall: restored from the folder', JSON.parse(files['portfolio.json']).holdings.length === 4 && JSON.parse(files['portfolio.json']).alerts.length === JSON.parse(before).alerts.length)
 
   w.eval('feedReset(); fd.cards = []'); await go('#/feed', 6000)
   step('feed: holdings card second', w.eval('fd.cards[1] && fd.cards[1].kind') === 'holdings')
@@ -219,7 +248,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('watchlist shown on Holdings', /Watchlist/.test($('#view').textContent) && !!d.querySelector('[data-h="unwatch:INFY"]'))
   const pf2 = JSON.parse(files['portfolio.json'])
   step('filings: Screener ids resolved and listed', pf2.holdings.some((h) => h.scr) && /Filings & events/.test($('#view').textContent) && w.eval('hdF.list !== null'), `${pf2.holdings.filter((h) => h.scr).length} ids · ${w.eval('hdF.list && hdF.list.length')} filings`)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:pbelow"]'); await sleep(100); click('[data-h="asym:INFY"]'); await sleep(100)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="asym:INFY"]'); await sleep(100)
   click('[data-h="asave"]'); await sleep(200)
   step('price alert on a watched stock', JSON.parse(files['portfolio.json']).alerts.some((a) => a.sym === 'INFY'))
   // portfolios: a second one, a stock in both kept apart, views and a portfolio-only alert
@@ -236,7 +265,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('[data-h="pfsel:all"]'); await sleep(200)
   step('All adds them up', d.querySelectorAll('[data-h^="hold:"]').length === JSON.parse(files['portfolio.json']).holdings.length)
   click('[data-h="alert"]'); await sleep(100); click(`[data-h="apf:${fam.id}"]`); await sleep(100); click('[data-h="asave"]'); await sleep(200)
-  step('alert on one portfolio', JSON.parse(files['portfolio.json']).alerts.some((x) => x.pf === fam.id && x.kind === 'below'))
+  step('alert on one portfolio', JSON.parse(files['portfolio.json']).alerts.some((x) => x.pf === fam.id && x.kind === 'value'))
 
   await go('#/settings', 800)
   step('settings: privacy + widget', /App lock/.test($('#view').textContent) && /Widgets/.test($('#view').textContent) && !!d.querySelector('[data-act="lock"][data-v="1"]'))

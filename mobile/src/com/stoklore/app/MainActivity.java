@@ -38,7 +38,7 @@ import org.json.JSONObject;
  *  Origin/Referer and sidesteps CORS), to open links in the Dhan / TradingView apps, to keep the holdings
  *  file the background job (PortfolioJob) reads, and for files, notifications and system settings. */
 public class MainActivity extends Activity {
-    private static final int REQ_FILE = 1, REQ_EXPORT = 2, REQ_NOTIFY = 3, REQ_UNLOCK = 4, REQ_PICK = 5;
+    private static final int REQ_FILE = 1, REQ_EXPORT = 2, REQ_NOTIFY = 3, REQ_UNLOCK = 4, REQ_PICK = 5, REQ_FOLDER = 6;
     private static final int MAX_FILE = 25 * 1024 * 1024;
     private String pickId;           // the page's pending Native.pickFile call
     private Uri sharedUri;           // a file opened with / shared to Stoklore, handed over once the page is up
@@ -404,6 +404,42 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** Runs the alert pass now (the same as the 15-minute job) when the page has just loaded prices, so a
+     *  crossing you can see on screen notifies at once instead of whenever Android next runs the job. At most
+     *  once a minute; answers window.onAlertsChecked(result). */
+    @JavascriptInterface
+    public void checkAlerts() {
+        long now = System.currentTimeMillis();
+        if (now - lastAlertPass < 60_000) return;
+        lastAlertPass = now;
+        new Thread(() -> {
+            String r;
+            try { r = PortfolioJob.run(this, false); } catch (Exception e) { r = String.valueOf(e.getMessage()); }
+            final String js = "window.onAlertsChecked && window.onAlertsChecked(" + JSONObject.quote(r) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+    private long lastAlertPass;
+
+    /** "Test my alerts": runs every alert over a dummy price swing (no real state touched) and posts what fires
+     *  as real notifications; answers window.onTestAlerts(json). */
+    @JavascriptInterface
+    public void testAlerts() {
+        new Thread(() -> {
+            String r;
+            try { r = PortfolioJob.testAlerts(this); } catch (Exception e) { r = "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+            final String js = "window.onTestAlerts && window.onTestAlerts(" + JSONObject.quote(r) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+
+    /** "ok" when the phone lets Stoklore run in the background without battery limits, else "limited". */
+    @JavascriptInterface
+    public String batteryState() {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()) ? "ok" : "limited";
+    }
+
     /** "on" when notifications can be shown, else "off". */
     @JavascriptInterface
     public String notifyState() {
@@ -433,6 +469,133 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
             catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
         });
+    }
+
+    // ---- auto-backup to a folder the user picks (Storage Access Framework). The folder is ordinary shared
+    // storage, so it outlives an uninstall; a reinstalled app has lost its access and asks for the folder once.
+    private static final String BACKUP = "stoklore-backup.json", BACKUP_PREFS = "backup";
+    private static final int BACKUP_DAYS = 7; // dated copies kept besides the latest
+
+    /** Opens the folder picker (Documents by default). Answers window.onBackupFolder(name, backupTextOrNull):
+     *  the folder becomes the auto-backup folder, and any backup already in it is handed to the page. */
+    @JavascriptInterface
+    public void pickBackupFolder() {
+        runOnUiThread(() -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try {
+                i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                    android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Documents"));
+            } catch (Exception ignored) { /* the picker opens wherever it likes */ }
+            try { startActivityForResult(i, REQ_FOLDER); }
+            catch (ActivityNotFoundException e) { web.evaluateJavascript("window.onBackupFolder && window.onBackupFolder('', null)", null); }
+        });
+    }
+
+    /** The auto-backup folder's name ("Documents/Stoklore"), or "" when none is set or access was lost. */
+    @JavascriptInterface
+    public String backupFolder() {
+        Uri tree = backupTree();
+        return tree == null ? "" : folderName(tree);
+    }
+
+    /** Stops auto-backup (the files stay where they are). */
+    @JavascriptInterface
+    public void forgetBackupFolder() {
+        Uri tree = backupTree();
+        if (tree != null) {
+            try { getContentResolver().releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
+            catch (Exception ignored) { /* already gone */ }
+        }
+        getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit().remove("tree").apply();
+    }
+
+    /** Writes the backup into the folder: stoklore-backup.json (replaced) plus today's dated copy, keeping the
+     *  newest BACKUP_DAYS dated copies. Returns "" when written, else why not. */
+    @JavascriptInterface
+    public String writeBackup(String text, String day) {
+        Uri tree = backupTree();
+        if (tree == null) return "no folder";
+        try {
+            new JSONObject(text); // only ever a JSON backup
+            writeDoc(tree, BACKUP, text);
+            if (day != null && day.matches("\\d{4}-\\d{2}-\\d{2}")) {
+                writeDoc(tree, "stoklore-backup-" + day + ".json", text);
+                List<String[]> dated = new java.util.ArrayList<>();
+                for (String[] c : children(tree)) if (c[1].matches("stoklore-backup-\\d{4}-\\d{2}-\\d{2}\\.json")) dated.add(c);
+                dated.sort((x, y) -> y[1].compareTo(x[1]));
+                for (int k = BACKUP_DAYS; k < dated.size(); k++)
+                    android.provider.DocumentsContract.deleteDocument(getContentResolver(), android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, dated.get(k)[0]));
+            }
+            getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit().putLong("at", System.currentTimeMillis()).apply();
+            return "";
+        } catch (Exception e) {
+            android.util.Log.w("Stoklore", "auto-backup failed", e);
+            return e.getClass().getSimpleName() + ": " + e.getMessage();
+        }
+    }
+
+    /** When the last auto-backup was written (ms), or 0. */
+    @JavascriptInterface
+    public long backupAt() { return getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).getLong("at", 0); }
+
+    private Uri backupTree() {
+        String s = getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).getString("tree", null);
+        if (s == null) return null;
+        Uri u = Uri.parse(s);
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions())
+            if (p.getUri().equals(u) && p.isWritePermission()) return u;
+        return null; // access was revoked (or this is a reinstall)
+    }
+
+    private static String folderName(Uri tree) {
+        String id = android.provider.DocumentsContract.getTreeDocumentId(tree); // "primary:Documents/Stoklore"
+        int c = id.indexOf(':');
+        String path = c >= 0 ? id.substring(c + 1) : id;
+        return path.isEmpty() ? "phone storage" : path;
+    }
+
+    /** [documentId, name] of every file directly in the folder. */
+    private List<String[]> children(Uri tree) {
+        List<String[]> out = new java.util.ArrayList<>();
+        Uri kids = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+        try (Cursor c = getContentResolver().query(kids, new String[]{android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+            while (c != null && c.moveToNext()) out.add(new String[]{c.getString(0), c.getString(1)});
+        }
+        return out;
+    }
+
+    private void writeDoc(Uri tree, String name, String text) throws Exception {
+        Uri doc = null;
+        for (String[] c : children(tree)) if (c[1].equals(name)) doc = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, c[0]);
+        if (doc == null) {
+            Uri parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree));
+            doc = android.provider.DocumentsContract.createDocument(getContentResolver(), parent, "application/json", name);
+            if (doc == null) throw new Exception("could not create " + name);
+        }
+        try (OutputStream out = getContentResolver().openOutputStream(doc, "wt")) { out.write(text.getBytes("UTF-8")); }
+    }
+
+    /** The newest backup in the folder: stoklore-backup.json, else the newest dated copy; null if none. */
+    private String readBackup(Uri tree) {
+        try {
+            String best = null, bestName = null;
+            for (String[] c : children(tree)) {
+                if (c[1].equals(BACKUP)) { best = c[0]; break; }
+                if (c[1].matches("stoklore-backup-\\d{4}-\\d{2}-\\d{2}\\.json") && (bestName == null || c[1].compareTo(bestName) > 0)) { best = c[0]; bestName = c[1]; }
+            }
+            if (best == null) return null;
+            try (InputStream in = getContentResolver().openInputStream(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, best))) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                for (int n; (n = in.read(buf)) > 0 && out.size() < 5_000_000; ) out.write(buf, 0, n);
+                return out.toString("UTF-8");
+            }
+        } catch (Exception e) {
+            android.util.Log.w("Stoklore", "backup read failed", e);
+            return null;
+        }
     }
 
     /** Saves `text` to a file the user picks (backup export); answers window.onExported(ok). */
@@ -468,6 +631,24 @@ public class MainActivity extends Activity {
             if (id == null) return;
             if (uri == null) web.evaluateJavascript("window.onPicked && window.onPicked(" + JSONObject.quote(id) + ",null,null,null)", null); // cancelled
             else readInto("window.onPicked", id, uri);
+            return;
+        }
+        if (req == REQ_FOLDER) {
+            if (uri == null) { web.evaluateJavascript("window.onBackupFolder && window.onBackupFolder('', null)", null); return; }
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit().putString("tree", uri.toString()).apply();
+            } catch (Exception e) {
+                android.util.Log.w("Stoklore", "folder access refused", e);
+                web.evaluateJavascript("window.onBackupFolder && window.onBackupFolder('', null)", null);
+                return;
+            }
+            final Uri tree = uri;
+            new Thread(() -> {
+                String found = readBackup(tree);
+                final String js = "window.onBackupFolder && window.onBackupFolder(" + JSONObject.quote(folderName(tree)) + "," + (found == null ? "null" : JSONObject.quote(found)) + ")";
+                runOnUiThread(() -> web.evaluateJavascript(js, null));
+            }).start();
             return;
         }
         if (req == REQ_FILE && fileCallback != null) {

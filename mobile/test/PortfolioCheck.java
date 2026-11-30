@@ -15,6 +15,91 @@ public class PortfolioCheck {
         Portfolio.Pos p = new Portfolio.Pos(s, qty, avg); p.price = price; p.prev = prev; return p;
     }
 
+    /** Runs alert `a` over a path of prices for one stock ("S", qty 10, previous close 100) and returns the
+     *  messages, "-" where it stayed quiet. */
+    static List<String> path(Portfolio.Alert a, double... prices) { return path(a, new Portfolio.State(), prices); }
+    static List<String> path(Portfolio.Alert a, Portfolio.State st, double... prices) {
+        List<String> out = new java.util.ArrayList<>();
+        Portfolio.Pos p = pos("S", 10, 90, 100, 100);
+        for (double x : prices) {
+            p.price = x;
+            String m = Portfolio.check(a, st, Arrays.asList(p), "d1", 1);
+            out.add(m == null ? "-" : m);
+        }
+        return out;
+    }
+    static Portfolio.Alert al(String metric, String mode, double v, double v2, boolean repeat) {
+        return new Portfolio.Alert("t", metric, "price".equals(metric) || "sday".equals(metric) ? "S" : null, v, v2, mode, repeat, Double.NaN);
+    }
+    /** Indexes that fired, e.g. "2,7". */
+    static String fired(List<String> r) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < r.size(); i++) if (!"-".equals(r.get(i))) b.append(b.length() > 0 ? "," : "").append(i);
+        return b.toString();
+    }
+
+    static void modes() {
+        // up: the first check only learns the side; re-arms only 0.5% under the line (99.5 for 100)
+        List<String> r = path(al("price", "up", 100, Double.NaN, true), 100, 98, 101, 102, 99.6, 101, 99, 101);
+        eq(fired(r), "2,7", "up: crossings at 2 and 7, the 99.6 dip is inside the margin");
+        eq(r.get(2), "S ₹101.00 — crossed above ₹100.00", "up message");
+        eq(fired(path(al("price", "up", 100, Double.NaN, true), 105, 106, 107)), "", "up: already above at the first check never fires");
+        eq(fired(path(al("price", "above", 100, Double.NaN, true), 105, 106, 99, 101)), "0,3", "above: fires at once when already past, again after re-arm");
+        eq(path(al("price", "above", 100, Double.NaN, true), 105).get(0), "S ₹105.00 — above your ₹100.00", "above message");
+        // down mirrors up: re-arm above 100.5
+        eq(fired(path(al("price", "down", 100, Double.NaN, true), 103, 99, 100.4, 99.9, 101, 98)), "1,5", "down: crossings at 1 and 5");
+        eq(fired(path(al("price", "below", 100, Double.NaN, true), 95)), "0", "below: fires at once");
+        // cross: both ways, each direction with its own margin
+        r = path(al("price", "cross", 100, Double.NaN, true), 102, 99, 101, 98.9, 101);
+        eq(fired(r), "1,2,3,4", "cross: every real crossing");
+        ok(r.get(1).contains("crossed below") && r.get(2).contains("crossed above") && r.get(3).contains("crossed below"), "cross directions: " + r);
+        eq(fired(path(al("price", "cross", 100, Double.NaN, true), 101, 99.8, 100.2, 99.8, 100.2, 99.9)), "1", "cross: hovering on the line fires once");
+        // once: fires one time and is done
+        Portfolio.State so = new Portfolio.State();
+        eq(fired(path(al("price", "up", 100, Double.NaN, false), so, 98, 101, 98, 101)), "1", "once: only the first crossing");
+        ok(so.done, "once: done");
+
+        // enter / exit a zone 95-105 (margins 0.475 under, 0.525 over)
+        r = path(al("price", "enter", 95, 105, true), 90, 96, 104, 106, 104.9);
+        eq(fired(r), "1,4", "enter: from below, then from above");
+        eq(r.get(1), "S ₹96.00 — entered your ₹95.00–₹105.00 zone from below", "enter message");
+        ok(r.get(4).endsWith("from above"), "enter from above: " + r.get(4));
+        eq(fired(path(al("price", "enter", 105, 95, true), 100, 90, 100)), "2", "enter: zone given high-low still works; inside at the first check doesn't fire");
+        r = path(al("price", "exit", 95, 105, true), 100, 105.3, 106, 100, 94.6, 94);
+        eq(fired(r), "2,5", "exit: 105.3 and 94.6 are inside the margins");
+        eq(r.get(2), "S ₹106.00 — broke above your ₹95.00–₹105.00 zone", "exit up message");
+        ok(r.get(5).contains("broke below"), "exit down: " + r.get(5));
+        eq(fired(path(al("price", "enter", 95, 105, true), 90, 110, 90)), "", "a jump straight across the zone is neither");
+        eq(fired(path(al("price", "exit", 95, 105, true), 90, 110, 90)), "", "exit needs to have been inside");
+        eq(fired(path(al("price", "enter", 100, 100, true), 90, 100)), "", "an empty zone never fires");
+
+        // % moves today: S's previous close is 100; margin 0.1 points
+        r = path(al("sday", "below", -3, Double.NaN, true), 99, 96.8, 97.05, 96.9, 97.2, 96.5);
+        eq(fired(r), "1,5", "stock today below −3%: re-arms only above −2.9%");
+        eq(r.get(1), "S −3.2% today — below your −3%", "stock % message");
+        eq(fired(path(al("pday", "up", 2, Double.NaN, true), 100, 101, 102.5)), "2", "holdings today crosses +2%");
+        eq(path(al("pday", "up", 2, Double.NaN, true), 100, 102.5).get(1), "Holdings +2.5% today — crossed above +2%", "holdings % message");
+        // holdings value: qty 10 -> value = 10 x price
+        eq(fired(path(al("value", "down", 1000, Double.NaN, true), 105, 99)), "1", "holdings value crosses down");
+
+        // no price: nothing happens and nothing is learnt
+        Portfolio.State sn = new Portfolio.State();
+        Portfolio.Pos un = new Portfolio.Pos("S", 10, 90);
+        ok(Portfolio.check(al("price", "up", 100, Double.NaN, true), sn, Arrays.asList(un), "d1", 1) == null && !sn.seen, "unpriced: untouched");
+        // a stock alert on something neither held nor watched never fires
+        ok(Portfolio.check(new Portfolio.Alert("t", "price", "GONE", 1, Double.NaN, "above", true, Double.NaN), new Portfolio.State(),
+            Arrays.asList(pos("S", 1, 1, 5, 5)), "d1", 1) == null, "unknown stock: quiet");
+        // an old alert's saved state (fired, waiting to re-arm) carries on unchanged
+        Portfolio.State old = new Portfolio.State();
+        old.armed = false;
+        eq(fired(path(new Portfolio.Alert("o", "pabove", "S", 100, true, Double.NaN), old, 101, 99, 101)), "2", "old pabove state: re-arms, then fires");
+        // the original kinds read as metric + mode
+        Portfolio.Alert ob = new Portfolio.Alert("o", "below", null, 5, true, Double.NaN);
+        ok("value".equals(ob.metric) && "below".equals(ob.mode), "below -> value/below");
+        ok(new Portfolio.Alert("o", "trail", null, 5, true, Double.NaN).metric == null, "trail stays its own kind");
+        ok("above".equals(new Portfolio.Alert("o", "price", "S", 5, Double.NaN, "nonsense", true, Double.NaN).mode), "unknown mode -> above");
+    }
+
     public static void main(String[] args) {
         // money formatting: Indian grouping, real minus
         eq(Portfolio.inr(120340), "₹1,20,340", "inr lakh");
@@ -110,6 +195,8 @@ public class PortfolioCheck {
         eq(Portfolio.check(new Portfolio.Alert("w", "pbelow", "INFY", 1400, true, Double.NaN), new Portfolio.State(), none, watch, "d1", 1),
             "INFY ₹1,390.00 — below your ₹1,400.00", "watchlist price alert");
         ok(Portfolio.check(new Portfolio.Alert("w2", "below", null, 5, true, Double.NaN), new Portfolio.State(), none, watch, "d1", 1) == null, "no holdings: no portfolio alert");
+
+        modes();
 
         // filings: which ones are worth a notification, and the snippet's parts
         eq(Portfolio.filingKind("Board Meeting Intimation for Financial Results for Q3"), "Results", "results");

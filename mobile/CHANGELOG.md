@@ -3,6 +3,19 @@
 `release.sh` uses the section for the version being released as the GitHub release notes.
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
+## 3.4
+- **Alerts, rebuilt:**
+  - Watch holdings value, holdings today %, a stock's price or a stock's today %.
+  - Fire when it **is above / is below**, **crosses up / down / either way**, or **enters / leaves a zone** (from–to). Crossing alerts need a real crossing: already past the line when you set it? It waits for the next cross.
+  - No spam when a price hovers on the line: an alert fires again only after it moves clearly back (0.5%, or 0.1 points for % alerts). Each alert shows its last reading.
+  - Alerts are also checked whenever you open Holdings, so a crossing you can see notifies right away instead of at the next background run.
+  - The alert list shows when the last check ran and warns when the phone is holding background checks back.
+  - **Test** button: replays a −15% … +15% price swing over your alerts and sends real notifications marked "Test"; your alerts are not changed.
+  - Fix: a holding the price feed missed for one check no longer drops out of the total (which could fire a false "holdings below" alert).
+- **Auto-backup to a folder:** Settings → Data & backup → choose a folder (for example Documents/Stoklore). A backup is written after every change, with daily copies kept for 7 days. Uninstalling the app doesn't delete it; after a reinstall, Stoklore asks once and restores everything from that folder.
+- **Development builds:** the update card says when you're on a development build and how to switch to the stable release (back up, uninstall, install, restore). It's a suggestion, never forced.
+- **About:** a new frosted-glass credit card.
+
 ## 3.3.2
 - Tapping the update notification opens the update card in the app (what's new, Later or Download) instead of going straight to the download page.
 - Download on the update card now uses the phone's download manager: no more downloads stuck at "Download pending" in the browser. Tap the "download complete" notification to install.

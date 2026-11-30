@@ -299,11 +299,24 @@
   .mbars i { flex: 1; background: var(--accent); border-radius: 2px 2px 0 0; opacity: .85; }
   .mbars i.neg { background: var(--down); }
   .mbars i:last-child { opacity: 1; }
-  /* ---- About: the author's signature ---- */
-  .sig { padding: 16px 14px 12px; text-align: center; }
-  .signame { font: 46px/1.1 "Great Vibes", "Dancing Script", cursive; color: var(--foreground); }
-  .sigline { width: 62%; height: 1px; margin: 2px auto 8px; background: linear-gradient(90deg, transparent, var(--accent), transparent); }
-  .sigsub { font-size: 11px; letter-spacing: .06em; color: var(--muted-foreground); }
+  /* ---- About: the author's credit, a frosted-glass card tinted from the theme's text colour ---- */
+  .sigstage { display: grid; place-items: center; padding: 18px 10px 14px; perspective: 900px; }
+  .sigglass { position: relative; width: min(84%, 340px); padding: 18px 22px 13px; border-radius: 20px; text-align: center; overflow: hidden;
+    background: rgba(255,255,255,.08);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--foreground) 16%, transparent), color-mix(in srgb, var(--foreground) 5%, transparent));
+    border: 1px solid color-mix(in srgb, var(--foreground) 22%, transparent);
+    border-top-color: color-mix(in srgb, var(--foreground) 42%, transparent); border-left-color: color-mix(in srgb, var(--foreground) 32%, transparent);
+    backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%);
+    box-shadow: 0 18px 44px rgba(0,0,0,.35), 0 2px 0 rgba(255,255,255,.06) inset;
+    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform .5s cubic-bezier(.22,.8,.2,1); }
+  .sigglass::before { content: ''; position: absolute; inset: -40%; pointer-events: none; transform: translateX(-60%);
+    background: linear-gradient(115deg, transparent 42%, color-mix(in srgb, var(--foreground) 16%, transparent) 50%, transparent 58%);
+    animation: sigsweep 6s cubic-bezier(.22,.8,.2,1) infinite; }
+  @keyframes sigsweep { 0%, 20% { transform: translateX(-60%); } 70%, 100% { transform: translateX(60%); } }
+  .sigglass .nm { font: 600 26px/1.15 "Inter Tight", var(--font-head); letter-spacing: -.03em; color: var(--foreground); }
+  .sigglass .nm span { font-weight: 300; opacity: .75; }
+  .sigglass .rule { height: 1px; width: 62%; margin: 11px auto 8px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 45%, transparent), transparent); }
+  .sigglass .brand { font: 500 10px ui-monospace, "JetBrains Mono", monospace; letter-spacing: .42em; padding-left: .42em; color: var(--muted-foreground); }
   /* ---- holdings ---- */
   .hsum { padding: 12px; display: grid; gap: 6px; margin-top: 10px; }
   .hsum .kv { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-top: 4px; }

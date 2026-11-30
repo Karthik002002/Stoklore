@@ -47,19 +47,49 @@ final class Portfolio {
         return t;
     }
 
+    /** What a level / zone alert watches: holdings value (₹), holdings today (%), a stock's price (₹) or a
+     *  stock's move today (%). */
+    static final String[] METRICS = {"value", "pday", "price", "sday"};
+    /** How it fires. above / below: whenever the number is past the line (also on the first check).
+     *  up / down / cross: only on a crossing - seen on the other side first, then past the line.
+     *  enter / exit: the number moves into / out of the zone value..value2 (seen outside / inside first). */
+    static final String[] MODES = {"above", "below", "up", "down", "cross", "enter", "exit"};
+
     static final class Alert {
-        final String id, kind, sym;
-        final double value, start;
+        final String id, kind, sym, metric, mode;
+        final double value, value2, start;
         final boolean repeat;
+        /** The original kinds (below, above, pbelow, pabove, trail, dayloss, stockdrop). */
         Alert(String id, String kind, String sym, double value, boolean repeat, double start) {
-            this.id = id; this.kind = kind; this.sym = sym; this.value = value; this.repeat = repeat; this.start = start;
+            this(id, kind, sym, value, Double.NaN, null, repeat, start);
         }
+        /** kind is a metric (value / pday / price / sday) with a mode, or one of the original kinds. */
+        Alert(String id, String kind, String sym, double value, double value2, String mode, boolean repeat, double start) {
+            this.id = id; this.kind = kind; this.sym = sym; this.value = value; this.value2 = value2; this.repeat = repeat; this.start = start;
+            switch (kind) { // the original level kinds are the "above" / "below" modes of a metric
+                case "below": this.metric = "value"; this.mode = "below"; break;
+                case "above": this.metric = "value"; this.mode = "above"; break;
+                case "pbelow": this.metric = "price"; this.mode = "below"; break;
+                case "pabove": this.metric = "price"; this.mode = "above"; break;
+                default:
+                    boolean m = java.util.Arrays.asList(METRICS).contains(kind);
+                    this.metric = m ? kind : null;
+                    this.mode = m && java.util.Arrays.asList(MODES).contains(mode) ? mode : m ? "above" : null;
+            }
+        }
+        boolean zone() { return "enter".equals(mode) || "exit".equals(mode); }
+        boolean pct() { return "pday".equals(metric) || "sday".equals(metric); }
+        boolean stock() { return "price".equals(metric) || "sday".equals(metric); }
     }
 
     /** What the job remembers per alert between runs. */
     static final class State {
         boolean armed = true, done = false;
+        boolean armed2 = true; // "cross": the downward half (armed is the upward half)
+        boolean seen = false;  // crossing / zone modes: the first check only records the side
+        String zone = "";      // enter / exit: "low", "in" or "high" (with the re-arm margin applied)
         double high = Double.NaN;
+        double lastV = Double.NaN; // the number at the last check (shown in the app)
         String day = "";
         final Set<String> syms = new TreeSet<>(); // stockdrop: holdings already reported today
         long last;
@@ -76,21 +106,20 @@ final class Portfolio {
     static String check(Alert a, State st, List<Pos> ps, List<Pos> watch, String today, long now) {
         Totals t = totals(ps);
         boolean daily = "dayloss".equals(a.kind) || "stockdrop".equals(a.kind);
-        boolean price = "pbelow".equals(a.kind) || "pabove".equals(a.kind);
         if (!today.equals(st.day)) { st.day = today; if (daily && !st.done) { st.armed = true; st.syms.clear(); } }
-        if (st.done || (t.priced == 0 && !price)) return null;
+        if (st.done) return null;
+        if (a.metric != null) {
+            String msg = level(a, st, ps, watch, t);
+            if (msg == null) return null;
+            st.last = now;
+            if (!a.repeat) st.done = true;
+            return msg;
+        }
+        if (t.priced == 0 || (t.missing > 0 && !"stockdrop".equals(a.kind))) return null; // see measure()
         double v = t.value;
         boolean hit, clear;
         String msg;
         switch (a.kind) {
-            case "below":
-                hit = v <= a.value; clear = v > a.value * (1 + MARGIN);
-                msg = "Holdings " + inr(v) + " — below your " + inr(a.value);
-                break;
-            case "above":
-                hit = v >= a.value; clear = v < a.value * (1 - MARGIN);
-                msg = "Holdings " + inr(v) + " — above your " + inr(a.value);
-                break;
             case "trail": {
                 if (Double.isNaN(st.high)) st.high = Double.isNaN(a.start) ? v : Math.max(a.start, v);
                 st.high = Math.max(st.high, v);
@@ -103,17 +132,6 @@ final class Portfolio {
                 hit = t.day <= -a.value; clear = t.day > -a.value + v * MARGIN;
                 msg = "Down " + inr(-t.day) + " today (" + pct(t.dayPct()) + ") — past your " + inr(a.value) + " limit";
                 break;
-            case "pbelow":
-            case "pabove": {
-                Pos p = find(ps, a.sym);
-                if (p == null) p = find(watch, a.sym);
-                if (p == null || !p.priced()) return null;
-                boolean below = "pbelow".equals(a.kind);
-                hit = below ? p.price <= a.value : p.price >= a.value;
-                clear = below ? p.price > a.value * (1 + MARGIN) : p.price < a.value * (1 - MARGIN);
-                msg = p.sym + " " + inr2(p.price) + " — " + (below ? "below" : "above") + " your " + inr2(a.value);
-                break;
-            }
             case "stockdrop": {
                 List<String> names = new ArrayList<>();
                 for (Pos p : ps) {
@@ -134,6 +152,110 @@ final class Portfolio {
         st.last = now;
         if (!a.repeat) st.done = true;
         return msg;
+    }
+
+    /** The number a level / zone alert watches, or NaN when it can't be read right now (no price yet, no
+     *  previous close for a % move, the stock not held or watched). */
+    static double measure(Alert a, List<Pos> ps, List<Pos> watch, Totals t) {
+        switch (a.metric) {
+            // a holding without a price would drop out of the total and look like a fall: wait for it
+            case "value": return t.priced == 0 || t.missing > 0 ? Double.NaN : t.value;
+            case "pday": return t.priced == 0 || t.missing > 0 ? Double.NaN : t.dayPct();
+            default: {
+                Pos p = find(ps, a.sym);
+                if (p == null) p = find(watch, a.sym);
+                if (p == null || !p.priced()) return Double.NaN;
+                return "price".equals(a.metric) ? p.price : p.dayPct();
+            }
+        }
+    }
+
+    /** How far back past a line the number must go before the alert can fire again: 0.5% of the line for ₹,
+     *  0.1 percentage points for a % move. Stops a number hovering on the line from firing every check. */
+    static double band(Alert a, double line) { return a.pct() ? 0.1 : Math.abs(line) * MARGIN; }
+
+    /** One step of a level / zone alert: updates st and returns the notification title, or null. */
+    static String level(Alert a, State st, List<Pos> ps, List<Pos> watch, Totals t) {
+        double v = measure(a, ps, watch, t);
+        if (Double.isNaN(v)) return null;
+        st.lastV = v;
+        String subj = subject(a, v);
+        double L = a.value;
+        if (a.zone()) {
+            double lo = Math.min(a.value, a.value2), hi = Math.max(a.value, a.value2);
+            if (Double.isNaN(hi) || lo == hi) return null;
+            String prev = st.zone, raw = v < lo ? "low" : v > hi ? "high" : "in", next = raw;
+            // once inside, it takes a move past the margin to count as out (no flapping on the edge)
+            if ("in".equals(prev) && "low".equals(raw) && v >= lo - band(a, lo)) next = "in";
+            if ("in".equals(prev) && "high".equals(raw) && v <= hi + band(a, hi)) next = "in";
+            st.zone = next;
+            boolean first = !st.seen;
+            st.seen = true;
+            if (first || prev.equals(next)) return null;
+            String z = "your " + fmt(a, lo) + "–" + fmt(a, hi) + " zone";
+            if ("enter".equals(a.mode) && "in".equals(next))
+                return subj + " — entered " + z + " from " + ("low".equals(prev) ? "below" : "above");
+            if ("exit".equals(a.mode) && "in".equals(prev))
+                return subj + " — broke " + ("high".equals(next) ? "above " : "below ") + z;
+            return null; // a jump straight across the zone between checks is neither entering nor leaving it
+        }
+        double b = band(a, L);
+        boolean crossing = !"above".equals(a.mode) && !"below".equals(a.mode);
+        if (crossing && !st.seen) { // first check: only learn which side it is on
+            st.seen = true;
+            // armed = the side a crossing can come from: under the line for up, over it for down;
+            // "cross" keeps the upward half in armed and the downward half in armed2
+            st.armed = "down".equals(a.mode) ? v > L : v < L;
+            st.armed2 = v > L;
+            return null;
+        }
+        st.seen = true;
+        switch (a.mode) {
+            case "above": return up(st, v, L, b) ? subj + " — above your " + fmt(a, L) : null;
+            case "below": return down(st, v, L, b, false) ? subj + " — below your " + fmt(a, L) : null;
+            case "up": return up(st, v, L, b) ? subj + " — crossed above " + fmt(a, L) : null;
+            case "down": return down(st, v, L, b, false) ? subj + " — crossed below " + fmt(a, L) : null;
+            default: { // cross: either way; each direction re-arms on its own margin, so hovering on the line is quiet
+                boolean u = up(st, v, L, b), d = down(st, v, L, b, true);
+                return u ? subj + " — crossed above " + fmt(a, L) : d ? subj + " — crossed below " + fmt(a, L) : null;
+            }
+        }
+    }
+
+    /** Fires when v reaches the line from below while armed; re-arms once v is back under it by the band. */
+    private static boolean up(State st, double v, double line, double b) {
+        if (v >= line) {
+            if (!st.armed) return false;
+            st.armed = false;
+            return true;
+        }
+        if (v < line - b) st.armed = true;
+        return false;
+    }
+
+    /** The mirror of up(); uses armed2 for the downward half of a "cross" alert. */
+    private static boolean down(State st, double v, double line, double b, boolean second) {
+        boolean armed = second ? st.armed2 : st.armed;
+        boolean fire = false;
+        if (v <= line) {
+            if (armed) { armed = false; fire = true; }
+        } else if (v > line + b) armed = true;
+        if (second) st.armed2 = armed; else st.armed = armed;
+        return fire;
+    }
+
+    static String subject(Alert a, double v) {
+        switch (a.metric) {
+            case "value": return "Holdings " + inr(v);
+            case "pday": return "Holdings " + pct(v) + " today";
+            case "price": return a.sym + " " + inr2(v);
+            default: return a.sym + " " + pct(v) + " today";
+        }
+    }
+
+    static String fmt(Alert a, double v) {
+        if (a.pct()) return (v > 0 ? "+" : v < 0 ? "−" : "") + trim(Math.round(Math.abs(v) * 100) / 100.0) + "%";
+        return "price".equals(a.metric) ? inr2(v) : inr(v);
     }
 
     /** "INFY −₹2,100 · HDFCBANK −₹1,300 · TCS +₹600": the biggest moves since the last check (falls first),

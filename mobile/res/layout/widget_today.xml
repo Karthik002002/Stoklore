@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Today widget (1x1): today's % on the holdings, the rupee change under it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center" android:padding="8dp" android:background="@drawable/widget_bg">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="TODAY" android:textColor="#FF5B9CF5" android:textSize="9sp" android:letterSpacing="0.1" />
+    <TextView android:id="@+id/w_value" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="—" android:textColor="#FFD5D9DE" android:textSize="18sp" android:textStyle="bold" android:maxLines="1" />
+    <TextView android:id="@+id/w_day" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="" android:textColor="#FF7D848D" android:textSize="11sp" android:maxLines="1" />
+</LinearLayout>

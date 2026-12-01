@@ -8,4 +8,7 @@
         <item name="android:statusBarColor">@color/panel</item>
         <item name="android:navigationBarColor">@color/bg</item>
     </style>
+    <string name="widget_today_desc">Today\'s change on your holdings, small</string>
+    <string name="widget_movers_desc">Your holdings that moved most today</string>
+    <string name="widget_watch_desc">Your watchlist: price and today\'s move</string>
 </resources>

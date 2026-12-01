@@ -20,6 +20,9 @@ final class Portfolio {
         final String sym;
         final double qty, avg; // avg is NaN when the buy price is unknown
         double price = Double.NaN, prev = Double.NaN;
+        // market stats for the 52-week / volume alerts: the 52-week high and low and the 20-day average volume
+        // before today (daily bars, fetched once a day), and today's volume so far - NaN when unknown
+        double hi52 = Double.NaN, lo52 = Double.NaN, avgVol = Double.NaN, vol = Double.NaN;
         Pos(String sym, double qty, double avg) { this.sym = sym; this.qty = qty; this.avg = avg; }
         boolean priced() { return !Double.isNaN(price); }
         double value() { return qty * price; }
@@ -53,6 +56,26 @@ final class Portfolio {
     /** How it fires. above / below: whenever the number is past the line (also on the first check).
      *  up / down / cross: only on a crossing - seen on the other side first, then past the line.
      *  enter / exit: the number moves into / out of the zone value..value2 (seen outside / inside first). */
+    /** The market kinds: a new 52-week high / low, volume at value × its 20-day average. On one stock (sym)
+     *  or on every holding and watched stock (sym null); each stock reported once a day. */
+    static final java.util.Set<String> MARKET = new java.util.HashSet<>(java.util.Arrays.asList("hi52", "lo52", "volx"));
+
+    /** 52-week high / low and the 20-day average volume from daily bars (times in seconds, oldest first),
+     *  using only bars before `today` (IST). {hi, lo, avgVol}; NaN when there are none. */
+    static double[] stats(long[] t, double[] h, double[] l, double[] v, String today) {
+        double hi = Double.NaN, lo = Double.NaN, sum = 0;
+        int n = 0, end = t.length;
+        if (end > 0 && java.time.Instant.ofEpochSecond(t[end - 1]).atZone(java.time.ZoneId.of("Asia/Kolkata")).toLocalDate().toString().equals(today)) end--;
+        long cut = end > 0 ? t[end - 1] - 365L * 86400 : 0;
+        for (int i = 0; i < end; i++) {
+            if (t[i] <= cut) continue;
+            hi = Double.isNaN(hi) ? h[i] : Math.max(hi, h[i]);
+            lo = Double.isNaN(lo) ? l[i] : Math.min(lo, l[i]);
+        }
+        for (int i = Math.max(0, end - 20); i < end; i++) { sum += v[i]; n++; }
+        return new double[]{hi, lo, n > 0 ? sum / n : Double.NaN};
+    }
+
     static final String[] MODES = {"above", "below", "up", "down", "cross", "enter", "exit"};
 
     static final class Alert {
@@ -105,7 +128,7 @@ final class Portfolio {
     /** `watch`: watchlist stocks (priced, never in the totals) - a stock price alert may be on one. */
     static String check(Alert a, State st, List<Pos> ps, List<Pos> watch, String today, long now) {
         Totals t = totals(ps);
-        boolean daily = "dayloss".equals(a.kind) || "stockdrop".equals(a.kind);
+        boolean market = MARKET.contains(a.kind), daily = "dayloss".equals(a.kind) || "stockdrop".equals(a.kind) || market;
         if (!today.equals(st.day)) { st.day = today; if (daily && !st.done) { st.armed = true; st.syms.clear(); } }
         if (st.done) return null;
         if (a.metric != null) {
@@ -114,6 +137,25 @@ final class Portfolio {
             st.last = now;
             if (!a.repeat) st.done = true;
             return msg;
+        }
+        if (market) {
+            List<String> names = new ArrayList<>();
+            List<Pos> all = new ArrayList<>(ps);
+            for (Pos w : watch) if (find(all, w.sym) == null) all.add(w);
+            for (Pos p : all) {
+                if ((a.sym != null && !a.sym.equals(p.sym)) || !p.priced() || st.syms.contains(p.sym)) continue;
+                String m = null;
+                if ("hi52".equals(a.kind) && !Double.isNaN(p.hi52) && p.price > p.hi52) m = p.sym + " " + inr2(p.price) + " (high was " + inr2(p.hi52) + ")";
+                if ("lo52".equals(a.kind) && !Double.isNaN(p.lo52) && p.price < p.lo52) m = p.sym + " " + inr2(p.price) + " (low was " + inr2(p.lo52) + ")";
+                if ("volx".equals(a.kind) && p.avgVol > 0 && !Double.isNaN(p.vol) && p.vol >= a.value * p.avgVol)
+                    m = p.sym + " " + trim(Math.floor(p.vol / p.avgVol * 10) / 10) + "×";
+                if (m != null) { names.add(m); st.syms.add(p.sym); }
+            }
+            if (names.isEmpty()) return null;
+            st.last = now;
+            if (!a.repeat) st.done = true;
+            return String.join(", ", names) + ("hi52".equals(a.kind) ? " — new 52-week high" : "lo52".equals(a.kind) ? " — new 52-week low"
+                : " — volume vs its 20-day average (your " + trim(a.value) + "× line)");
         }
         if (t.priced == 0 || (t.missing > 0 && !"stockdrop".equals(a.kind))) return null; // see measure()
         double v = t.value;

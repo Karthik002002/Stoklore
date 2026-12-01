@@ -20,9 +20,10 @@ public class HoldingsWidget extends AppWidgetProvider {
     static void update(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, HoldingsWidget.class));
+        JSONObject pf = PortfolioJob.read(c, PortfolioJob.PORTFOLIO), st = PortfolioJob.read(c, PortfolioJob.STATE);
+        Widgets.updateAll(c, pf, st); // Today, Movers, Watchlist
         if (ids.length == 0) return;
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
-        JSONObject pf = PortfolioJob.read(c, PortfolioJob.PORTFOLIO), st = PortfolioJob.read(c, PortfolioJob.STATE);
         boolean has = pf.optJSONArray("holdings") != null && pf.optJSONArray("holdings").length() > 0;
         if (!has || !st.has("lastValue")) {
             v.setTextViewText(R.id.w_value, has ? "—" : "Add holdings");

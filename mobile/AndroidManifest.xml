@@ -4,8 +4,8 @@
      stamps them <main>-dev.<n> / code + n at build time. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.stoklore.app"
-    android:versionCode="3040000"
-    android:versionName="3.4">
+    android:versionCode="3050000"
+    android:versionName="3.5">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
@@ -59,6 +59,24 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <receiver android:name=".TodayWidget" android:exported="false" android:label="Stoklore today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today_info" />
+        </receiver>
+        <receiver android:name=".MoversWidget" android:exported="false" android:label="Stoklore movers">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_movers_info" />
+        </receiver>
+        <receiver android:name=".WatchWidget" android:exported="false" android:label="Stoklore watchlist">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_watch_info" />
         </receiver>
         <service
             android:name=".PortfolioJob"

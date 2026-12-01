@@ -45,6 +45,12 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
         backupFolder: () => folder, backupAt: () => 0, forgetBackupFolder() { folder = '' },
         pickBackupFolder() { folder = 'Documents/Stoklore'; setTimeout(() => w.onBackupFolder(folder, folderFiles['stoklore-backup.json'] || null), 10) },
         writeBackup: (t, day) => { JSON.parse(t); folderFiles['stoklore-backup.json'] = t; folderFiles[`stoklore-backup-${day}.json`] = t; return '' },
+        // backup encryption stand-in (the real one is AES-GCM in Seal.java, checked by test/PortfolioCheck)
+        setBackupPass(p) { this._p = p || null; return '' }, backupSealed() { return !!this._p },
+        sealBackup(t) { return this._p ? JSON.stringify({ app: 'stoklore', kind: 'backup-enc', v: 1, data: Buffer.from(this._p + '\n' + t).toString('base64') }) : t },
+        setBroker(t) { this._tok = t || null }, brokerState() { return this._tok ? 'dhan' : '' },
+        brokerHoldings(id) { setTimeout(() => w.onNative(id, this._tok === 'expired-token-xxxxxxxxxxxx' ? 401 : 200, JSON.stringify([{ tradingSymbol: 'TCS', isin: 'INE467B01029', totalQty: 10, avgCostPrice: 3450 }, { tradingSymbol: 'INFY', totalQty: 4, avgCostPrice: 1500 }])), 20) },
+        openBackup(sl, p) { const x = Buffer.from(JSON.parse(sl).data, 'base64').toString(); return x.startsWith(p + '\n') ? x.slice(p.length + 1) : '' },
       }
     },
   })
@@ -54,6 +60,12 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'reports') { // just the Returns tab on a seeded portfolio
+    files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, date: '2024-06-03', et: '8345' }] }); w.eval('hd.pf = null')
+    await go('#/reports/returns', 12000)
+    step('Returns (seeded)', /would be worth/.test($('#view').textContent), $('#view').textContent.replace(/\s+/g, ' ').slice(0, 500) + ' || nifty=' + w.eval('JSON.stringify(rp.nifty === undefined ? "undef" : rp.nifty === null ? null : rp.nifty.length)'))
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   // app updates: the real releases list (the stand-in bridge reports version 2.0, so the published 3.x is newer)
   await go('#/settings', 600)
   click('[data-act="upd-check"]'); await sleep(6000)
@@ -148,6 +160,74 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('reinstall: the folder offers its backup', /Backup found in Documents\/Stoklore/.test($('#sheet').textContent) && /4 holdings/.test($('#sheet').textContent), $('#sheet h3')?.textContent)
   click('[data-act="bk-restore"]'); await sleep(800)
   step('reinstall: restored from the folder', JSON.parse(files['portfolio.json']).holdings.length === 4 && JSON.parse(files['portfolio.json']).alerts.length === JSON.parse(before).alerts.length)
+
+  // v3.5: encrypted backups - export sealed, restore asks for the passphrase
+  await go('#/settings', 800)
+  click('[data-act="bk-pass"]'); await sleep(100)
+  $('#bkp1').value = 'hunter22pass'; $('#bkp2').value = 'hunter22pass'; click('[data-act="bk-setpass"]'); await sleep(300)
+  click('[data-h="export"]'); await sleep(200)
+  const sealedBk = JSON.parse(exported || '{}')
+  step('encrypted export hides the holdings', sealedBk.kind === 'backup-enc' && !/TCS/.test(exported) && JSON.parse(folderFiles['stoklore-backup.json']).kind === 'backup-enc')
+  files['portfolio.json'] = '{}'; w.eval('hd.pf = null')
+  w.eval(`importBackup(${JSON.stringify(exported)})`); await sleep(200)
+  $('#bkpass').value = 'wrong'; click('[data-act="bk-unlock"]'); await sleep(100)
+  const stillAsks = !!$('#bkpass') && $('#sheet').classList.contains('on')
+  $('#bkpass').value = 'hunter22pass'; click('[data-act="bk-unlock"]'); await sleep(1500)
+  step('encrypted restore: wrong passphrase refused, right one restores', stillAsks && JSON.parse(files['portfolio.json']).holdings.length === 4)
+  w.Native.setBackupPass('')
+
+  // v3.5: split / bonus, undo, dividends, the Reports screen
+  const tcs0 = JSON.parse(files['portfolio.json']).holdings.find((h) => h.sym === 'TCS')
+  await go('#/holdings', 1500)
+  w.eval(`actionSheet(${JSON.stringify(tcs0.id)}, { kind: 'bonus', a: 1, b: 1 })`); await sleep(100)
+  const pre = $('#rapre')?.textContent
+  click('[data-r="asave"]'); await sleep(300)
+  const tcs1 = JSON.parse(files['portfolio.json']).holdings.find((h) => h.sym === 'TCS')
+  step('bonus 1:1 doubles the shares, halves the price', tcs1.qty === tcs0.qty * 2 && Math.abs(tcs1.avg - tcs0.avg / 2) < 1e-9, `${pre} | ${tcs0.qty}@${tcs0.avg} -> ${tcs1.qty}@${tcs1.avg}`)
+  await go('#/reports/actions', 300)
+  click('[data-r^="undo:"]'); await sleep(50); click('[data-r^="undo:"]'); await sleep(200)
+  const tcs2 = JSON.parse(files['portfolio.json']).holdings.find((h) => h.sym === 'TCS')
+  step('undo puts it back', tcs2.qty === tcs0.qty && tcs2.avg === tcs0.avg && JSON.parse(files['portfolio.json']).actions.length === 0)
+  click('[data-r="tab:dividends"]'); await sleep(100)
+  click('[data-r="pick:div"]'); await sleep(100); click(`[data-r="div:${tcs0.id}"]`); await sleep(100)
+  $('#rdps').value = '11'; $('#rdps').dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(50)
+  const filled = $('#ramt').value
+  click('[data-r="dsave"]'); await sleep(300)
+  const dv = JSON.parse(files['portfolio.json']).divs
+  step('dividend logged from per-share × shares', +filled === 11 * tcs0.qty && dv.length === 1 && dv[0].amt === 11 * tcs0.qty && /last 12 months/.test($('#view').textContent), `${filled} · ${$('#view .fbig')?.textContent}`)
+
+  // v3.6: a sale (oldest shares first), the Tax tab, Returns vs the Nifty 50
+  await go('#/holdings', 1500)
+  w.eval(`sellSheet(${JSON.stringify(tcs0.id)})`); await sleep(100)
+  $('#sq').value = '4'; $('#sp').value = String(tcs0.avg + 100); $('#sd').value = w.eval('todayIST()'); $('#sq').dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(50)
+  const spre = $('#spre').textContent
+  click('[data-r="ssave"]'); await sleep(300)
+  const pfS = JSON.parse(files['portfolio.json'])
+  step('sale recorded, shares reduced', pfS.sells.length === 1 && pfS.holdings.find((h) => h.sym === 'TCS').qty === tcs0.qty - 4 && /Gain/.test(spre), spre)
+  await go('#/reports/tax', 2500)
+  step('Tax tab: estimate and the sale', /Estimated tax on sales/.test($('#view').textContent) && /TCS · 4 @/.test($('#view').textContent) && /Not tax advice/.test($('#view').textContent), $('#view .fbig')?.textContent)
+  click('[data-r^="sundo:"]'); await sleep(50); click('[data-r^="sundo:"]'); await sleep(2500)
+  step('undo a sale puts the shares back', JSON.parse(files['portfolio.json']).holdings.find((h) => h.sym === 'TCS').qty === tcs0.qty && JSON.parse(files['portfolio.json']).sells.length === 0)
+  w.eval(`{ const p = portfolio(); savePortfolio({ ...p, holdings: p.holdings.map((h) => h.sym === 'TCS' ? { ...h, date: '2024-06-03', lots: null } : h) }) }`)
+  await go('#/reports/returns', 20000)
+  step('Returns: XIRR and the Nifty 50 on the same days', /Your yearly return/.test($('#view').textContent) && /would be worth/.test($('#view').textContent), $('#view').textContent.replace(/\s+/g, ' ').slice(0, 400) + ' || nifty=' + w.eval('JSON.stringify(rp.nifty === undefined ? "undef" : rp.nifty === null ? null : rp.nifty.length)'))
+
+  // v3.7: 52-week / volume alerts, Dhan sync (stand-in API), upcoming events
+  await go('#/holdings', 1500)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:hi52"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:volx"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  const ma = JSON.parse(files['portfolio.json']).alerts.filter((a) => ['hi52', 'volx'].includes(a.kind))
+  step('52-week high and volume spike alerts', ma.length === 2 && ma[0].sym === null && ma[1].value === 3 && /new 52-week high/.test($('#view').textContent), ma.map((a) => `${a.kind}:${a.sym}:${a.value}`).join(' '))
+  click('[data-r="broker"]'); await sleep(100)
+  $('#bktok').value = 'expired-token-xxxxxxxxxxxx'; w.__toasts = []; w.eval("{ const t0 = toast; toast = (m) => { (window.__toasts = window.__toasts || []).push(m); t0(m) } }")
+  click('[data-r="bksave"]'); await sleep(300)
+  const refused = (w.__toasts || []).some((m) => /expired/.test(m))
+  w.Native.setBroker('good-token-xxxxxxxxxxxxxxxx'); click('[data-r="broker"]'); await sleep(100); click('[data-r="bksync"]'); await sleep(6000)
+  const dr = w.eval('hd.review ? hd.review.from + ":" + hd.review.mode + ":" + hd.review.rows.map(r => r.sym + "=" + r.status + ":" + r.qty).join(",") : "no review"')
+  step('Dhan sync: expired token explained, holdings into the review (replace)', refused && /^Dhan:replace:/.test(dr) && /TCS=ok:10/.test(dr) && /INFY=ok:4/.test(dr), dr)
+  click('[data-h="rcancel"]'); await sleep(200)
+  w.eval(`loadFilings(true)`); await sleep(8000)
+  step('events: upcoming dates saved for the reminder', Array.isArray(JSON.parse(files['portfolio.json']).events), `${JSON.parse(files['portfolio.json']).events.length} upcoming · ${(JSON.parse(files['portfolio.json']).events[0] || {}).d || ''}`)
 
   w.eval('feedReset(); fd.cards = []'); await go('#/feed', 6000)
   step('feed: holdings card second', w.eval('fd.cards[1] && fd.cards[1].kind') === 'holdings')
@@ -292,7 +372,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   w.eval('closeZoom()')
   click('[data-act="schart"][data-v="tiles"]')
 
-  for (const [h, re] of [['#/markets', /Market breadth/], ['#/sectors', /Heatmap/], ['#/settings', /Data & backup|Export backup/], ['#/search', /Type a company|Recent/], ['#/stock/TCS', /Key stats/], ['#/index/in%3BNSX', /Returns/]]) {
+  for (const [h, re] of [['#/reports/dividends', /Dividends · last 12 months/], ['#/reports/actions', /Apply a split/], ['#/markets', /Market breadth/], ['#/sectors', /Heatmap/], ['#/settings', /Data & backup|Export backup/], ['#/search', /Type a company|Recent/], ['#/stock/TCS', /Key stats/], ['#/index/in%3BNSX', /Returns/]]) {
     await go(h, 5000)
     step(`screen ${h}`, re.test($('#view').textContent), $('#top h1')?.textContent.trim().slice(0, 40))
   }

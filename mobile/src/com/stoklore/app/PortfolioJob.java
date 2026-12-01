@@ -85,6 +85,9 @@ public class PortfolioJob extends JobService {
         if (!now && pf.optBoolean("filings", true) && min >= 7 * 60 && min <= 23 * 60) {
             try { filings(c, pf); } catch (Exception ignored) { /* next pass */ }
         }
+        if (!now && pf.optBoolean("filings", true) && min >= 18 * 60 && min <= 22 * 60) {
+            try { reminders(c, pf, t.toLocalDate().plusDays(1).toString()); } catch (Exception ignored) { /* next pass */ }
+        }
         if (hs == null || hs.length() == 0) return "no holdings";
         if (!now && (dow >= 6 || min < 9 * 60 + 20 || min > 16 * 60 + 30)) return "market closed";
 
@@ -95,11 +98,12 @@ public class PortfolioJob extends JobService {
         if (!now && !today.equals(feedDay)) return "no trading today"; // weekday holiday: the feed didn't move
         JSONObject mf = obj(read(c, STATE), "mf");
         List<Portfolio.Pos> ps = new ArrayList<>();
+        java.util.Set<String> mfSyms = new java.util.HashSet<>();
         Map<String, List<Portfolio.Pos>> byPf = new HashMap<>(); // a portfolio alert can be on one portfolio
         for (int i = 0; i < hs.length(); i++) {
             JSONObject h = hs.getJSONObject(i);
             Portfolio.Pos p = new Portfolio.Pos(h.getString("sym"), h.getDouble("qty"), h.isNull("avg") ? Double.NaN : h.optDouble("avg", Double.NaN));
-            if ("mf".equals(h.optString("kind"))) mfNav(p, h.optString("code"), mf, today);
+            if ("mf".equals(h.optString("kind"))) { mfNav(p, h.optString("code"), mf, today); mfSyms.add(p.sym); }
             else price(p, h.optString("et", ""), et, today);
             ps.add(p);
             String pfId = h.optString("pf", "main");
@@ -112,7 +116,11 @@ public class PortfolioJob extends JobService {
         for (int i = 0; ws != null && i < ws.length(); i++) {
             JSONObject w = ws.getJSONObject(i);
             boolean alerted = false;
-            for (int j = 0; as != null && j < as.length(); j++) alerted |= w.getString("sym").equals(as.getJSONObject(j).optString("sym"));
+            for (int j = 0; as != null && j < as.length(); j++) {
+                JSONObject a = as.getJSONObject(j);
+                alerted |= w.getString("sym").equals(a.optString("sym")) || (Portfolio.MARKET.contains(a.optString("kind")) && a.isNull("sym"));
+            }
+            if (!alerted && Widgets.has(c, WatchWidget.class)) alerted = true; // the watchlist widget shows them all
             if (!alerted || Portfolio.find(ps, w.getString("sym")) != null) continue;
             Portfolio.Pos p = new Portfolio.Pos(w.getString("sym"), 0, Double.NaN);
             price(p, w.optString("et", ""), et, today);
@@ -124,6 +132,9 @@ public class PortfolioJob extends JobService {
         for (Portfolio.Pos p : ps) if (!p.priced() && lastPx.has(p.sym)) p.price = lastPx.optDouble(p.sym, Double.NaN);
         Portfolio.Totals tot = Portfolio.totals(ps);
         if (tot.priced == 0) return "no prices (offline?)";
+        boolean market = false;
+        for (int i = 0; as != null && i < as.length(); i++) market |= Portfolio.MARKET.contains(as.getJSONObject(i).optString("kind"));
+        if (market && !now) marketStats(c, ps, wl, mfSyms, today);
 
         synchronized (LOCK) {
             JSONObject st = read(c, STATE);
@@ -172,9 +183,10 @@ public class PortfolioJob extends JobService {
                     st.put("sent", sent);
                 }
             }
-            JSONObject vals = new JSONObject(), px = obj(st, "lastPx");
-            for (Portfolio.Pos p : ps) if (p.priced()) { vals.put(p.sym, p.value()); px.put(p.sym, p.price); }
-            for (Portfolio.Pos p : wl) if (p.priced()) px.put(p.sym, p.price);
+            JSONObject vals = new JSONObject(), px = obj(st, "lastPx"), dpct = new JSONObject(); // dpct: today's % (widgets)
+            for (Portfolio.Pos p : ps) if (p.priced()) { vals.put(p.sym, p.value()); px.put(p.sym, p.price); if (!Double.isNaN(p.dayPct())) dpct.put(p.sym, p.dayPct()); }
+            for (Portfolio.Pos p : wl) if (p.priced()) { px.put(p.sym, p.price); if (!Double.isNaN(p.dayPct())) dpct.put(p.sym, p.dayPct()); }
+            st.put("lastPct", dpct);
             st.put("lastPx", px);
             st.put("lastVals", vals).put("lastValue", tot.value).put("lastAt", nowMs).put("mf", mf)
                 .put("lastDay", tot.day).put("lastDayPct", nan0(tot.dayPct())).put("lastPnl", tot.pnl).put("lastPnlPct", nan0(tot.pnlPct()))
@@ -260,7 +272,7 @@ public class PortfolioJob extends JobService {
 
     private static void price(Portfolio.Pos p, String etId, Map<String, double[]> et, String today) {
         double[] q = et.get(etId);
-        if (q != null) { p.price = q[0]; p.prev = q[1]; } else mcDaily(p, today);
+        if (q != null) { p.price = q[0]; p.prev = q[1]; p.vol = q.length > 2 ? q[2] : Double.NaN; } else mcDaily(p, today);
     }
 
     /** A fund's last two NAVs from mfapi, fetched once per scheme per day and kept in the state's "mf". */
@@ -370,6 +382,32 @@ public class PortfolioJob extends JobService {
         }
     }
 
+    /** The evening before an event the app found in your stocks' filings (portfolio.json "events": a board
+     *  meeting, record date, AGM...): one notification listing tomorrow's, each event reminded once. */
+    static void reminders(Context c, JSONObject pf, String tomorrow) throws Exception {
+        JSONArray ev = pf.optJSONArray("events");
+        if (ev == null) return;
+        List<String> lines = new ArrayList<>();
+        synchronized (LOCK) {
+            JSONObject st = read(c, STATE);
+            JSONArray done = st.optJSONArray("reminded") == null ? new JSONArray() : st.getJSONArray("reminded");
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (int i = 0; i < done.length(); i++) seen.add(done.optString(i));
+            for (int i = 0; i < ev.length(); i++) {
+                JSONObject e = ev.getJSONObject(i);
+                String key = e.optString("sym") + "|" + e.optString("kind") + "|" + e.optString("d");
+                if (!tomorrow.equals(e.optString("d")) || seen.contains(key)) continue;
+                lines.add(e.optString("sym") + " · " + e.optString("kind"));
+                done.put(key); seen.add(key);
+            }
+            if (lines.isEmpty()) return;
+            while (done.length() > 200) done.remove(0);
+            st.put("reminded", done);
+            write(c, STATE, st.toString());
+        }
+        post(c, "filings", 4, "Tomorrow: " + String.join(", ", lines), "From your stocks' filings - tap for the details on Holdings.");
+    }
+
     /** ET sector feed -> companyId -> {price, previous close}; returns the IST date of its newest update. */
     private static String etPrices(Map<String, double[]> out) throws Exception {
         Http.Res r = Http.get(ET_SECTORS);
@@ -380,13 +418,50 @@ public class PortfolioJob extends JobService {
             JSONArray cons = rows.getJSONObject(i).optJSONArray("sectorConstituents");
             for (int j = 0; cons != null && j < cons.length(); j++) {
                 JSONObject m = cons.getJSONObject(j);
-                double price = m.optDouble("current", Double.NaN), pct = m.optDouble("percentChange", Double.NaN);
+                double price = m.optDouble("current", Double.NaN), pct = m.optDouble("percentChange", Double.NaN), volK = m.optDouble("volumeInThousand", Double.NaN);
                 if (Double.isNaN(price)) continue;
-                out.put(m.optString("companyId"), new double[]{price, Double.isNaN(pct) ? Double.NaN : price / (1 + pct / 100)});
+                out.put(m.optString("companyId"), new double[]{price, Double.isNaN(pct) ? Double.NaN : price / (1 + pct / 100), volK * 1000});
                 newest = Math.max(newest, m.optLong("updatedDate"));
             }
         }
         return newest == 0 ? "" : Instant.ofEpochMilli(newest).atZone(IST).toLocalDate().toString();
+    }
+
+    /** 52-week high / low and 20-day average volume for every stock a market alert can see, from a year of
+     *  Moneycontrol daily bars - fetched once a day per stock and kept in the state's "stats". */
+    private static void marketStats(Context c, List<Portfolio.Pos> ps, List<Portfolio.Pos> wl, java.util.Set<String> mfSyms, String today) {
+        JSONObject cache;
+        synchronized (LOCK) { cache = obj(read(c, STATE), "stats"); }
+        List<Portfolio.Pos> all = new ArrayList<>(ps);
+        all.addAll(wl);
+        boolean changed = false;
+        for (Portfolio.Pos p : all) {
+            if (mfSyms.contains(p.sym)) continue;
+            JSONObject e = cache.optJSONObject(p.sym);
+            if (e == null || !today.equals(e.optString("day"))) {
+                try {
+                    long to = System.currentTimeMillis() / 1000;
+                    Http.Res r = Http.get("https://priceapi.moneycontrol.com/techCharts/indianMarket/stock/history?symbol="
+                        + java.net.URLEncoder.encode(p.sym, "UTF-8") + "&resolution=1D&from=" + (to - 380 * 86400) + "&to=" + to + "&countback=260&currencyCode=INR");
+                    if (r.status != 200) continue;
+                    JSONObject j = new JSONObject(r.body);
+                    JSONArray ts = j.optJSONArray("t"), hs = j.optJSONArray("h"), ls = j.optJSONArray("l"), vs = j.optJSONArray("v");
+                    if (!"ok".equals(j.optString("s")) || ts == null || hs == null || ls == null || vs == null) continue;
+                    int n = Math.min(Math.min(ts.length(), hs.length()), Math.min(ls.length(), vs.length()));
+                    long[] t = new long[n]; double[] h = new double[n], l = new double[n], v = new double[n];
+                    for (int i = 0; i < n; i++) { t[i] = ts.getLong(i); h[i] = hs.optDouble(i, Double.NaN); l[i] = ls.optDouble(i, Double.NaN); v[i] = vs.optDouble(i, 0); }
+                    double[] st = Portfolio.stats(t, h, l, v, today);
+                    e = new JSONObject().put("day", today).put("hi", st[0]).put("lo", st[1]).put("av", st[2]);
+                    cache.put(p.sym, e);
+                    changed = true;
+                } catch (Exception ignored) { continue; }
+            }
+            p.hi52 = e.optDouble("hi", Double.NaN); p.lo52 = e.optDouble("lo", Double.NaN); p.avgVol = e.optDouble("av", Double.NaN);
+        }
+        if (!changed) return;
+        synchronized (LOCK) {
+            try { JSONObject st = read(c, STATE); st.put("stats", cache); write(c, STATE, st.toString()); } catch (Exception ignored) { /* refetched tomorrow */ }
+        }
     }
 
     /** Moneycontrol daily bars for a symbol ET's feed doesn't carry (ETFs, some SME stocks). */
@@ -397,13 +472,14 @@ public class PortfolioJob extends JobService {
                 + java.net.URLEncoder.encode(p.sym, "UTF-8") + "&resolution=1D&from=" + (to - 15 * 86400) + "&to=" + to + "&countback=5&currencyCode=INR");
             if (r.status != 200) return;
             JSONObject j = new JSONObject(r.body);
-            JSONArray ts = j.optJSONArray("t"), cs = j.optJSONArray("c");
+            JSONArray ts = j.optJSONArray("t"), cs = j.optJSONArray("c"), vs = j.optJSONArray("v");
             if (!"ok".equals(j.optString("s")) || ts == null || cs == null || cs.length() == 0) return;
             int n = cs.length();
             p.price = cs.getDouble(n - 1);
             String lastDay = Instant.ofEpochSecond(ts.getLong(n - 1)).atZone(IST).toLocalDate().toString();
             // a bar from today: yesterday's close is the bar before; no bar today: no move today
             p.prev = today.equals(lastDay) ? (n > 1 ? cs.getDouble(n - 2) : Double.NaN) : p.price;
+            p.vol = today.equals(lastDay) && vs != null && vs.length() == n ? vs.optDouble(n - 1, Double.NaN) : 0;
         } catch (Exception ignored) { /* stays unpriced */ }
     }
 

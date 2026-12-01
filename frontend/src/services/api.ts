@@ -2712,3 +2712,251 @@ export const importCas = (file: File, password: string) => {
 }
 export const linkTradeAccount = (accountId: number) =>
   sendJson(`/api/finance/link-trade-account/${accountId}`, 'POST') as Promise<{ id: number }>
+
+// --- /options: index option chains from NSE's EOD F&O bhavcopy (app/routers/options.py) ----------
+
+export type OptionUnderlying = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY'
+export type OptionSide = {
+  price: number | null
+  change: number | null
+  oi: number | null
+  oi_change: number | null
+  volume: number | null
+  traded: boolean
+  iv: number | null
+  buildup: 'long_buildup' | 'short_buildup' | 'short_covering' | 'long_unwinding' | null
+  delta?: number
+  gamma?: number
+  theta?: number
+  vega?: number
+}
+export type OptionChain = {
+  underlying: OptionUnderlying
+  date: string
+  rate: number
+  expiry: string
+  dte: number
+  lot: number | null
+  spot: number | null
+  future: number | null
+  forward: number | null
+  forward_source: 'parity' | 'future' | 'carry' | null
+  atm: number | null
+  atm_iv: number | null
+  straddle: number | null
+  pcr_oi: number | null
+  pcr_volume: number | null
+  max_pain: number | null
+  ce_oi: number
+  pe_oi: number
+  ce_volume: number
+  pe_volume: number
+  rows: { strike: number; ce: OptionSide | null; pe: OptionSide | null }[]
+}
+export type OptionsStatus = {
+  days: string[]
+  latest: string | null
+  sync: { running: boolean; done: number; total: number; errors: number; last_error: string | null }
+  underlyings: OptionUnderlying[]
+  rate: number
+}
+export type OptionHistoryPoint = Pick<
+  OptionChain,
+  'spot' | 'future' | 'atm' | 'atm_iv' | 'straddle' | 'pcr_oi' | 'pcr_volume' | 'max_pain' | 'ce_oi' | 'pe_oi' | 'dte' | 'expiry'
+> & { date: string }
+
+const q = (params: Record<string, string | undefined>) =>
+  new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1])).toString()
+
+export const getOptionsStatus = () => fetch('/api/options/status').then(json<OptionsStatus>)
+export const getOptionUnderlyings = (date?: string) =>
+  fetch(`/api/options/underlyings?${q({ date })}`).then(
+    json<{
+      date: string
+      underlyings: {
+        underlying: OptionUnderlying
+        spot: number | null
+        expiries: { expiry: string; dte: number; lot: number | null }[]
+      }[]
+    }>,
+  )
+export const getOptionChain = (u: OptionUnderlying, expiry?: string, date?: string) =>
+  fetch(`/api/options/chain?${q({ u, expiry, date })}`).then(json<OptionChain>)
+export const getOptionHistory = (u: OptionUnderlying, expiry?: string) =>
+  fetch(`/api/options/history?${q({ u, expiry })}`).then(
+    json<{ underlying: OptionUnderlying; expiry: string | null; points: OptionHistoryPoint[] }>,
+  )
+export const getOptionTerm = (u: OptionUnderlying, date?: string) =>
+  fetch(`/api/options/term?${q({ u, date })}`).then(
+    json<{ underlying: OptionUnderlying; date: string; points: { expiry: string; dte: number; atm_iv: number }[] }>,
+  )
+export const getOptionsSettings = () =>
+  fetch('/api/settings/options').then(json<{ risk_free_rate: number; default: number }>)
+export const setOptionsSettings = (risk_free_rate: number) =>
+  fetch('/api/settings/options', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ risk_free_rate }),
+  }).then(json<{ risk_free_rate: number; default: number }>)
+
+// /options?tab=datasets|backtest - open option history on request and the EOD strategy backtester
+export type OptionDatasetFile = {
+  underlying: 'NIFTY' | 'BANKNIFTY'
+  year: number
+  size: number | null
+  installed: boolean
+  installed_size: number | null
+  stale: boolean
+}
+export type OptionDatasets = {
+  repo: string
+  page: string
+  licence: string
+  reachable: boolean
+  files: OptionDatasetFile[]
+  coverage: Record<string, { first: string; last: string } | null>
+  job: { running: boolean; done: number; total: number; current: string | null; error: string | null }
+  bhavcopy: { days: number; first: string | null; last: string | null }
+}
+export const getOptionDatasets = () => fetch('/api/options/datasets').then(json<OptionDatasets>)
+export const downloadOptionDataset = (underlying: string, years: number[]) =>
+  fetch('/api/options/datasets/download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ underlying, years }),
+  }).then(json<OptionDatasets['job']>)
+export const deleteOptionDataset = (underlying: string, year: number) =>
+  fetch(`/api/options/datasets/${underlying}/${year}`, { method: 'DELETE' }).then(json<OptionDatasets>)
+
+export type BacktestLeg = { side: 'buy' | 'sell'; type: 'CE' | 'PE'; offset: number; lots: number }
+export type OptionBacktestRequest = {
+  underlying: OptionUnderlying
+  source: 'rissin' | 'bhavcopy' | `custom:${string}`
+  start?: string
+  end?: string
+  expiry: 'weekly' | 'monthly'
+  entry_dte: number
+  legs: BacktestLeg[]
+  target_pct?: number | null
+  stop_pct?: number | null
+  max_days?: number | null
+  slippage_pct: number
+  cost_per_order: number
+  min_volume: number
+  lot: number
+}
+export type OptionBacktestTrade = {
+  entry_date: string
+  exit_date: string
+  expiry: string
+  reason: 'expiry' | 'stop' | 'target' | 'days'
+  days: number
+  underlying: number
+  legs: (Omit<BacktestLeg, 'offset'> & { strike: number; entry: number; exit: number })[]
+  premium: number
+  points: number
+  mae: number
+  costs: number
+  pnl: number
+}
+export type OptionBacktestResult = {
+  underlying: OptionUnderlying
+  source: string
+  start: string
+  end: string
+  days: number
+  seconds: number
+  trades: OptionBacktestTrade[]
+  skipped: Record<'no_entry' | 'no_strike' | 'illiquid' | 'incomplete', number>
+  warnings: number
+  summary: {
+    trades: number
+    wins: number
+    win_rate: number | null
+    avg_win: number | null
+    avg_loss: number | null
+    expectancy: number | null
+    total: number
+    max_drawdown: number
+    best: number | null
+    worst: number | null
+    costs: number
+    by_year: Record<string, number>
+    equity: { date: string; equity: number; drawdown: number }[]
+  }
+}
+export const runOptionBacktest = (body: OptionBacktestRequest) =>
+  fetch('/api/options/backtest', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(json<OptionBacktestResult>)
+
+// Custom dataset URLs (app/core/options_sources.py)
+export type SourceFile = { path: string; url: string; size: number | null }
+export type SourceMappingField =
+  | 'date'
+  | 'expiry'
+  | 'strike'
+  | 'option_type'
+  | 'close'
+  | 'settle'
+  | 'volume'
+  | 'oi'
+  | 'underlying'
+  | 'spot'
+  | 'granularity'
+export type SourceMapping = Partial<Record<SourceMappingField, string | null>>
+export type ResolvedSource = {
+  kind: 'huggingface' | 'zenodo' | 'github' | 'direct'
+  name: string
+  licence: string | null
+  gated: boolean
+  version: string | null
+  files: SourceFile[]
+  skipped: number
+}
+export type SourcePreview = { columns: string[]; types: string[]; rows: (string | null)[][]; mapping: SourceMapping }
+export type CustomSource = {
+  id: string
+  name: string
+  url: string
+  kind: string | null
+  licence: string | null
+  version: string | null
+  files: SourceFile[]
+  mapping: SourceMapping
+  underlying: OptionUnderlying | null
+  enabled: boolean
+  created: string
+  synced: string | null
+  report: { path: string; rows?: number; kept?: number; dropped?: number; error?: string }[] | null
+  coverage?: Record<string, { first: string; last: string; days: number }>
+  update: { checked: string; changed: string[]; gone: string[]; new_version: boolean } | null
+  disk: number
+  job: { running: boolean; done: number; total: number; current: string | null; error: string | null } | null
+}
+export type SourceDefinition = Pick<
+  CustomSource,
+  'name' | 'url' | 'kind' | 'licence' | 'version' | 'files' | 'mapping'
+> & {
+  underlying?: OptionUnderlying | null
+}
+const optionsSend = <T>(url: string, body?: unknown, method = 'POST') =>
+  fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(json<T>)
+export const resolveSource = (url: string) => optionsSend<ResolvedSource>('/api/options/sources/resolve', { url })
+export const previewSource = (file: SourceFile) => optionsSend<SourcePreview>('/api/options/sources/preview', { file })
+export const getSources = () => fetch('/api/options/sources').then(json<CustomSource[]>)
+export const createSource = (d: SourceDefinition) => optionsSend<CustomSource>('/api/options/sources', d)
+export const patchSource = (
+  id: string,
+  d: Partial<Pick<CustomSource, 'name' | 'enabled' | 'mapping' | 'underlying'>>,
+) => optionsSend<CustomSource>(`/api/options/sources/${id}`, d, 'PATCH')
+export const checkSource = (id: string) =>
+  optionsSend<NonNullable<CustomSource['update']>>(`/api/options/sources/${id}/check`)
+export const syncSource = (id: string) => optionsSend<CustomSource['job']>(`/api/options/sources/${id}/sync`)
+export const deleteSource = (id: string) => optionsSend<CustomSource[]>(`/api/options/sources/${id}`, undefined, 'DELETE')

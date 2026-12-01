@@ -269,9 +269,23 @@ to guard rails you can see and control.
 - Tracked-stocks table (every scraped symbol plus everything on a watchlist,
   report or not) with live price + day change, refreshed via a shared
   TTL cache (`stock_cache`) instead of hitting Yahoo Finance on every request
+- **Options** (`/options`, Discover menu) — Nifty, Bank Nifty and Fin Nifty option chains from NSE's
+  end-of-day F&O bhavcopy (the last ~6 weeks fetched once in the background, then one file each evening;
+  cached in `local_data/fo_bhavcopy/`). Chain with OI, change in OI, volume, buildup tags, IV and Greeks
+  (Black-76 on the forward implied by put-call parity, rate in Settings › Options); PCR, max pain, ATM
+  straddle; OI and change in OI by strike; PCR / max pain / OI over days; IV smile, ATM IV history and
+  term structure. **Strategy builder**: templates (spreads, straddles, strangles, iron condor/fly,
+  ratios, calendar) or hand-built legs; payoff at expiry and on a target date (days-forward and IV
+  sliders), breakevens, max profit/loss, probability of profit and the combined Greeks; legs kept in
+  the URL. **Backtester** (end of day): one trade per expiry, entered N days out with legs counted from the
+  ATM, stop / target / days-held exits, slippage and per-order costs; trades, equity and drawdown, P&L by
+  year. History is downloaded on request from an open dataset (Nifty from 2001, Bank Nifty from 2005) in
+  Settings › Options, or from any dataset link (Hugging Face, Zenodo, GitHub, a direct parquet/CSV): files listed,
+  previewed, columns mapped, converted to daily rows, with update checks and export/import of the definition.
+  See [docs/options.md](docs/options.md).
 - **Watchlists**: bookmark any tracked stock into named lists, move a stock
   between lists, filter the table by tab
-- A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Chart,
+- A short icon-rail sidebar, grouped by what you're doing - **Discover** (Stocks, Leaders, Options, Chart,
   Scans), **Research** (Events, Top news, Shareholding), **Trade** (Paper, Live, Holdings, Book risk,
   Alerts), **Review** (Backtesting, Bar Replay, Trade Simulation, Net worth & goals), **Automate** (Algo engine,
   Workflows, Agent, Dashboards) - each opening its pages in a menu on hover (or click); the group

@@ -2,12 +2,50 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import ResultsBadge from '@/components/ResultsBadge'
 import SurveillanceBadge from '@/components/SurveillanceBadge'
 import { Link } from '@tanstack/react-router'
-import { AlertTriangleIcon, OctagonXIcon, RefreshCwIcon } from 'lucide-react'
+import {
+  AlertTriangleIcon,
+  CandlestickChartIcon,
+  OctagonXIcon,
+  PanelBottomCloseIcon,
+  PanelBottomOpenIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PanelRightCloseIcon,
+  PanelRightOpenIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SearchIcon,
+} from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { create } from 'zustand'
+import { persist } from 'zustand/middleware'
+import { prefillTicket } from '@/lib/ticketPrefill'
+import { cn } from '@/lib/utils'
+import { PaperChart } from '@/paper/PaperPositionChart'
 import { toast } from 'sonner'
 import {
   Badge,
   Button,
+  Change,
+  EmptyState,
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  Panel,
+  PanelHeader,
+  PanelTitle,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
   Spinner,
+  Tabs,
+  TabsCount,
+  TabsList,
+  TabsPanel,
+  TabsTab,
+  WatchlistRow,
   Table,
   TableBody,
   TableCell,
@@ -22,6 +60,9 @@ import type { LiveStatus } from '@/services/api'
 import {
   cancelLiveOrder,
   closeLivePosition,
+  getStocks,
+  getWatchlist,
+  getWatchlistNames,
   getLiveOrders,
   getLivePositions,
   getLiveStatus,
@@ -77,7 +118,7 @@ function StateBar({
   return (
     <div
       className={`flex flex-wrap items-center gap-2 rounded-md border border-border p-3 ${
-        blocked ? 'border-dashed' : 'border-primary/40 bg-primary/5'
+        blocked ? 'bg-card' : 'border-primary/40 bg-primary/5'
       }`}
     >
       <Badge variant={blocked ? 'outline' : 'success'}>{blocked ? 'Not trading' : 'Live'}</Badge>
@@ -226,12 +267,19 @@ export function LiveStateBar() {
 }
 
 /** Open positions on the Dhan account, each closable at market. */
-export function LivePositionsTable() {
+/** `bare` drops the table's own border (inside a panel); `onSelectSymbol` makes a row pick its stock. */
+export function LivePositionsTable({
+  bare = false,
+  onSelectSymbol,
+}: {
+  bare?: boolean
+  onSelectSymbol?: (symbol: string) => void
+} = {}) {
   const { positions } = useLiveBook()
   const close = useLiveAction(closeLivePosition)
   const open = positions.filter((p) => p.net_qty)
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className={bare ? 'overflow-x-auto' : 'overflow-x-auto rounded-md border border-border'}>
       <Table>
         <TableHeader>
           <TableRow>
@@ -253,7 +301,11 @@ export function LivePositionsTable() {
             </TableRow>
           ) : (
             open.map((p) => (
-              <TableRow key={p.security_id}>
+              <TableRow
+                key={p.security_id}
+                className={onSelectSymbol ? 'cursor-pointer' : undefined}
+                onClick={onSelectSymbol && p.symbol ? () => onSelectSymbol(p.symbol!) : undefined}
+              >
                 <TableCell>
                   <Link
                     to="/live/$symbol"
@@ -300,7 +352,7 @@ export function LivePositionsTable() {
 
 /** Today's order book on the Dhan account - every order, including ones placed outside this app
  *  (the mirror is Dhan's whole book) - with a Super Order's legs as rows of their own. */
-export function LiveOrdersTable({ openOnly = false }: { openOnly?: boolean }) {
+export function LiveOrdersTable({ openOnly = false, bare = false }: { openOnly?: boolean; bare?: boolean }) {
   const { orders: all } = useLiveBook()
   const cancel = useLiveAction(
     ([orderId, leg]: [string, string | null]) => cancelLiveOrder(orderId, leg),
@@ -308,7 +360,7 @@ export function LiveOrdersTable({ openOnly = false }: { openOnly?: boolean }) {
   )
   const orders = openOnly ? all.filter((o) => OPEN_STATUSES.includes(o.status)) : all
   return (
-    <div className="overflow-x-auto rounded-md border border-border">
+    <div className={bare ? 'overflow-x-auto' : 'overflow-x-auto rounded-md border border-border'}>
       <Table>
         <TableHeader>
           <TableRow>
@@ -382,36 +434,316 @@ export function LiveOrdersTable({ openOnly = false }: { openOnly?: boolean }) {
   )
 }
 
+/** The workspace's left column: tracked stocks (or one watchlist) as watchlist rows, filterable. */
+function WorkspaceWatchlist({
+  selected,
+  onSelect,
+}: {
+  selected: string | undefined
+  onSelect: (symbol: string) => void
+}) {
+  const [list, setList] = useState('all')
+  const [filter, setFilter] = useState('')
+  const { data: stocks = [], isPending } = useQuery({
+    queryKey: ['stocks'],
+    queryFn: getStocks,
+    refetchInterval: 30_000,
+  })
+  const { data: lists = [] } = useQuery({ queryKey: ['watchlists'], queryFn: getWatchlistNames })
+  const { data: members = [] } = useQuery({ queryKey: ['watchlist'], queryFn: getWatchlist })
+  const inList =
+    list === 'all' ? null : new Set(members.filter((m) => m.list_name === list).map((m) => m.symbol))
+  const rows = stocks.filter(
+    (s) => (!inList || inList.has(s.symbol)) && (!filter || s.symbol.includes(filter.toUpperCase())),
+  )
+  return (
+    <Panel className="min-h-0 flex-1">
+      <PanelHeader>
+        <PanelTitle>Watchlist</PanelTitle>
+        <Select value={list} onValueChange={(v) => v && setList(v as string)}>
+          <SelectTrigger size="sm" className="w-auto max-w-32">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All tracked · {stocks.length}</SelectItem>
+            {lists.map((l) => (
+              <SelectItem key={l} value={l}>
+                {l}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </PanelHeader>
+      <div className="border-b border-border p-1.5">
+        <InputGroup className="h-6">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        </InputGroup>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {isPending && (
+          <div className="flex items-center justify-center gap-2 p-4 text-muted-foreground">
+            <Spinner /> Loading…
+          </div>
+        )}
+        {!isPending && rows.length === 0 && (
+          <EmptyState title="No stocks" description="Track a stock from Home to trade it here." />
+        )}
+        {rows.map((s) => (
+          <WatchlistRow
+            key={s.symbol}
+            symbol={s.symbol}
+            ltp={s.price ?? 0}
+            pct={s.changePercent ?? 0}
+            selected={s.symbol === selected}
+            onClick={() => onSelect(s.symbol)}
+            trailing={<SurveillanceBadge symbol={s.symbol} compact />}
+          />
+        ))}
+      </div>
+    </Panel>
+  )
+}
+
+// The workspace's shape, per browser: which side panels show and how big each is. Dragged on the
+// splitters, toggled from the icons beside Sync, and the stock last looked at.
+type LiveLayout = {
+  left: number
+  right: number
+  dock: number
+  showLeft: boolean
+  showRight: boolean
+  showDock: boolean
+  symbol?: string
+}
+const LAYOUT_DEFAULT: LiveLayout = {
+  left: 240,
+  right: 360,
+  dock: 240,
+  showLeft: true,
+  showRight: true,
+  showDock: true,
+}
+const useLiveLayout = create<LiveLayout & { set: (patch: Partial<LiveLayout>) => void }>()(
+  persist((set) => ({ ...LAYOUT_DEFAULT, set: (patch) => set(patch) }), {
+    name: 'live.layout',
+    partialize: ({ set: _set, ...rest }) => rest,
+  }),
+)
+
+/** A drag handle between two panes. `axis` x resizes a width, y a height; `invert` when the pane
+ *  sits after the handle (right column, bottom dock), so dragging toward it grows it. */
+function Splitter({
+  axis,
+  value,
+  min,
+  max,
+  invert = false,
+  onChange,
+  onReset,
+}: {
+  axis: 'x' | 'y'
+  value: number
+  min: number
+  max: number
+  invert?: boolean
+  onChange: (v: number) => void
+  onReset: () => void
+}) {
+  const start = (e: React.PointerEvent) => {
+    e.preventDefault()
+    const p0 = axis === 'x' ? e.clientX : e.clientY
+    const move = (ev: PointerEvent) => {
+      const d = (axis === 'x' ? ev.clientX : ev.clientY) - p0
+      onChange(Math.min(max, Math.max(min, value + (invert ? -d : d))))
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.cursor = ''
+    }
+    document.body.style.cursor = axis === 'x' ? 'col-resize' : 'row-resize'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+  return (
+    <div
+      role="separator"
+      aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={start}
+      onDoubleClick={onReset}
+      className={cn(
+        'shrink-0 rounded-full transition-colors hover:bg-accent/60',
+        axis === 'x' ? 'w-1 cursor-col-resize' : 'h-1 cursor-row-resize',
+      )}
+    />
+  )
+}
+
+/** /live as a trading workspace: watchlist | the /chart page's chart over a positions/orders dock |
+ *  account state and the Dhan order ticket. Each side can be hidden (icons by Sync) and resized
+ *  (drag the gaps); both stick per browser. Picking a stock (watchlist, position row) charts it and
+ *  loads it into the ticket; right-click on the chart fills the ticket too. Orders here are real. */
 export default function LiveTrading() {
   usePageTitle('Live trading')
   const sync = useLiveAction<void>(syncLive)
+  const layout = useLiveLayout()
+  const { symbol, set } = layout
+  const setSymbol = (s: string) => set({ symbol: s })
+  const { orders, positions } = useLiveBook()
+  const { data: stocks } = useQuery({ queryKey: ['stocks'], queryFn: getStocks })
+  // Never an empty chart: the last stock looked at, else the first tracked one.
+  useEffect(() => {
+    if (!symbol && stocks?.length) set({ symbol: stocks[0].symbol })
+  }, [symbol, stocks, set])
+  const working = orders.filter((o) => OPEN_STATUSES.includes(o.status)).length
+  const openCount = positions.filter((p) => p.net_qty).length
+  const dayPnl = positions.reduce((t, p) => t + (p.mark_pnl ?? 0) + (p.realised ?? 0), 0)
+
+  const toggles = [
+    { key: 'showLeft', label: 'watchlist', Icon: layout.showLeft ? PanelLeftCloseIcon : PanelLeftOpenIcon },
+    {
+      key: 'showDock',
+      label: 'positions & orders',
+      Icon: layout.showDock ? PanelBottomCloseIcon : PanelBottomOpenIcon,
+    },
+    {
+      key: 'showRight',
+      label: 'order ticket',
+      Icon: layout.showRight ? PanelRightCloseIcon : PanelRightOpenIcon,
+    },
+  ] as const
 
   return (
-    <div className="space-y-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold">Live trading</h1>
-          <p className="text-sm text-muted-foreground">
-            Your Dhan account, mirrored. Orders here are real; the paper version of this page is{' '}
-            <Link to="/paper" className="underline">
-              Paper Trading
-            </Link>
-            .
-          </p>
-        </div>
-        <Button size="sm" variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
-          {sync.isPending ? <Spinner className="size-4" /> : <RefreshCwIcon className="size-4" />}
+    <div className="flex h-[calc(100dvh-1rem)] min-h-[560px] flex-col gap-1 p-1">
+      <div className="flex items-center gap-2 px-1">
+        <h1 className="text-[15px] font-semibold">Live trading</h1>
+        <Badge dot variant="destructive">
+          Dhan · real orders
+        </Badge>
+        <span className="flex-1" />
+        {toggles.map(({ key, label, Icon }) => (
+          <Button
+            key={key}
+            variant={layout[key] ? 'secondary' : 'ghost'}
+            size="icon-xs"
+            aria-label={`${layout[key] ? 'Hide' : 'Show'} ${label}`}
+            title={`${layout[key] ? 'Hide' : 'Show'} ${label}`}
+            onClick={() => set({ [key]: !layout[key] })}
+          >
+            <Icon />
+          </Button>
+        ))}
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Reset layout"
+          title="Reset layout"
+          onClick={() => set({ ...LAYOUT_DEFAULT, symbol })}
+        >
+          <RotateCcwIcon />
+        </Button>
+        <Button size="xs" variant="outline" onClick={() => sync.mutate()} disabled={sync.isPending}>
+          {sync.isPending ? <Spinner className="size-3" /> : <RefreshCwIcon />}
           Sync
         </Button>
       </div>
 
-      <LiveStateBar />
-      <div className="grid gap-4 lg:grid-cols-[22rem_1fr]">
-        <LiveOrderTicket className="h-fit rounded-md border border-border bg-card p-3" />
-        <div className="min-w-0 space-y-4">
-          <LivePositionsTable />
-          <LiveOrdersTable />
+      <div className="flex min-h-0 flex-1">
+        {layout.showLeft && (
+          <>
+            <div className="flex min-h-0 shrink-0 flex-col" style={{ width: layout.left }}>
+              <WorkspaceWatchlist selected={symbol} onSelect={setSymbol} />
+            </div>
+            <Splitter
+              axis="x"
+              value={layout.left}
+              min={180}
+              max={480}
+              onChange={(left) => set({ left })}
+              onReset={() => set({ left: LAYOUT_DEFAULT.left })}
+            />
+          </>
+        )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border border-border bg-card">
+            {symbol ? (
+              <PaperChart
+                key={symbol}
+                symbol={symbol}
+                account={null}
+                live
+                onNewOrder={(direction, price) => prefillTicket({ symbol, direction, price })}
+              />
+            ) : (
+              <EmptyState
+                icon={CandlestickChartIcon}
+                title="Pick a stock"
+                description="Track a stock from Home to chart and trade it here."
+              />
+            )}
+          </div>
+          {layout.showDock && (
+            <>
+              <Splitter
+                axis="y"
+                invert
+                value={layout.dock}
+                min={120}
+                max={600}
+                onChange={(dock) => set({ dock })}
+                onReset={() => set({ dock: LAYOUT_DEFAULT.dock })}
+              />
+              <Panel className="shrink-0" style={{ height: layout.dock }}>
+                <Tabs defaultValue="positions" className="min-h-0 flex-1 gap-0">
+                  <PanelHeader className="py-0">
+                    <TabsList variant="line" className="h-full self-stretch border-0">
+                      <TabsTab value="positions">
+                        Positions <TabsCount>{openCount}</TabsCount>
+                      </TabsTab>
+                      <TabsTab value="orders">
+                        Orders <TabsCount>{working}</TabsCount>
+                      </TabsTab>
+                    </TabsList>
+                    <span className="flex-1" />
+                    <span className="text-2xs text-muted-foreground">Day P&amp;L</span>
+                    <Change value={dayPnl} unit="₹" />
+                  </PanelHeader>
+                  <TabsPanel value="positions" className="min-h-0 flex-1 overflow-auto">
+                    <LivePositionsTable bare onSelectSymbol={setSymbol} />
+                  </TabsPanel>
+                  <TabsPanel value="orders" className="min-h-0 flex-1 overflow-auto">
+                    <LiveOrdersTable bare />
+                  </TabsPanel>
+                </Tabs>
+              </Panel>
+            </>
+          )}
         </div>
+
+        {layout.showRight && (
+          <>
+            <Splitter
+              axis="x"
+              invert
+              value={layout.right}
+              min={280}
+              max={560}
+              onChange={(right) => set({ right })}
+              onReset={() => set({ right: LAYOUT_DEFAULT.right })}
+            />
+            <div className="flex min-h-0 shrink-0 flex-col gap-1" style={{ width: layout.right }}>
+              <LiveStateBar />
+              <Panel className="min-h-0 flex-1 overflow-y-auto">
+                <LiveOrderTicket key={symbol ?? 'none'} symbol={symbol} className="p-2" />
+              </Panel>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

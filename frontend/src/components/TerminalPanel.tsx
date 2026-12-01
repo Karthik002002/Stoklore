@@ -1,35 +1,30 @@
 import type { ReactNode } from 'react'
+import { Panel, PanelHeader, PanelTitle } from '@/design-system'
 import { cn } from '@/lib/utils'
 
-// Shared chrome for the dashboard's terminal panels (StocksList): a thin accent bar + uppercase
-// monospace title, optional right-aligned actions, and a bordered body. `accent` is a text-color
-// class so each panel can carry its own hue the way a Bloomberg-style layout does - it's applied
-// to both the leading bar and the title, nothing else.
+// Shared chrome for the home page's panels (StocksList, SectorPerformancePanel): the design
+// system's Panel - header strip with the title and right-aligned actions, then a body that scrolls.
+// `accent` is kept for old callers and ignored: panels are one colour in the design system.
 export default function TerminalPanel({
   title,
-  accent = 'text-primary',
   actions,
   className,
   children,
 }: {
   title: ReactNode
-  /** A text-colour class - it paints the leading bar and the title, nothing else. */
   accent?: string
   actions?: ReactNode
   className?: string
   children?: ReactNode
 }) {
   return (
-    <div className={cn('flex flex-col overflow-hidden rounded-md border bg-card/40', className)}>
-      <div className="flex shrink-0 items-center gap-1.5 border-b bg-muted/30 px-2 py-1.5">
-        <span className={cn('leading-none', accent)}>▍</span>
-        <span className={cn('font-mono text-[12px] font-semibold tracking-widest uppercase', accent)}>
-          {title}
-        </span>
+    <Panel className={cn('min-h-0', className)}>
+      <PanelHeader>
+        <PanelTitle>{title}</PanelTitle>
         {actions && <div className="ml-auto flex items-center gap-1">{actions}</div>}
-      </div>
+      </PanelHeader>
       <div className="min-h-0 flex-1 overflow-auto">{children}</div>
-    </div>
+    </Panel>
   )
 }
 
@@ -49,7 +44,7 @@ export function TerminalRow({
   return (
     <div
       className={cn(
-        'flex items-center justify-between gap-2 border-b border-border/40 px-2 py-1 font-mono text-xs last:border-0',
+        'flex h-(--row-h) items-center justify-between gap-2 border-b border-border/60 px-2 last:border-0',
         className,
       )}
     >

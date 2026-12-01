@@ -202,26 +202,31 @@ function ResultsBadge({
 }
 
 /** "ST-ASM Stage II": NSE surveillance. The app wrapper passes label/details from useSurveillance. */
+/** `compact` = the shield alone (label in the tooltip), for tight rows like a watchlist. */
 function SurveillanceBadge({
   label,
   details,
+  compact = false,
   className,
 }: {
   label: string | null | undefined
   details?: string
+  compact?: boolean
   className?: string
 }) {
   if (!label) return null
   return (
     <span
-      title={`${details ? `${details}\n\n` : ''}NSE surveillance: higher margins, a tighter price band or trade-for-trade settlement while it lasts.`}
+      aria-label={compact ? `${label} - NSE surveillance` : undefined}
+      title={`${compact ? `${label}\n` : ''}${details ? `${details}\n\n` : ''}NSE surveillance: higher margins, a tighter price band or trade-for-trade settlement while it lasts.`}
       className={cn(
         'inline-flex h-4.5 items-center gap-1 rounded-xs border border-down/40 bg-down-subtle px-1.5 text-[11.5px] font-medium whitespace-nowrap text-down',
+        compact && 'px-0.5',
         className,
       )}
     >
       <IconShieldExclamation className="size-3" />
-      {label}
+      {!compact && label}
     </span>
   )
 }
@@ -425,21 +430,22 @@ function WatchlistRow({
       data-slot="watchlist-row"
       aria-current={selected || undefined}
       className={cn(
-        'relative grid min-h-(--row-h) w-full grid-cols-[1fr_auto_60px] items-center gap-2 border-b border-border/60 px-2 py-0.5 text-left outline-none hover:bg-muted focus-visible:bg-muted',
+        'relative grid min-h-(--row-h) w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border/60 px-2 py-0.5 text-left outline-none hover:bg-muted focus-visible:bg-muted',
         selected && 'bg-selection shadow-[inset_2px_0_var(--accent)]',
         className,
       )}
       {...props}
     >
       <span className="flex min-w-0 flex-col">
-        <span className="flex items-center gap-1.5 truncate font-semibold">
-          {symbol}
-          {trailing}
+        {/* the symbol gives way, never the badges after it */}
+        <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+          <span className="truncate">{symbol}</span>
+          {trailing && <span className="flex shrink-0 items-center gap-1">{trailing}</span>}
         </span>
         {sub && <span className="truncate text-2xs text-muted-foreground">{sub}</span>}
       </span>
       <TickPrice value={ltp} className="text-right" />
-      <Change value={pct} className="text-right" />
+      <Change value={pct} className="min-w-13 text-right" />
       <span
         className={cn('absolute bottom-0 left-0 h-px opacity-70', pct >= 0 ? 'bg-up' : 'bg-down')}
         style={{ width: `${Math.min(100, Math.abs(pct) * 20)}%` }}

@@ -158,6 +158,27 @@ index tape, ⌘K palette, market status, theme selector and light/dark toggle).
 
 Stories set `parameters.fullBleed` to drop the canvas padding.
 
+Three real pages follow their story's layout:
+
+- **Home (`/`)** — ticker tape is `TickerStrip`; a new *Overview* band (index cards for the first
+  four indices + a `StatStrip`: tracked, breadth, avg change, RS 80+, unusual attention); the
+  watchlist is the screener (`Table`, `Change` pills, `RsPill`, results/surveillance flags). The
+  grid stays movable/hideable, but its default now puts the screener wide on the left with pulse
+  and events beside it (`homeLayout` v2 — a layout saved before this starts over on the new one).
+  `TerminalPanel` is now a thin wrapper over `Panel`, so every home panel matches.
+- **Holdings** — one `Panel`: header with the view tabs (Dhan) or title, broker select, "synced X
+  ago" and Sync; then `StatStrip` and a sortable `DataTable` with P&L (₹ + %) and weight bars.
+  The allocation donut is gone (the weight column says the same).
+- **Live trading (`/live`)** — the trading workspace: watchlist (tracked stocks or one list,
+  filterable) | the `/chart` page's chart (`PaperChart` in live mode — your indicators, template,
+  right-click Buy/Sell fills the ticket) over a Positions/Orders dock | account state and the order
+  ticket. Icons beside Sync hide/show the watchlist, dock and ticket; the gaps between them drag to
+  resize (double-click resets one, ↺ resets all). Layout and the last stock persist in
+  localStorage (`live.layout`); with none saved it opens on the first tracked stock. No depth
+  panel (no depth feed).
+  Watchlist rows use `SurveillanceBadge compact` (shield only, label in the tooltip); `WatchlistRow`
+  truncates the symbol before it clips a badge, and its change column grows to fit (`+994.15%`).
+
 ## Migration (Phase 7)
 
 1. ✅ **Stylesheet:** `main.tsx` imports `design-system/styles.css` instead of `index.css` + `theme.css`;

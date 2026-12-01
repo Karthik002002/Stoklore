@@ -3,14 +3,15 @@ import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { RefreshCwIcon, WalletIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import AllocationDonut from '@/components/AllocationDonut'
 import {
   Button,
   Change,
+  DataTable,
   EmptyState,
   Panel,
   PanelHeader,
   PanelTitle,
+  Progress,
   Select,
   SelectContent,
   SelectItem,
@@ -19,25 +20,21 @@ import {
   Spinner,
   Stat,
   StatStrip,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
   Tabs,
-  TabsIndicator,
+  TabsCount,
   TabsList,
   TabsTab,
 } from '@/design-system'
+import type { DataTableColumns } from '@/design-system'
 import LiveOrderTicket from '@/live/LiveOrderTicket'
 import { LiveOrdersTable, LivePositionsTable, LiveStateBar } from '@/live/LiveTrading'
 import type { HoldingsView } from '@/router'
 import type { Broker } from '@/BrokerLogo'
 import { BrokerLogo, brokerLabel } from '@/BrokerLogo'
-import { inr } from '@/lib/format'
+import { inr, timeAgoShort } from '@/lib/format'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { getHoldings, setActiveBroker } from '@/services/api'
+import type { Holding } from '@/services/api'
 
 // The active broker lives in the URL (?broker=dhan) - shareable/bookmarkable, and survives a
 // refresh without a round trip to read it back from settings first. Still persisted server-side
@@ -53,7 +50,7 @@ function BrokerSelect({ broker, onChange }: { broker: Broker; onChange: (next: B
 
   return (
     <Select value={broker} onValueChange={(v) => select(v as Broker)}>
-      <SelectTrigger className="w-36">
+      <SelectTrigger size="sm" className="w-32">
         <SelectValue>
           {(value) => (
             <span className="inline-flex items-center gap-1.5">
@@ -105,7 +102,7 @@ export default function Holdings() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kiteLogin])
 
-  const { data, error, refetch } = useQuery({
+  const { data, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['holdings', broker],
     queryFn: () => getHoldings(broker, false),
     retry: false,
@@ -130,56 +127,129 @@ export default function Holdings() {
   const pnlPct = investedValue > 0 ? (pnl / investedValue) * 100 : null
   const winners = holdings.filter((h) => (h.ltp ?? h.avg_price ?? 0) >= (h.avg_price ?? 0)).length
 
+  const weightOf = (h: Holding) =>
+    currentValue > 0 ? (((h.ltp ?? h.avg_price ?? 0) * (h.qty ?? 0)) / currentValue) * 100 : 0
+  const columns: DataTableColumns<Holding> = [
+    { accessorKey: 'symbol', header: 'Instrument', size: 130, meta: { className: 'font-semibold' } },
+    {
+      accessorKey: 'qty',
+      header: 'Qty',
+      size: 60,
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      accessorKey: 'avg_price',
+      header: 'Avg',
+      size: 90,
+      cell: ({ getValue }) => inr(getValue() as number | null),
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      accessorKey: 'ltp',
+      header: 'LTP',
+      size: 90,
+      cell: ({ getValue }) => inr(getValue() as number | null),
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      id: 'invested',
+      header: 'Invested',
+      size: 100,
+      accessorFn: (h) => (h.avg_price ?? 0) * (h.qty ?? 0),
+      cell: ({ getValue }) => inr(getValue() as number),
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      id: 'value',
+      header: 'Value',
+      size: 100,
+      accessorFn: (h) => (h.ltp ?? h.avg_price ?? 0) * (h.qty ?? 0),
+      cell: ({ getValue }) => inr(getValue() as number),
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      id: 'pnl',
+      header: 'P&L',
+      size: 150,
+      accessorFn: (h) => ((h.ltp ?? h.avg_price ?? 0) - (h.avg_price ?? 0)) * (h.qty ?? 0),
+      cell: ({ row, getValue }) => {
+        const h = row.original
+        const pct = h.avg_price && h.ltp != null ? ((h.ltp - h.avg_price) / h.avg_price) * 100 : null
+        return (
+          <span>
+            <Change value={getValue() as number} unit="₹" digits={0} />{' '}
+            <Change value={pct} className="text-2xs" />
+          </span>
+        )
+      },
+      meta: { className: 'text-right', headClassName: 'text-right' },
+    },
+    {
+      id: 'weight',
+      header: 'Weight',
+      size: 120,
+      accessorFn: weightOf,
+      cell: ({ getValue }) => {
+        const w = getValue() as number
+        return (
+          <span className="flex items-center gap-1.5">
+            <Progress value={w} size="sm" className="w-14" />
+            <span className="tabular text-2xs">{w.toFixed(1)}%</span>
+          </span>
+        )
+      },
+    },
+  ]
+
+  // One panel, as in the Storybook page: header (view tabs / broker / sync), then the view.
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
+    <Panel>
+      <PanelHeader className={broker === 'dhan' ? 'py-0' : undefined}>
         {broker === 'dhan' ? (
-          <Tabs value={view} onValueChange={setView}>
-            <TabsList>
-              <TabsTab value="holdings">Holdings</TabsTab>
+          <Tabs value={view} onValueChange={setView} className="self-stretch">
+            <TabsList variant="line" className="h-full border-0">
+              <TabsTab value="holdings">Holdings {data && <TabsCount>{holdings.length}</TabsCount>}</TabsTab>
               <TabsTab value="positions">Positions</TabsTab>
               <TabsTab value="orders">Orders</TabsTab>
               <TabsTab value="trade">Trade</TabsTab>
-              <TabsIndicator />
             </TabsList>
           </Tabs>
         ) : (
-          <h2 className="text-label font-semibold text-muted-foreground">Holdings</h2>
+          <PanelTitle>Holdings</PanelTitle>
         )}
-        <div className="flex items-center gap-2">
-          <BrokerSelect broker={broker} onChange={setBroker} />
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Reload holdings"
-            onClick={reload}
-            disabled={reloading}
-          >
-            <RefreshCwIcon className={`size-4 ${reloading ? 'animate-spin' : ''}`} />
-          </Button>
-        </div>
-      </div>
+        <BrokerSelect broker={broker} onChange={setBroker} />
+        <span className="flex-1" />
+        {dataUpdatedAt > 0 && (
+          <span className="text-2xs text-muted-foreground">
+            synced {timeAgoShort(new Date(dataUpdatedAt).toISOString())} ago
+          </span>
+        )}
+        <Button variant="ghost" size="xs" onClick={reload} disabled={reloading}>
+          <RefreshCwIcon className={reloading ? 'animate-spin' : undefined} />
+          Sync
+        </Button>
+      </PanelHeader>
 
       {view !== 'holdings' && (
-        <div className="space-y-2">
+        <div className="flex flex-col gap-1 p-1">
           <LiveStateBar />
-          {view === 'positions' && <LivePositionsTable />}
-          {view === 'orders' && <LiveOrdersTable />}
+          {view === 'positions' && <LivePositionsTable bare />}
+          {view === 'orders' && <LiveOrdersTable bare />}
           {view === 'trade' && (
-            <div className="grid gap-2 lg:grid-cols-[22rem_1fr]">
+            <div className="grid gap-1 lg:grid-cols-[22rem_1fr]">
               <LiveOrderTicket className="h-fit rounded-md border border-border bg-card p-3" />
-              <div className="min-w-0 space-y-2">
+              <div className="min-w-0 space-y-1">
                 <Panel>
                   <PanelHeader>
                     <PanelTitle>Working orders</PanelTitle>
                   </PanelHeader>
-                  <LiveOrdersTable openOnly />
+                  <LiveOrdersTable openOnly bare />
                 </Panel>
                 <Panel>
                   <PanelHeader>
                     <PanelTitle>Open positions</PanelTitle>
                   </PanelHeader>
-                  <LivePositionsTable />
+                  <LivePositionsTable bare />
                 </Panel>
               </div>
             </div>
@@ -189,7 +259,6 @@ export default function Holdings() {
 
       {view === 'holdings' && error && (
         <EmptyState
-          bordered
           icon={WalletIcon}
           title="Can't load holdings"
           description={error.message}
@@ -213,18 +282,18 @@ export default function Holdings() {
 
       {view === 'holdings' && !error && data && (
         <>
-          <StatStrip bordered>
-            <Stat label="Available balance" value={inr(data.available_balance)} />
-            <Stat label="Invested value" value={inr(investedValue)} />
-            <Stat label="Current value" value={inr(currentValue)} />
+          <StatStrip>
+            <Stat label="Available" value={inr(data.available_balance)} icon={WalletIcon} />
+            <Stat label="Invested" value={inr(investedValue)} />
+            <Stat label="Current" value={inr(currentValue)} />
             <Stat
-              label="P&L"
+              label="Total P&L"
               value={inr(pnl)}
               tone={pnl >= 0 ? 'up' : 'down'}
               delta={<Change value={pnlPct} />}
             />
             <Stat
-              label="Positions"
+              label="Holdings"
               value={holdings.length}
               delta={
                 holdings.length > 0 && (
@@ -236,85 +305,26 @@ export default function Holdings() {
               }
             />
           </StatStrip>
-
-          {holdings.length === 0 && (
+          {holdings.length === 0 ? (
             <EmptyState
-              bordered
               icon={WalletIcon}
               title="No holdings"
               description="Nothing held with this broker yet."
             />
-          )}
-
-          {holdings.length > 0 && (
-            <AllocationDonut
-              title="Exposure by symbol"
-              slices={holdings.map((h) => ({
-                label: h.symbol,
-                value: (h.ltp ?? h.avg_price ?? 0) * (h.qty ?? 0),
-              }))}
+          ) : (
+            <DataTable
+              columns={columns}
+              data={holdings}
+              getRowId={(h) => h.isin ?? h.symbol}
+              sortable
+              initialSorting={[{ id: 'value', desc: true }]}
+              onRowClick={(h) =>
+                navigate({ to: '/stock/$exchange/$symbol', params: { exchange: 'NSE', symbol: h.symbol } })
+              }
             />
-          )}
-
-          {holdings.length > 0 && (
-            <Panel>
-              <PanelHeader>
-                <PanelTitle hint={`${holdings.length} stocks · click a row for its page`}>
-                  Holdings
-                </PanelTitle>
-              </PanelHeader>
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>Symbol</TableHead>
-                    <TableHead className="text-right">Qty</TableHead>
-                    <TableHead className="text-right">Entry price</TableHead>
-                    <TableHead className="text-right">Current price</TableHead>
-                    <TableHead className="text-right">Invested</TableHead>
-                    <TableHead className="text-right">Current value</TableHead>
-                    <TableHead className="text-right">P&L</TableHead>
-                    <TableHead className="text-right">P&L %</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {holdings.map((h) => {
-                    const invested = (h.avg_price ?? 0) * (h.qty ?? 0)
-                    const current = (h.ltp ?? h.avg_price ?? 0) * (h.qty ?? 0)
-                    const rowPnl = current - invested
-                    const rowPnlPct =
-                      h.avg_price && h.ltp != null ? ((h.ltp - h.avg_price) / h.avg_price) * 100 : null
-                    return (
-                      <TableRow
-                        key={h.isin ?? h.symbol}
-                        className="cursor-pointer"
-                        onClick={() =>
-                          navigate({
-                            to: '/stock/$exchange/$symbol',
-                            params: { exchange: 'NSE', symbol: h.symbol },
-                          })
-                        }
-                      >
-                        <TableCell className="font-semibold">{h.symbol}</TableCell>
-                        <TableCell className="text-right tabular-nums">{h.qty}</TableCell>
-                        <TableCell className="text-right tabular-nums">{inr(h.avg_price)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{inr(h.ltp)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{inr(invested)}</TableCell>
-                        <TableCell className="text-right tabular-nums">{inr(current)}</TableCell>
-                        <TableCell className={`text-right ${rowPnl >= 0 ? 'text-up' : 'text-down'}`}>
-                          {inr(rowPnl)}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <Change value={rowPnlPct} variant="pill" />
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </Panel>
           )}
         </>
       )}
-    </div>
+    </Panel>
   )
 }

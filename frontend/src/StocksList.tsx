@@ -2,6 +2,17 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   RsPill,
   Button,
+  Change,
+  IndexCard,
+  Stat,
+  StatStrip,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TickerStrip,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -66,6 +77,8 @@ import type {
   TrackedStock,
 } from '@/services/api'
 import DeleteStockButton from './DeleteStockButton'
+import ResultsBadge from '@/components/ResultsBadge'
+import SurveillanceBadge from '@/components/SurveillanceBadge'
 
 // --- formatting helpers, shared by every panel ------------------------------------------------
 const pctClass = (v: number | null | undefined) =>
@@ -104,31 +117,57 @@ function nseSession() {
   return { open: true, label: 'OPEN', time }
 }
 
-// --- ticker tape -----------------------------------------------------------------------------
-// The index list is rendered twice back-to-back and the strip slides exactly one copy's width
-// (see index.css's ticker-scroll), so the wrap-around is seamless rather than snapping back.
+// --- ticker tape + overview ------------------------------------------------------------------
+const quoted = (indices?: IndexQuote[]) =>
+  (indices ?? [])
+    .filter((i) => i.price != null)
+    .map((i) => ({ label: i.name, value: i.price!, pct: i.changePercent ?? 0 }))
+
 function TickerTape({ indices }: { indices?: IndexQuote[] }) {
-  if (!indices?.length) return null
+  const items = quoted(indices)
+  if (!items.length) return null
+  return <TickerStrip items={items} scroll className="rounded-md border border-border bg-card" />
+}
+
+/** The Storybook home's top band: the first four indices as cards, then your universe in numbers. */
+function Overview({
+  indices,
+  stocks,
+  rsOf,
+  attention,
+}: {
+  indices?: IndexQuote[]
+  stocks?: TrackedStock[]
+  rsOf: (symbol: string) => number | undefined
+  attention?: AttentionScore[]
+}) {
+  const rated = (stocks ?? []).filter((s) => s.changePercent != null)
+  const up = rated.filter((s) => s.changePercent! > 0).length
+  const down = rated.filter((s) => s.changePercent! < 0).length
+  const avg = rated.length ? rated.reduce((t, s) => t + s.changePercent!, 0) / rated.length : null
+  const strong = (stocks ?? []).filter((s) => (rsOf(s.symbol) ?? 0) >= 80).length
+  const cards = quoted(indices).slice(0, 4)
   return (
-    <div className="overflow-hidden rounded-md border bg-card/40 py-1.5">
-      <div className="flex w-max animate-[ticker-scroll_40s_linear_infinite] hover:[animation-play-state:paused]">
-        {[0, 1].map((copy) => (
-          <div key={copy} className="flex shrink-0">
-            {indices.map((i) => (
-              <span
-                key={i.name}
-                className="flex items-center gap-1.5 px-4 font-mono text-xs whitespace-nowrap"
-              >
-                <span className="text-muted-foreground">{i.name}</span>
-                <span className="tabular-nums">{num(i.price)}</span>
-                <span className={`tabular-nums ${pctClass(i.changePercent)}`}>
-                  {arrow(i.changePercent)} {signedPct(i.changePercent)}
-                </span>
-              </span>
-            ))}
-          </div>
-        ))}
-      </div>
+    <div className="flex flex-col gap-1">
+      {cards.length > 0 && (
+        <div className="grid grid-cols-2 gap-1 lg:grid-cols-4">
+          {cards.map((i) => (
+            <IndexCard key={i.label} name={i.label} value={i.value} pct={i.pct} />
+          ))}
+        </div>
+      )}
+      <StatStrip bordered>
+        <Stat label="Tracked" value={stocks?.length ?? '—'} hint="stocks on your list" />
+        <Stat
+          label="Breadth"
+          value={`${up} / ${down}`}
+          tone={up >= down ? 'up' : 'down'}
+          hint="advancers / decliners"
+        />
+        <Stat label="Avg change" value={<Change value={avg} />} hint="across tracked" />
+        <Stat label="RS 80+" value={strong} hint="leaders by relative strength" />
+        <Stat label="Unusual attention" value={attention?.length ?? '—'} hint="more events than usual" />
+      </StatStrip>
     </div>
   )
 }
@@ -1145,14 +1184,9 @@ export default function StocksList() {
           </>
         }
       >
-        <div className="flex flex-wrap items-center gap-0.5 border-b bg-muted/20 px-1.5 py-1">
+        <div className="flex flex-wrap items-center gap-0.5 border-b border-border bg-panel-head px-1.5 py-1">
           {lists.length > 0 && (
-            <Button
-              variant={tab === 'All' ? 'secondary' : 'ghost'}
-              size="sm"
-              className="h-6 font-mono text-[12px]"
-              onClick={() => setTab('All')}
-            >
+            <Button variant={tab === 'All' ? 'secondary' : 'ghost'} size="xs" onClick={() => setTab('All')}>
               ALL
             </Button>
           )}
@@ -1173,8 +1207,8 @@ export default function StocksList() {
             >
               <Button
                 variant={tab === name ? 'secondary' : 'ghost'}
-                size="sm"
-                className="h-6 font-mono text-[12px] uppercase"
+                size="xs"
+                className="uppercase"
                 onClick={() => setTab(name)}
               >
                 {name}
@@ -1214,17 +1248,17 @@ export default function StocksList() {
         {visible && visible.length > 0 && (
           // Scrolls past 600px so a long list doesn't push the panels below off the screen; the
           // header stays put so the sort controls are always in reach.
-          <div className="h-[400px] overflow-y-auto">
-            <table className="w-full font-mono text-xs">
-              <thead className="sticky top-0 z-10 bg-background">
-                <tr className="border-b text-[11px] tracking-widest text-muted-foreground uppercase">
-                  <th className="w-6 py-1 pl-1">
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <Table>
+              <TableHeader className="sticky top-0 z-10 bg-panel-head">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-6 pl-1">
                     <ScanButton
                       symbols={sortedVisible.map((s) => s.symbol)}
                       name={tab === 'All' ? 'All tracked stocks' : tab}
                       source={tab === 'All' ? 'tracked' : `watchlist:${tab}`}
                     />
-                  </th>
+                  </TableHead>
                   <SortTh
                     label="Symbol"
                     k="symbol"
@@ -1233,19 +1267,20 @@ export default function StocksList() {
                     align="left"
                     first="asc"
                   />
-                  <SortTh label="Price" k="price" sort={stockSort} onSort={setStockSort} />
-                  <SortTh label="Chg%" k="chg" sort={stockSort} onSort={setStockSort} />
+                  <SortTh label="LTP" k="price" sort={stockSort} onSort={setStockSort} />
+                  <SortTh label="Chg %" k="chg" sort={stockSort} onSort={setStockSort} />
                   <SortTh label="RS" k="rs" sort={stockSort} onSort={setStockSort} />
                   <SortTh label="Rpts" k="reports" sort={stockSort} onSort={setStockSort} />
                   <SortTh label="Updated" k="updated" sort={stockSort} onSort={setStockSort} />
-                  <th className="w-16" />
-                </tr>
-              </thead>
-              <tbody>
+                  <TableHead>Flags</TableHead>
+                  <TableHead className="w-16" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {sortedVisible.map((s) => (
-                  <tr
+                  <TableRow
                     key={s.symbol}
-                    className="cursor-pointer border-b border-border/40 last:border-0 hover:bg-muted/40"
+                    className="cursor-pointer"
                     onClick={() =>
                       navigate({
                         to: '/stock/$exchange/$symbol',
@@ -1253,24 +1288,28 @@ export default function StocksList() {
                       })
                     }
                   >
-                    <td className="py-1 pl-1">
+                    <TableCell className="pl-1">
                       <ChartButton symbol={s.symbol} />
-                    </td>
-                    <td className="px-2 py-1 font-semibold">{s.symbol}</td>
-                    <td className="px-2 py-1 text-right tabular-nums">{inr(s.price)}</td>
-                    <td className={`px-2 py-1 text-right tabular-nums ${pctClass(s.changePercent)}`}>
-                      {arrow(s.changePercent)} {signedPct(s.changePercent)}
-                    </td>
-                    <td className="px-2 py-1 text-right">
+                    </TableCell>
+                    <TableCell className="font-semibold">{s.symbol}</TableCell>
+                    <TableCell className="text-right">{inr(s.price)}</TableCell>
+                    <TableCell className="text-right">
+                      <Change value={s.changePercent} variant="pill" />
+                    </TableCell>
+                    <TableCell className="text-right">
                       <RsPill rs={strengthOf.get(s.symbol)?.rs} />
-                    </td>
-                    <td className="px-2 py-1 text-right text-muted-foreground tabular-nums">
-                      {s.report_count}
-                    </td>
-                    <td className="px-2 py-1 text-right text-[11px] text-muted-foreground">
+                    </TableCell>
+                    <TableCell className="text-right text-muted-foreground">{s.report_count}</TableCell>
+                    <TableCell className="text-right text-2xs text-muted-foreground">
                       {formatDate(s.last_scraped)}
-                    </td>
-                    <td className="px-1 py-1 text-right whitespace-nowrap">
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex gap-1">
+                        <ResultsBadge symbol={s.symbol} />
+                        <SurveillanceBadge symbol={s.symbol} />
+                      </span>
+                    </TableCell>
+                    <TableCell className="px-1 text-right whitespace-nowrap">
                       <WatchlistButton symbol={s.symbol} />
                       <DeleteStockButton
                         symbol={s.symbol}
@@ -1278,11 +1317,11 @@ export default function StocksList() {
                         stopPropagation
                         className="text-muted-foreground"
                       />
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </TerminalPanel>
@@ -1312,8 +1351,16 @@ export default function StocksList() {
   const gridPanels = HOME_PANELS.filter((p) => p.layout && !hidden.includes(p.id))
 
   return (
-    <div className="space-y-2">
+    <div className="flex flex-col gap-1">
       {!hidden.includes('ticker') && <TickerTape indices={indicesQuery.data} />}
+      {!hidden.includes('overview') && (
+        <Overview
+          indices={indicesQuery.data}
+          stocks={stocks}
+          rsOf={(sym) => strengthOf.get(sym)?.rs}
+          attention={attention}
+        />
+      )}
 
       {gridPanels.length === 0 ? (
         <PanelEmpty>Every panel is hidden - turn some back on from Customize.</PanelEmpty>

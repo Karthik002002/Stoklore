@@ -116,6 +116,7 @@ def recorder(name, fn):
 we.TOOLS = {name: recorder(name, fn) for name, fn in FAKES.items()}
 we.RETRY_DELAYS = ()
 we.db.get_active_model = lambda: "test-model"
+we.db.get_fallback_model = lambda: ""  # no fallback: these checks never read a real database
 # An agent that found something - so the quiet gate should let it through.
 we.llm._generate = lambda prompt, model: "TCS up 6.2% on 4.5x volume"
 filed = []

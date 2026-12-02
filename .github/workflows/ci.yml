@@ -26,6 +26,11 @@ on:
 permissions:
   contents: read
 
+# The app is used in India and several checks reason about the local day / hour (trade stats by hour,
+# IST trading days); runners default to UTC, which shifts every hour by 5h30m.
+env:
+  TZ: Asia/Kolkata
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -51,22 +56,22 @@ jobs:
   audit:
     # Not blocking: a fresh advisory can land at any time without any change here, and the fix often
     # needs a release that is only days old (this repo waits ~2 weeks before taking new versions).
-    # A red X here is the reminder; the pre-commit hook still blocks locally.
+    # Each finding shows as a warning on the run (the job stays green); the pre-commit hook still blocks
+    # locally.
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - name: npm audit (frontend, high and critical)
         working-directory: frontend
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high || echo "::warning title=npm audit::high/critical advisories in frontend/ - run 'cd frontend && npm audit'"
       - uses: actions/setup-python@v6
-        if: always()
         with: { python-version: "3.14" }
       - name: pip-audit (requirements.txt)
-        if: always()
-        run: pipx run pip-audit -r requirements.txt --progress-spinner off
+        run: |
+          pipx run pip-audit -r requirements.txt --progress-spinner off || echo "::warning title=pip-audit::vulnerable Python packages - see this step's log"
 
   frontend:
     runs-on: ubuntu-latest

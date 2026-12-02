@@ -1,0 +1,209 @@
+# Checks on every pull request and every push to main - nothing here builds or publishes anything
+# (docker.yml does that, only when asked). All jobs are offline-safe except "live", which hits the real
+# market feeds and runs only when started by hand (Actions -> ci -> Run workflow -> live).
+#
+# Jobs:
+#   security     - scripts/malware_scan.py (the hook's scanner) on what the change adds + the whole tree
+#   dependencies - known-malicious packages: OSV-Scanner MAL- entries across both lockfiles
+#   antivirus    - ClamAV over the changed files, binaries included
+#   audit     - npm audit (frontend) + pip-audit; reported, not blocking (see the job's note)
+#   frontend  - typecheck, lint, every src/lib/*.selfcheck, production build, format of changed files
+#   python    - every tests/*.selfcheck.py and the app.core self-checks (no database: they stub it)
+#   mobile    - lib checks, the Java alert engine + simulation, and a full APK build (throwaway key)
+#   live      - (manual) the Android app headless against live feeds: cold start on every tab + smoke
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Also run the live-feed checks (mobile boot + smoke; ~15 min, can be flaky)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The app is used in India and several checks reason about the local day / hour (trade stats by hour,
+# IST trading days); runners default to UTC, which shifts every hour by 5h30m.
+env:
+  TZ: Asia/Kolkata
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: Scanner self-test (each rule fires on a planted sample, stays quiet on clean code)
+        run: python3 scripts/malware_scan.py --self-test
+      - name: Malware scan of what this change adds
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then base="origin/${{ github.base_ref }}"
+          else base="${{ github.event.before }}"; git cat-file -e "$base" 2>/dev/null || base=HEAD~1; fi
+          python3 scripts/malware_scan.py --base "$base"
+      - name: Malware scan of the whole tree (catches a push that skipped the hook)
+        run: python3 scripts/malware_scan.py --all
+      - name: .gitignore still ignores .env
+        run: git show HEAD:.gitignore | grep -qE '^\.env\*?$' || { echo "::error::.gitignore no longer ignores .env"; exit 1; }
+
+  dependencies:
+    # Known-malicious packages: OSV's MAL- entries (the OpenSSF malicious-packages feed) for every package
+    # in both lockfiles, so a bad package fails whether it came in with this PR or earlier. Vulnerabilities
+    # only warn (the audit job covers them); malware fails. (GitHub's dependency-review action would add its
+    # advisory database for what a PR changes, but needs Settings -> Code security -> Dependency graph on.)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: OSV-Scanner - known malicious packages in the lockfiles
+        run: |
+          # pinned release (published 2026-11-09) and its checksum from the release's SHA256SUMS: a swapped
+          # binary fails here instead of running
+          curl -sSfL -o osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner
+          ./osv-scanner scan -L frontend/package-lock.json -L requirements.txt --format json > osv.json || true
+          python3 - <<'PY'
+          import json
+          r = json.load(open('osv.json'))
+          ids = [(p['package']['name'], v['id']) for res in r.get('results', []) for p in res.get('packages', []) for v in p.get('vulnerabilities', [])]
+          mal = [x for x in ids if x[1].startswith('MAL-')]
+          for name, i in mal: print(f'::error title=malicious package::{name} is listed as malware ({i})')
+          if ids and not mal: print(f'::warning title=OSV::{len(ids)} known vulnerabilities (no malware) - see the audit job')
+          print(f'{len(ids)} advisories, {len(mal)} malware')
+          raise SystemExit(1 if mal else 0)
+          PY
+
+  antivirus:
+    # ClamAV signatures over the files this change adds or modifies (binaries included - the custom
+    # scan only reads text). ~2 minutes, most of it the signature download.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - name: Changed files
+        id: files
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then base="origin/${{ github.base_ref }}"
+          else base="${{ github.event.before }}"; git cat-file -e "$base" 2>/dev/null || base=HEAD~1; fi
+          git diff --name-only --diff-filter=ACMR "$base"...HEAD > changed.txt
+          echo "count=$(wc -l < changed.txt)" >> "$GITHUB_OUTPUT"
+      - name: ClamAV
+        if: steps.files.outputs.count != '0'
+        run: |
+          sudo apt-get -qq update && sudo apt-get -qq install -y clamav > /dev/null
+          sudo systemctl stop clamav-freshclam 2>/dev/null || true
+          sudo freshclam --quiet
+          clamscan --infected --no-summary --file-list=changed.txt && echo "clean ($(wc -l < changed.txt) files)"
+
+  audit:
+    # Not blocking: a fresh advisory can land at any time without any change here, and the fix often
+    # needs a release that is only days old (this repo waits ~2 weeks before taking new versions).
+    # Each finding shows as a warning on the run (the job stays green); the pre-commit hook still blocks
+    # locally.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: npm audit (frontend, high and critical)
+        working-directory: frontend
+        run: |
+          npm audit --audit-level=high || echo "::warning title=npm audit::high/critical advisories in frontend/ - run 'cd frontend && npm audit'"
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14" }
+      - name: pip-audit (requirements.txt)
+        run: |
+          pipx run pip-audit -r requirements.txt --progress-spinner off || echo "::warning title=pip-audit::vulnerable Python packages - see this step's log"
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint (errors fail, warnings are listed)
+        run: npm run lint
+      - name: Self-checks (src/lib/*.selfcheck.*)
+        run: |
+          fail=0
+          for f in src/lib/*.selfcheck.mjs src/lib/*.selfcheck.ts; do
+            if node "$f" > /tmp/out 2>&1; then echo "ok   $f"; else echo "::error file=frontend/$f::self-check failed"; cat /tmp/out; fail=1; fi
+          done
+          exit $fail
+      - name: Production build
+        run: npm run build
+      - name: Format of changed files (pull requests)
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --diff-filter=ACM "origin/${{ github.base_ref }}...HEAD" -- 'src/*.js' 'src/*.jsx' 'src/*.ts' 'src/*.tsx' | sed 's#^frontend/##')
+          [ -z "$files" ] && { echo "no frontend source changed"; exit 0; }
+          npx biome format $files
+
+  python:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+      # no database in CI: the self-checks stub theirs, and auth's API half only runs on a *scratch* db
+      DATABASE_URL: postgresql://ci@127.0.0.1:1/none
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Self-checks (tests/*.selfcheck.py)
+        run: |
+          fail=0
+          for f in tests/*.selfcheck.py; do
+            if timeout 300 python "$f" > /tmp/out 2>&1; then echo "ok   $f"; else echo "::error file=$f::self-check failed"; tail -30 /tmp/out; fail=1; fi
+          done
+          exit $fail
+      - name: Module self-checks (app.core)
+        run: |
+          for m in cas options_math options_backtest options_sources; do python -m app.core.$m; done
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: lib.js checks
+        run: node mobile/check.mjs
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Java alert engine + 10-day simulation + encryption
+        run: sh mobile/test/check-java.sh
+      - name: Android SDK platform 36
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build the APK (throwaway debug key - a compile check, never shipped)
+        working-directory: mobile
+        run: ./build.sh
+
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm i --prefix /tmp/stoklore-smoke jsdom@24.1.3
+      - name: Cold start on every tab
+        run: NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/boot.cjs mobile/assets
+      - name: Smoke (the real app against live feeds)
+        run: |
+          NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/smoke.cjs mobile/assets | tee /tmp/smoke.txt
+          ! grep -q '^FAIL' /tmp/smoke.txt

@@ -215,6 +215,55 @@ public class PortfolioCheck {
         ok(Portfolio.newerVersion("3.3.1", "3.3-dev.4") && !Portfolio.newerVersion("3.3.1", "3.3.1") && Portfolio.newerVersion("3.4", "3.3.9")
             && !Portfolio.newerVersion("3.3.2", "3.3.10"), "patch releases");
 
+        // 52-week high / low and volume spikes: each stock onceSt a day, on one stock or on all (holdings + watchlist)
+        {
+            Portfolio.Pos a = new Portfolio.Pos("AAA", 10, 100), b = new Portfolio.Pos("BBB", 5, 50), w = new Portfolio.Pos("WWW", 0, Double.NaN);
+            a.price = 120; a.hi52 = 118; a.lo52 = 80; a.avgVol = 1000; a.vol = 3500;
+            b.price = 40; b.hi52 = 70; b.lo52 = 41; b.avgVol = 0; b.vol = 9e9;
+            w.price = 10; w.hi52 = 9.5; w.lo52 = 5;
+            java.util.List<Portfolio.Pos> hs = Arrays.asList(a, b), ws = Arrays.asList(w);
+            Portfolio.State s1 = new Portfolio.State();
+            Portfolio.Alert hi = new Portfolio.Alert("h", "hi52", null, 1, true, Double.NaN);
+            eq(Portfolio.check(hi, s1, hs, ws, "d1", 1), "AAA ₹120.00 (high was ₹118.00), WWW ₹10.00 (high was ₹9.50) — new 52-week high", "52w high: holdings and watchlist");
+            ok(Portfolio.check(hi, s1, hs, ws, "d1", 2) == null, "52w high: onceSt a day per stock");
+            ok(Portfolio.check(hi, s1, hs, ws, "d2", 3) != null, "52w high: again the next day");
+            eq(Portfolio.check(new Portfolio.Alert("l", "lo52", null, 1, true, Double.NaN), new Portfolio.State(), hs, ws, "d1", 1), "BBB ₹40.00 (low was ₹41.00) — new 52-week low", "52w low");
+            ok(Portfolio.check(new Portfolio.Alert("l2", "lo52", "AAA", 1, true, Double.NaN), new Portfolio.State(), hs, ws, "d1", 1) == null, "52w low on one stock: not that one");
+            eq(Portfolio.check(new Portfolio.Alert("v", "volx", null, 3, true, Double.NaN), new Portfolio.State(), hs, ws, "d1", 1), "AAA 3.5× — volume vs its 20-day average (your 3× line)", "volume spike; no average = no alert");
+            ok(Portfolio.check(new Portfolio.Alert("v4", "volx", null, 4, true, Double.NaN), new Portfolio.State(), hs, ws, "d1", 1) == null, "under the line: quiet");
+            Portfolio.State onceSt = new Portfolio.State();
+            Portfolio.Alert oneA = new Portfolio.Alert("o", "hi52", "AAA", 1, false, Double.NaN);
+            ok(Portfolio.check(oneA, onceSt, hs, ws, "d1", 1) != null && Portfolio.check(oneA, onceSt, hs, ws, "d2", 2) == null, "once: done after firing");
+            // stats from daily bars: today's bar left out, a year back, last 20 for volume
+            long day = 86400, t0 = java.time.LocalDate.parse("2026-11-30").atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toEpochSecond() + 10 * 3600;
+            int n = 400; long[] tt = new long[n]; double[] h = new double[n], l = new double[n], v = new double[n];
+            for (int i = 0; i < n; i++) { tt[i] = t0 - (n - 1 - i) * day; h[i] = 100 + i; l[i] = 50 + i; v[i] = i < n - 21 ? 1 : 10; }
+            h[0] = 9999; l[0] = 1; // older than a year: ignored
+            h[n - 1] = 5000; v[n - 1] = 1e6; // today: ignored
+            double[] st3 = Portfolio.stats(tt, h, l, v, "2026-11-30");
+            ok(st3[0] == 100 + n - 2 && st3[1] == 50 + (n - 1 - 365) && st3[2] == 10, "stats: " + Arrays.toString(st3));
+        }
+
+        // hide amounts: rupees masked in notifications and widgets, percentages kept
+        eq(Portfolio.mask("Holdings ₹1,07,900 — below your ₹1,08,000", true), "Holdings ₹ •••• — below your ₹ ••••", "mask: levels");
+        eq(Portfolio.mask("Down −₹5,000.50 today (−1.2%)", true), "Down ₹ •••• today (−1.2%)", "mask: signed, % kept");
+        eq(Portfolio.mask("Holdings ₹1,07,900", false), "Holdings ₹1,07,900", "mask off");
+        eq(Portfolio.mask(Portfolio.signed(-1234), true), Portfolio.MASK, "mask: signed() output");
+
+        // backup encryption: round trip, wrong passphrase, tampering, a fresh IV each time
+        try {
+            byte[] salt = Seal.salt(), key = Seal.key("correct horse", salt);
+            String text = "{\"app\":\"stoklore\",\"kind\":\"backup\",\"note\":\"₹ ünïcode\"}";
+            String a = Seal.seal(text, key, salt), b = Seal.seal(text, key, salt);
+            ok(Seal.sealed(a) && !a.contains("stoklore\",\"kind\":\"backup\""), "sealed file hides the backup");
+            eq(Seal.open(a, "correct horse"), text, "opens with the passphrase");
+            ok(Seal.open(a, "wrong horse") == null, "wrong passphrase: null");
+            ok(!a.equals(b), "fresh IV per backup");
+            String tampered = a.replaceFirst("\"data\":\"(.)", "\"data\":\"" + (a.contains("\"data\":\"A") ? "B" : "A"));
+            ok(Seal.open(tampered, "correct horse") == null, "tampered file: null");
+            ok(Seal.open("{}", "x") == null && Seal.open("not json", "x") == null, "garbage: null");
+        } catch (Exception e) { throw new RuntimeException(e); }
+
         System.out.println("PortfolioCheck: " + n + " checks passed");
     }
 }

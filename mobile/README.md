@@ -21,7 +21,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   Losers only, Big moves 5%+, Headlines, Against the tide, Large caps, Small-cap movers) plus your own —
   "Save these choices as a template" in the filter, one tap to apply from the filter or Settings → Feed. Picked in `lib.js` (`feedPools`, `feedPage`) from the ET
   sector feed alone — no randomness, no tracking; design in [FEED_PLAN.md](FEED_PLAN.md).
-- **Holdings** (second tab) — your holdings, kept on the phone only (no broker, no login). Add them by
+- **Holdings** (second tab) — your holdings, kept on the phone only (no login; an optional broker sync uses your own token). Add them by
   hand (search, quantity, average buy price, optional buy date), **upload a CSV** from any broker
   (columns found by name: Zerodha's `Instrument / Qty. / Avg. cost`, Groww's `Stock Name / Quantity /
   Average buy price`, …), or **paste rows** (`TCS 10 3450`). Every row is matched to an NSE symbol
@@ -49,7 +49,16 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   Search). **Watchlist** (☆ on a stock's page) with price alerts. **Filings & events** — results, board
   meetings, dividends, splits… for stocks you hold or watch, listed on Holdings and notified by the job
   every 2 hours (07:00–23:00). **App lock** (Settings → Privacy: fingerprint / face / screen lock) and a
-  **home-screen widget** (value, today, P&L).
+  **home-screen widget** (value, today, P&L); v3.5 adds more widgets (`Widgets.java`; a row tap opens what it shows):
+  - **Today** (1×1).
+  - **Movers** (top 5 holdings by today's move).
+  - **Watchlist** (5 watched stocks). While it is placed, the job prices every watched stock.
+  - **Indices** and **Sectors**. While one is placed, the job fetches them in market hours (`marketWidgets`).
+  - **Portfolios** (per-portfolio totals, `pfTotals`).
+  - **Recent alerts**.
+
+  **Hide amounts** (`hide` in portfolio.json) switches the app, the widgets and the notifications to percentages
+  only: rupee figures become ₹ •••• (`Portfolio.mask` / `maskMsg`).
   v2.4–2.9: **multiple portfolios** (yours, family's, a strategy's: a switcher on Holdings with an
   **All** view, add / rename / delete under "+ / manage", imports and additions go into the chosen one,
   the same stock in two portfolios stays two holdings, a portfolio alert can watch one portfolio);
@@ -58,6 +67,25 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   table, `Name (SYMBOL)`, ETFs matched to their fund by name) — fixtures in `test/fixtures`; a
   "No holdings found" panel shows what the file contained; a crash is recorded and shown on the next
   launch, which runs in safe mode (no background job).
+  v3.5: **Reports** (Holdings → Reports, `assets/reports.js`).
+  - **Returns:** XIRR from the dated buys, sales and dividends, against the same rupees in the Nifty 50 on the
+    same days (Moneycontrol daily closes), plus a per-stock XIRR.
+  - **Tax:**
+    - this financial year's realised short- and long-term gains, matched first in first out;
+    - the estimate at the Budget 2024 rates, with set-off and the ₹1.25 lakh exemption;
+    - unrealised gains, losses to book, tax-free room left, and lots turning long term within 60 days.
+  - **Dividends:** a log with per-FY totals and yield on cost.
+  - **Splits & bonuses:** applied to the holding's lots, with undo.
+
+  Holdings can carry `lots` (each buy) and get **Sell** / **Buy more** on their card. Split, bonus and dividend
+  filings show under **Needs a look**, with the ratio or amount read from the filing (`parseAction`).
+  **Coming up:** event dates found in filings (`eventDate`), with a day-before reminder from the job
+  (18:00–22:00). **Alerts:** new 52-week high or low, and a volume spike of N× the 20-day average, on one stock
+  or all; the job caches a year of daily bars per stock once a day (`Portfolio.stats`). **Sync from Dhan**
+  works with the user's own access token, which `MainActivity.setBroker` keeps in private prefs. The page
+  never reads it back, backups leave it out, and it is only sent to `api.dhan.co`. Sync opens the review in
+  Replace mode; holdings with an unchanged quantity keep their buys. **Encrypted backups**: AES-256-GCM
+  with a PBKDF2-SHA256 key (`Seal.java`), for both export and auto-backup, and restore asks for the passphrase.
   v3.0: **Excel (.xlsx)** read on the phone (every sheet; unzipped with the platform's
   DecompressionStream, no library) and **every Indian broker's holdings export**: Zerodha Kite / Console,
   Groww (stocks; funds' average = invested ÷ units), Dhan, Upstox, Angel One, ICICI Direct, HDFC Securities,
@@ -145,15 +173,17 @@ back to the app.
 
 **Code:** `assets/index.html` (shell + CSS, colours are CSS variables), `assets/lib.js` (pure data,
 maths, themes, feed picking, holdings parsing/valuation), `assets/app.js` (routing, screens, canvas
-chart, settings, holdings), `src/.../MainActivity.java` (WebView + bridge: `get`, `open`, `openDhan`,
+chart, settings, holdings), `assets/reports.js` (Reports, sells, splits / bonuses, dividends, broker sync), `src/.../MainActivity.java` (WebView + bridge: `get`, `open`, `openDhan`,
 `setBars`, `setTextZoom`, `version`, `readFile` / `savePortfolio`, `checkNow`, `notifyState` /
-`requestNotify`, `openBattery`, `exportFile`, the file picker, back), `Http.java` (the one network
+`requestNotify`, `openBattery`, `exportFile`, the file picker, backup folder and encryption,
+broker sync, back), `Seal.java` (backup encryption), `Http.java` (the one network
 path, host allowlist), `PortfolioJob.java` (the 15-minute job: prices, alerts, notifications;
 `portfolio.json` is the page's, `portfolio_state.json` the job's) and `Portfolio.java` (its maths and
 alert rules, no Android).
 
 **Checks:** `node mobile/check.mjs` (lib.js), `mobile/test/check-java.sh` (Portfolio.java on a desktop
-JDK), and `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header).
+JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header), and
+`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s; ~1 minute).
 
 **Branding:** named Stoklore, with the website's logo (`frontend/public/favicon.svg`, copied to
 `assets/logo.svg`) on the sidebar's drifting purple → blue tile. The launcher icon is

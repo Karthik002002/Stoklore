@@ -67,6 +67,7 @@ we.TOOLS = {"get_price": fake_tool, "boom": lambda **k: (_ for _ in ()).throw(Ru
 we.RETRY_DELAYS = ()
 we.llm._generate = lambda prompt, model: f"[said] {prompt}"
 we.db.get_active_model = lambda: "test-model"
+we.db.get_fallback_model = lambda: ""  # no fallback: these checks never read a real database
 filed = []
 we.alerts.record = lambda kind, message, symbol=None, meta=None: filed.append(message)
 

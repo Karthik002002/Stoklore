@@ -286,7 +286,10 @@ public class MainActivity extends Activity {
     private static boolean isUpdateTap(Intent i) { return i != null && "update".equals(i.getStringExtra("route")); }
 
     private static String routeOf(Intent i) {
-        return i != null && "holdings".equals(i.getStringExtra("route")) ? "#/holdings" : "";
+        String r = i == null ? null : i.getStringExtra("route");
+        if ("holdings".equals(r) || "markets".equals(r) || "sectors".equals(r)) return "#/" + r;
+        if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
+        return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }
 
     /** GETs `url` on a background thread, then calls window.onNative(id, status, body). */
@@ -294,6 +297,36 @@ public class MainActivity extends Activity {
     public void get(final String id, final String url) {
         new Thread(() -> {
             Http.Res r = Http.get(url);
+            final String js = "window.onNative(" + JSONObject.quote(id) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+
+    // ---- broker sync: the user's own Dhan access token, kept in app-private storage. It never goes back to the
+    // page, into a backup or anywhere but api.dhan.co. ----
+    private static final String BROKER_PREFS = "broker";
+
+    /** Saves (or with an empty token, forgets) the Dhan access token and client id. */
+    @JavascriptInterface
+    public void setBroker(String token, String clientId) {
+        android.content.SharedPreferences.Editor e = getSharedPreferences(BROKER_PREFS, MODE_PRIVATE).edit();
+        if (token == null || token.trim().isEmpty()) e.clear().apply();
+        else e.putString("dhan", token.trim()).putString("client", clientId == null ? "" : clientId.trim()).putLong("at", System.currentTimeMillis()).apply();
+    }
+
+    /** "dhan" when a token is saved, else "". */
+    @JavascriptInterface
+    public String brokerState() { return getSharedPreferences(BROKER_PREFS, MODE_PRIVATE).getString("dhan", null) != null ? "dhan" : ""; }
+
+    /** GETs the user's Dhan holdings with the saved token; answers window.onNative(id, status, body) like get(). */
+    @JavascriptInterface
+    public void brokerHoldings(final String id) {
+        android.content.SharedPreferences p = getSharedPreferences(BROKER_PREFS, MODE_PRIVATE);
+        final String token = p.getString("dhan", null), client = p.getString("client", "");
+        new Thread(() -> {
+            Http.Res r = token == null ? new Http.Res(0, "no token") : Http.get("https://api.dhan.co/v2/holdings",
+                client.isEmpty() ? new String[]{"access-token", token, "Content-Type", "application/json"}
+                    : new String[]{"access-token", token, "client-id", client, "Content-Type", "application/json"});
             final String js = "window.onNative(" + JSONObject.quote(id) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
         }).start();
@@ -533,6 +566,40 @@ public class MainActivity extends Activity {
             android.util.Log.w("Stoklore", "auto-backup failed", e);
             return e.getClass().getSimpleName() + ": " + e.getMessage();
         }
+    }
+
+    /** Backup encryption: pass "" turns it off. The key is derived here once (PBKDF2, slow on purpose) and kept
+     *  in app-private storage with its salt, so later backups seal quickly; uninstalling removes it. */
+    @JavascriptInterface
+    public String setBackupPass(String pass) {
+        android.content.SharedPreferences.Editor e = getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit();
+        if (pass == null || pass.isEmpty()) { e.remove("key").remove("salt").apply(); return ""; }
+        try {
+            byte[] salt = Seal.salt();
+            java.util.Base64.Encoder b = java.util.Base64.getEncoder();
+            e.putString("key", b.encodeToString(Seal.key(pass, salt))).putString("salt", b.encodeToString(salt)).apply();
+            return "";
+        } catch (Exception x) { return x.getClass().getSimpleName(); }
+    }
+
+    @JavascriptInterface
+    public boolean backupSealed() { return getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).getString("key", null) != null; }
+
+    /** The backup as it should leave the app: sealed when a passphrase is set, else as is. */
+    @JavascriptInterface
+    public String sealBackup(String text) {
+        android.content.SharedPreferences p = getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE);
+        String k = p.getString("key", null), salt = p.getString("salt", null);
+        if (k == null || salt == null) return text;
+        try { return Seal.seal(text, java.util.Base64.getDecoder().decode(k), java.util.Base64.getDecoder().decode(salt)); }
+        catch (Exception x) { return ""; } // never fall back to writing it in the clear
+    }
+
+    /** A sealed backup opened with `pass`: the backup, or "" when the passphrase is wrong. */
+    @JavascriptInterface
+    public String openBackup(String sealed, String pass) {
+        String t = Seal.open(sealed, pass == null ? "" : pass);
+        return t == null ? "" : t;
     }
 
     /** When the last auto-backup was written (ms), or 0. */

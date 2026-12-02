@@ -169,7 +169,36 @@ const paste = L.parseHoldings('TCS 10 3450\nTata Motors, 20, 712.40\nINFY 3\n\nn
 assert.deepEqual(paste.rows.map((r) => [r.name, r.qty, r.avg]), [['TCS', 10, 3450], ['Tata Motors', 20, 712.4], ['INFY', 3, null]]); assert.equal(paste.skipped, 1)
 assert.equal(L.normDate('10-Jan-2024'), '2024-01-10'); assert.equal(L.normDate('2024-01-10T00:00'), '2024-01-10'); assert.equal(L.normDate('soon'), null)
 const mh = L.mergeHoldings([{ sym: 'TCS', qty: 10, avg: 100, date: '2024-02-01' }, { sym: 'TCS', qty: 30, avg: 200, date: '2023-05-01' }, { sym: 'INFY', qty: 1, avg: 5 }])
-assert.deepEqual(mh[0], { sym: 'TCS', qty: 40, avg: 175, date: '2023-05-01' }); assert.equal(mh.length, 2)
+assert.deepEqual(mh[0], { sym: 'TCS', qty: 40, avg: 175, date: '2023-05-01', lots: [{ d: '2024-02-01', q: 10, p: 100 }, { d: '2023-05-01', q: 30, p: 200 }] }); assert.equal(mh.length, 2)
+assert.deepEqual(L.mergeHoldings([{ sym: 'X', qty: 1, avg: null }, { sym: 'X', qty: 2, avg: 5 }])[0], { sym: 'X', qty: 3, avg: 5, lots: null }, 'an unpriced buy: plain average, no lots')
+// lots: a holding is its lots; one lot collapses back to qty / avg / date
+assert.deepEqual(L.withLots({ sym: 'A' }, [{ d: '2024-03-01', q: 4, p: 10 }, { d: null, q: 6, p: 20 }]), { sym: 'A', qty: 10, avg: 16, date: '2024-03-01', lots: [{ d: '2024-03-01', q: 4, p: 10 }, { d: null, q: 6, p: 20 }] })
+assert.deepEqual(L.withLots({ sym: 'A' }, [{ d: null, q: 4, p: null }, { d: null, q: 0, p: 1 }]), { sym: 'A', qty: 4, avg: null, date: null, lots: null })
+// splits and bonuses: more shares, same money in
+assert.equal(L.actionFactor('bonus', 1, 1), 2); assert.equal(L.actionFactor('bonus', 1, 2), 1.5); assert.equal(L.actionFactor('split', 5, 1), 5); assert.equal(L.actionFactor('split', 0, 1), null); assert.equal(L.actionFactor('x', 1, 1), null)
+const two = L.applyAction({ sym: 'T', qty: 15, avg: 3200, lots: [{ d: '2024-01-10', q: 10, p: 3000 }, { d: '2025-02-01', q: 5, p: 3600 }] }, 'bonus', 1, 1)
+assert.deepEqual([two.qty, two.avg, two.lots.map((l) => [l.q, l.p])], [30, 1600, [[20, 1500], [10, 1800]]], 'each lot doubles, price halves, dates stay')
+assert.equal(L.applyAction({ sym: 'T', qty: 3, avg: 90 }, 'split', 1, 1), null, '1:1 changes nothing')
+// filings -> numbers
+assert.deepEqual(L.parseAction('Recommended Bonus Issue in the ratio of 1:1'), { kind: 'bonus', a: 1, b: 1 })
+assert.deepEqual(L.parseAction('Sub-division of shares from face value of Rs. 10/- each to Rs. 2/- each'), { kind: 'split', a: 5, b: 1 })
+assert.deepEqual(L.parseAction('Stock split of ₹ 5 to ₹ 1'), { kind: 'split', a: 5, b: 1 })
+assert.deepEqual(L.parseAction('Interim dividend of Rs. 11/- per equity share'), { kind: 'div', dps: 11 })
+assert.deepEqual(L.parseAction('Final Dividend of ₹ 5.50 (55%) per share'), { kind: 'div', dps: 5.5 })
+assert.deepEqual(L.parseAction('Board to consider dividend'), { kind: 'div', dps: null }); assert.equal(L.parseAction('Results Q2'), null)
+// dividends: Indian financial years, yield on cost over 12 months
+assert.equal(L.fyOf('2025-04-01'), 2025); assert.equal(L.fyOf('2026-03-31'), 2025); assert.equal(L.fyLabel(2025), 'FY 2025-26')
+const ds = L.dividendSummary([{ sym: 'A', d: '2025-06-01', amt: 50 }, { sym: 'A', d: '2024-06-01', amt: 40 }, { sym: 'B', d: '2026-01-05', amt: 10 }],
+  [{ sym: 'A', qty: 10, avg: 100 }, { sym: 'B', qty: 1, avg: null }], Date.parse('2026-02-01'))
+assert.deepEqual(ds.years.map((y) => [y.label, y.total]), [['FY 2025-26', 60], ['FY 2024-25', 40]]); assert.equal(ds.year, 60)
+assert.deepEqual(ds.stocks.map((x) => [x.sym, x.total, x.year, x.yoc]), [['A', 90, 50, 5], ['B', 10, 10, null]])
+// the file keeps lots, actions and dividends - and only good ones
+const cpl = L.cleanPortfolio({ holdings: [{ sym: 'T', qty: 1, avg: 1, lots: [{ d: '2024-01-10', q: 10, p: 3000 }, { d: '2025-02-01', q: 5, p: 3600 }, { q: -1, p: 1 }] }],
+  divs: [{ sym: 'T', d: '2025-06-01', amt: 50 }, { sym: 'T', d: 'x', amt: 5 }, { sym: 'T', d: '2025-06-01', amt: -5 }],
+  actions: [{ sym: 'T', kind: 'bonus', a: 1, b: 1, d: '2025-06-02', prev: { qty: 15, avg: 3200 } }, { sym: 'T', kind: 'merge', a: 1, b: 1, d: '2025-06-02' }] })
+assert.deepEqual([cpl.holdings[0].qty, cpl.holdings[0].avg, cpl.holdings[0].lots.length], [15, 3200, 2], 'lots decide qty / avg')
+assert.equal(cpl.divs.length, 1); assert.equal(cpl.actions.length, 1); assert.equal(cpl.actions[0].prev.qty, 15)
+assert.deepEqual([L.cleanPortfolio({}).divs, L.cleanPortfolio({}).actions], [[], []])
 const pv = L.valuePortfolio([{ sym: 'A', qty: 10, avg: 100 }, { sym: 'B', qty: 5, avg: null }, { sym: 'C', qty: 1, avg: 50 }],
   (h) => ({ A: { price: 120, prev: 110 }, B: { price: 40, prev: 50 } })[h.sym])
 assert.deepEqual([pv.total.value, pv.total.pnl, pv.total.day, pv.total.priced, pv.total.missing], [1400, 200, 50, 2, 1])
@@ -180,7 +209,7 @@ assert.equal(L.heldFor('2026-11-01', Date.parse('2026-11-26T12:00:00+05:30')).lo
 const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '8345' }, { sym: 'bad sym!', qty: 1 }, { sym: 'X', qty: -1 }, { sym: 'Y', qty: 1, avg: 'x' }],
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
-assert.deepEqual(L.cleanPortfolio(null), { v: 1, updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], notify: 'hourly', filings: true })
+assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
 // portfolios: main always there, unknown / bad ids fold into main, same stock in two portfolios kept apart
 const mp = L.cleanPortfolio({ portfolios: [{ id: 'fam', name: 'Family' }, { id: 'BAD ID', name: 'x' }, { id: 'main', name: 'Mine' }],
   holdings: [{ sym: 'TCS', qty: 1, pf: 'fam' }, { sym: 'TCS', qty: 2 }, { sym: 'INFY', qty: 3, pf: 'gone' }],
@@ -309,4 +338,53 @@ assert.equal(L.latestRelease([rel('mobile-v3.3'), rel('mobile-v3.3.1')]).version
 assert.equal(lr.version, '3.10'); assert.ok(lr.apk.endsWith('/mobile-v3.10/stoklore.apk'))
 assert.equal(L.latestRelease([rel('mobile-v3.4', { assets: [{ browser_download_url: 'https://evil.example/x.apk' }] })]).apk, null, 'downloads only from this repo')
 assert.equal(L.latestRelease(null), null); assert.equal(L.cleanPortfolio({ updates: false }).updates, false)
+// v3.6 sells: first in, first out; what's left keeps its own buys
+const lotted = L.withLots({ sym: 'A', pf: 'main' }, [{ d: '2025-02-01', q: 5, p: 160 }, { d: '2024-01-10', q: 10, p: 100 }])
+const sold = L.sellHolding(lotted, 12, 200, '2025-06-01')
+assert.deepEqual(sold.sale.buys, [{ d: '2024-01-10', q: 10, p: 100 }, { d: '2025-02-01', q: 2, p: 160 }], 'oldest first')
+assert.deepEqual([sold.holding.qty, sold.holding.avg, sold.holding.date], [3, 160, '2025-02-01'])
+assert.equal(L.sellHolding(lotted, 15, 1, '2025-06-01').holding, null, 'all sold'); assert.equal(L.sellHolding(lotted, 16, 1, '2025-06-01'), null, 'more than held')
+// XIRR: 10% over a 365-day year, a loss, flows that can't be solved
+assert.ok(Math.abs(L.xirr([{ d: '2025-01-01', a: -100 }, { d: '2026-01-01', a: 110 }]) - 0.10) < 1e-6)
+assert.ok(Math.abs(L.xirr([{ d: '2025-01-01', a: -100 }, { d: '2025-07-02', a: -100 }, { d: '2026-01-01', a: 180 }]) - -0.13166) < 1e-4, 'loss with two buys (NPV 0 checked by hand)')
+assert.equal(L.xirr([{ d: '2025-01-01', a: -100 }]), null); assert.equal(L.xirr([]), null)
+// flows: buys out, sales and dividends in, today's value; undated holdings left out whole
+const fl = L.portfolioFlows([{ sym: 'A', qty: 10, avg: 100, date: '2025-01-01' }, { sym: 'B', qty: 1, avg: 5 }], [sold.sale], [{ sym: 'A', d: '2025-08-01', amt: 20 }], (h) => h.qty * 120, '2026-01-01')
+assert.deepEqual(fl.flows.map((f) => [f.d, f.a]), [['2024-01-10', -1000], ['2025-01-01', -1000], ['2025-02-01', -320], ['2025-06-01', 2400], ['2025-08-01', 20], ['2026-01-01', 1200]]); assert.deepEqual(fl.left, ['B'])
+// the same money through the index: units at each day's close, worth the last close
+const nb = [{ t: Date.parse('2024-01-10T10:00:00Z') / 1000, c: 100 }, { t: Date.parse('2025-06-01T10:00:00Z') / 1000, c: 200 }, { t: Date.parse('2026-01-01T10:00:00Z') / 1000, c: 250 }]
+const bm = L.benchmark([{ d: '2024-01-10', a: -1000 }, { d: '2025-06-01', a: 1000 }, { d: '2025-07-01', a: 50, div: true }, { d: '2026-01-01', a: 9, now: true }], nb, '2026-01-01')
+assert.equal(bm.value, (10 - 5) * 250, '10 units bought, 5 sold, dividends and today\'s own value ignored'); assert.ok(bm.xirr > 0); assert.equal(bm.from, '2024-01-10')
+// tax: long term after 12 months; set-off order; the exemption
+assert.equal(L.isLong('2024-06-01', '2025-06-01'), false); assert.equal(L.isLong('2024-06-01', '2025-06-02'), true); assert.equal(L.isLong(null, '2025-06-02'), false)
+assert.deepEqual(L.realised([sold.sale], 2025).map((r) => [r.q, r.gain, r.long]), [[10, 1000, true], [2, 80, false]]); assert.deepEqual(L.realised([sold.sale], 2024), [])
+assert.deepEqual(L.taxOn(-50000, 300000), { st: 0, lt: 250000, carry: 0, exemptUsed: 125000, exemptLeft: 0, ltTaxable: 125000, tax: 15625 }, 'a short-term loss eats long-term gains')
+assert.deepEqual([L.taxOn(200000, -10000).tax, L.taxOn(200000, -10000).carry], [40000, 10000], 'a long-term loss never offsets short-term gains')
+assert.deepEqual([L.taxOn(0, 100000).tax, L.taxOn(0, 100000).exemptLeft], [0, 25000])
+// open lots and ideas
+const ol = L.openLots([{ id: 'hA', sym: 'A', qty: 10, avg: 100, date: '2025-11-01' }, { id: 'hB', sym: 'B', qty: 5, avg: 300, date: '2023-01-01' }, { id: 'hC', sym: 'C', qty: 2, avg: 50, date: '2022-01-01' }],
+  (h) => ({ A: { price: 150 }, B: { price: 200 }, C: { price: 90 } })[h.sym], '2026-10-15')
+assert.deepEqual(ol.map((l) => [l.sym, l.gain, l.long, l.toLong]), [['A', 500, false, 18], ['B', -500, true, null], ['C', 80, true, null]])
+const hv = L.harvest(ol, L.taxOn(0, 100000))
+assert.deepEqual([hv.losses.map((l) => l.sym), hv.ltGain, hv.soon.map((l) => l.sym), hv.exemptLeft], [['B'], 80, ['A'], 25000])
+assert.equal(L.cleanPortfolio({ holdings: [], sells: [sold.sale, { sym: 'A', q: 0, p: 1, d: '2025-01-01' }] }).sells.length, 1)
+// v3.7 events: the date a filing names, on or after the day it was filed
+assert.equal(L.eventDate('Board Meeting Intimation for considering results on 14/11/2025', '2025-11-01T10:00'), '2025-11-14')
+assert.equal(L.eventDate('Record date is 21st November, 2025 for the dividend', '2025-11-02'), '2025-11-21')
+assert.equal(L.eventDate('meeting held on November 5, 2025; next meeting on December 12, 2025', '2025-11-06'), '2025-12-12', 'past dates skipped')
+assert.equal(L.eventDate('quarter ended 30.09.2025 to be held on 7 Nov 2025', '2025-10-20'), '2025-11-07')
+assert.equal(L.eventDate('31/02/2025 nonsense', ''), null); assert.equal(L.eventDate('no date here', ''), null)
+const ev = L.upcomingEvents([{ sym: 'A', kind: 'Board meeting', title: 'Board meeting on 14/12/2026', date: '2026-11-20' }, { sym: 'A', kind: 'Board meeting', title: 'Intimation: 14-12-2026', date: '2026-11-21' },
+  { sym: 'B', kind: 'Record date', title: 'Record date 05/12/2026', date: '2026-11-25' }, { sym: 'C', kind: 'Results', title: 'Results 01/11/2026', date: '2026-10-25' }, { sym: 'D', kind: 'Credit rating', title: 'on 20/12/2026' }], '2026-12-01')
+assert.deepEqual(ev.map((e) => [e.sym, e.d]), [['B', '2026-12-05'], ['A', '2026-12-14']], 'upcoming only, one each, soonest first')
+assert.equal(L.cleanPortfolio({ events: [{ sym: 'A', kind: 'AGM', d: '2026-12-05' }, { sym: 'A', kind: 'AGM', d: 'soon' }] }).events.length, 1)
+// broker sync: Dhan's holdings shape -> review rows
+assert.deepEqual(L.dhanRows([{ exchange: 'ALL', tradingSymbol: 'TCS', isin: 'INE467B01029', totalQty: 10, dpQty: 10, t1Qty: 0, avgCostPrice: 3450.5 },
+  { tradingSymbol: 'IDEA', totalQty: 0, avgCostPrice: 8 }, { tradingSymbol: 'NIFTYBEES', dpQty: 5, t1Qty: '2', avgCostPrice: 0 }]),
+  [{ name: 'TCS', sym: 'TCS', isin: 'INE467B01029', qty: 10, avg: 3450.5 }, { name: 'NIFTYBEES', sym: 'NIFTYBEES', isin: null, qty: 7, avg: null }])
+assert.deepEqual(L.dhanRows({ errorCode: 'DH-901' }), []); assert.deepEqual(L.dhanRows(null), [])
+// hide amounts: the flag survives the file; messages masked like the job does
+assert.equal(L.cleanPortfolio({ hide: true }).hide, true); assert.equal(L.cleanPortfolio({ hide: 'yes' }).hide, false)
+assert.equal(L.maskMsg('Holdings ₹1,07,900 — below your ₹1,08,000 (−1.2%)', true), 'Holdings ₹ •••• — below your ₹ •••• (−1.2%)')
+assert.equal(L.maskMsg('Down −₹5,000.50', true), 'Down ₹ ••••'); assert.equal(L.maskMsg('₹5', false), '₹5')
 console.log('mobile/check.mjs: all passed')

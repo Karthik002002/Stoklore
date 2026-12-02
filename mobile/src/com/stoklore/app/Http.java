@@ -17,7 +17,8 @@ final class Http {
         "economictimes.indiatimes.com", // the Feed's headline RSS
         "www.screener.in", // the stock screen's fundamentals and filings; holdings' filing alerts
         "portal.amfiindia.com", "api.mfapi.in", // mutual fund NAVs (ISIN -> scheme, today's and yesterday's NAV)
-        "api.github.com"); // the app's own releases: is there a newer version?
+        "api.github.com", // the app's own releases: is there a newer version?
+        "api.dhan.co"); // broker sync: the user's own Dhan holdings, with their own access token (MainActivity.brokerHoldings)
 
     static final class Res {
         final int status; // HTTP status, or 0 when the request failed (body is then the error)
@@ -25,7 +26,10 @@ final class Http {
         Res(int status, String body) { this.status = status; this.body = body; }
     }
 
-    static Res get(String url) {
+    static Res get(String url) { return get(url, null); }
+
+    /** `headers`: extra request headers as name, value pairs (the broker's access token). */
+    static Res get(String url, String[] headers) {
         try {
             URL u = new URL(url);
             if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) throw new Exception("host not allowed: " + u.getHost());
@@ -43,6 +47,7 @@ final class Http {
                 c.setRequestProperty("Referer", site + "/");
             }
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36");
+            for (int i = 0; headers != null && i + 1 < headers.length; i += 2) c.setRequestProperty(headers[i], headers[i + 1]);
             int status = c.getResponseCode();
             String body = "";
             if (status == 200) {

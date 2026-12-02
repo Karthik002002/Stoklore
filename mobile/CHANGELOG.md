@@ -3,6 +3,33 @@
 `release.sh` uses the section for the version being released as the GitHub release notes.
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
+## 3.5
+- **Reports** (Holdings → Reports): returns, tax, dividends, and splits & bonuses, for one portfolio or all.
+- **Returns:** your yearly return (XIRR) counted from when each rupee went in and came out. It's set against the same money put into the Nifty 50 on the same days, with ₹ in, ₹ out and worth now, and broken down per stock. Holdings without a buy date are listed as left out.
+- **Sell and buy more:** record a sale from a holding's card. The gain is worked out from your oldest shares first, and a sale can be undone. Buying more of a stock keeps each buy separately, so later tax and returns are exact.
+- **Tax view:**
+  - estimated tax on this financial year's sales: short term 20%, long term 12.5% above the ₹1.25 lakh exemption, with the loss set-off rules;
+  - what selling everything today would mean;
+  - ideas: losses you could book, tax-free long-term room left, and holdings about to turn long term.
+  - It's an estimate for listed shares and equity funds, not tax advice.
+- **Splits and bonuses:** apply one to a holding (more shares, same money in, history kept, undo for the latest). Split, bonus and dividend filings for your stocks show up on Holdings under "Needs a look", with the ratio or amount read from the filing; one tap applies or logs it.
+- **Dividends:** log what you received (per share × your shares fills in). See totals per financial year, the last 12 months, and yield on cost per stock.
+- **Encrypted backups:** Settings → Data & backup → Encrypt backups. Exported and auto-backup files are locked with your passphrase (AES-256), which restoring asks for. A forgotten passphrase can't be recovered.
+- **New alerts:** a new 52-week high or low, and a volume spike (for example 3× the 20-day average). Each can watch one stock or every holding and watched stock, and each stock is reported once a day.
+- **Coming up:** board meetings, results, record dates and AGMs that your stocks' filings announce, listed by date on Holdings, with a reminder the evening before.
+- **Hide amounts:** the eye on Holdings (or Settings → Privacy) switches to percentages only. Your holdings value, P&L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Market prices and every % stay.
+- **More home-screen widgets:**
+  - Today (a small 1×1: today's %, plus ₹ unless hidden);
+  - Movers (your five holdings that moved most today);
+  - Watchlist (five watched stocks);
+  - Indices (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX);
+  - Sectors (today's best three and worst two);
+  - Portfolios (each one's value and today's %);
+  - Recent alerts.
+
+  Tap a row to open what it shows.
+- **Broker sync:** fetch your holdings from your broker's API with an access token you create (one broker so far). The token stays in the app's private storage, never in a backup, and is only sent to the broker. Sync opens the usual review and replaces that portfolio. Holdings whose quantity didn't change keep their buy history; this also applies to any "Replace" import.
+
 ## 3.4
 - **Alerts, rebuilt:**
   - Watch holdings value, holdings today %, a stock's price or a stock's today %.

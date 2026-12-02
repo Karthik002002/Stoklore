@@ -650,9 +650,11 @@ function mergeHoldings(list) {
   for (const h of list) {
     const key = `${h.pf || 'main'}|${h.sym}`, o = by.get(key)
     if (!o) { by.set(key, { ...h }); continue }
+    // both priced: keep each buy as a lot (tax, returns); otherwise the old average rule
+    if (lotsOf(o).every((l) => l.p != null) && lotsOf(h).every((l) => l.p != null)) { by.set(key, withLots(o, [...lotsOf(o), ...lotsOf(h)])); continue }
     const qty = o.qty + h.qty
     o.avg = o.avg != null && h.avg != null ? (o.avg * o.qty + h.avg * h.qty) / qty : o.avg ?? h.avg
-    o.qty = qty
+    o.qty = qty; o.lots = null
     if (h.date && (!o.date || h.date < o.date)) o.date = h.date
   }
   return [...by.values()]
@@ -689,7 +691,10 @@ const ALERT_KINDS = [
   ['below', 'Portfolio falls to', '₹', false], ['above', 'Portfolio rises to', '₹', false],
   ['trail', 'Protect profit: give back no more than', '₹', false], ['dayloss', 'Down today by more than', '₹', false],
   ['pbelow', 'Stock falls to', '₹', true], ['pabove', 'Stock rises to', '₹', true], ['stockdrop', 'Any holding down today by', '%', false],
+  // market kinds (Portfolio.MARKET): on one stock (sym) or every holding and watched stock (sym null)
+  ['hi52', 'New 52-week high', '', false], ['lo52', 'New 52-week low', '', false], ['volx', 'Volume at least', '× 20-day average', false],
 ]
+const MARKET_KINDS = new Set(['hi52', 'lo52', 'volx'])
 // Level / zone alerts (Portfolio.java METRICS and MODES): what they watch [id, label, unit, needs a stock] ...
 const ALERT_METRICS = [['value', 'Holdings value', '₹', false], ['pday', 'Holdings today', '%', false], ['price', 'Stock price', '₹', true], ['sday', 'Stock today', '%', true]]
 // ... and when they fire. above / below fire whenever past the line (also at the first check); up / down /
@@ -705,6 +710,14 @@ function levelAlertOk(a) {
 }
 const NOTIFY = [['off', 'Off'], ['openclose', 'Open & close'], ['2h', 'Every 2 hours'], ['hourly', 'Every hour']]
 const SYM_RE = /^[A-Z0-9&.\-]{1,20}$/
+/** A holding's lots from a file: dated or not, quantity above 0, price 0 or more (or unknown); 200 at most.
+ *  null when there are fewer than two (the holding's own qty / avg / date say it all then). */
+function cleanLots(v) {
+  const ok = (n) => typeof n === 'number' && Number.isFinite(n)
+  const lots = (Array.isArray(v) ? v : []).filter((l) => l && ok(l.q) && l.q > 0 && (l.p == null || (ok(l.p) && l.p >= 0))).slice(0, 200)
+    .map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null }))
+  return lots.length > 1 ? lots : null
+}
 /** portfolio.json from an import or the device file -> only well-formed holdings and alerts. */
 function cleanPortfolio(o) {
   const ok = (n) => typeof n === 'number' && Number.isFinite(n)
@@ -721,7 +734,9 @@ function cleanPortfolio(o) {
   }
   const pfOf = (v) => pfs.some((x) => x.id === v) ? v : 'main'
   const holdings = (Array.isArray(o?.holdings) ? o.holdings : []).filter((h) => h && SYM_RE.test(h.sym) && ok(h.qty) && h.qty > 0 && (h.avg == null || (ok(h.avg) && h.avg >= 0)))
-    .slice(0, 500).map((h) => { const pf = pfOf(h.pf); return { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date) } })
+    .slice(0, 500).map((h) => { const pf = pfOf(h.pf), lots = cleanLots(h.lots)
+      const base = { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date) }
+      return lots ? withLots(base, lots) : base })
   const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 100)
     .map((w) => ({ sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }) })).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
   const syms = new Set([...holdings.map((h) => h.sym), ...watch.map((w) => w.sym)])
@@ -732,7 +747,19 @@ function cleanPortfolio(o) {
       ...(levelAlertOk(a) ? { mode: a.mode, value2: ZONE_MODES.has(a.mode) ? a.value2 : null } : {}),
       repeat: !!a.repeat, start: ok(a.start) ? a.start : null, created: ok(a.created) ? a.created : 0,
       pf: !needsSym(a) && a.pf && a.pf !== 'all' && pfs.some((x) => x.id === a.pf) ? a.pf : null })) // a portfolio alert on one portfolio, or (null) on all
-  return { v: 1, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  const date = (d) => normDate(d) && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null, pfx = (v) => pfs.some((x) => x.id === v) ? v : 'main'
+  const actions = (Array.isArray(o?.actions) ? o.actions : []).filter((x) => x && SYM_RE.test(x.sym) && actionFactor(x.kind, x.a, x.b) && date(x.d)).slice(-200)
+    .map((x) => ({ id: str(x.id, 40) || `c${x.d}${x.sym}`, pf: pfx(x.pf), sym: x.sym, kind: x.kind, a: x.a, b: x.b, d: x.d,
+      prev: x.prev && ok(x.prev.qty) && x.prev.qty > 0 ? { qty: x.prev.qty, avg: ok(x.prev.avg) ? x.prev.avg : null, date: normDate(x.prev.date), lots: cleanLots(x.prev.lots) } : null }))
+  const divs = (Array.isArray(o?.divs) ? o.divs : []).filter((x) => x && SYM_RE.test(x.sym) && ok(x.amt) && x.amt > 0 && date(x.d)).slice(-2000)
+    .map((x) => ({ id: str(x.id, 40) || `d${x.d}${x.sym}`, pf: pfx(x.pf), sym: x.sym, d: x.d, amt: x.amt, dps: ok(x.dps) && x.dps > 0 ? x.dps : null }))
+  const sells = (Array.isArray(o?.sells) ? o.sells : []).filter((x) => x && SYM_RE.test(x.sym) && ok(x.q) && x.q > 0 && ok(x.p) && x.p >= 0 && date(x.d)).slice(-2000)
+    .map((x) => ({ id: str(x.id, 40) || `s${x.d}${x.sym}`, pf: pfx(x.pf), sym: x.sym, name: str(x.name) || x.sym, ...extra(x), d: x.d, q: x.q, p: x.p,
+      buys: (Array.isArray(x.buys) ? x.buys : []).filter((l) => l && ok(l.q) && l.q > 0 && (l.p == null || (ok(l.p) && l.p >= 0))).slice(0, 200).map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null })) }))
+  // upcoming events (filings' dates) for the job's day-before reminder
+  const events = (Array.isArray(o?.events) ? o.events : []).filter((x) => x && SYM_RE.test(x.sym) && date(x.d) && typeof x.kind === 'string').slice(0, 100)
+    .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
+  return { v: 1, hide: o?.hide === true, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -854,6 +881,9 @@ const FILING_KINDS = [
   [/annual general meeting|\bagm\b/i, 'AGM'], [/merger|amalgamation|acquisition|demerger/i, 'Merger / acquisition'], [/credit rating/i, 'Credit rating'],
 ]
 const FILING_NOISE = /newspaper|trading window|74\s*\(5\)|loss of share|duplicate share|compliances?-certificate|investor (meet|presentation)|analyst/i
+/** "Hide amounts": rupee figures in a message (an alert from the job) become ₹ ••••; Portfolio.mask's twin. */
+const MASK = '₹ ••••'
+const maskMsg = (s, hide) => hide ? String(s ?? '').replace(/[−+-]?₹\s?[0-9][0-9,]*(\.[0-9]+)?/g, MASK) : s
 const filingKind = (text) => FILING_NOISE.test(text || '') ? null : FILING_KINDS.find(([re]) => re.test(text || ''))?.[1] || null
 
 // ---- fundamentals: screener.in's public company page (the web app's Fundamentals / Financials /
@@ -971,4 +1001,228 @@ function barFacts(bars, volumeK) {
   return { fromHigh: hi ? (last.c / hi - 1) * 100 : null, streak, volX: avg && vol ? vol / avg : null }
 }
 
-if (typeof module !== 'undefined') module.exports = { fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+// ---- lots, corporate actions, dividends (v3.5) ----
+// A holding is qty × avg since `date`. Buying more (and, later, selling) needs the buys one by one, so a holding
+// may carry `lots` [{ d, q, p }] - then qty / avg / date are worked out from them. No lots = one lot of the holding.
+const lotsOf = (h) => Array.isArray(h.lots) && h.lots.length ? h.lots : [{ d: h.date || null, q: h.qty, p: h.avg ?? null }]
+/** The holding with these lots: qty = their sum, avg = quantity-weighted (only when every lot has a price),
+ *  date = the earliest. One lot is kept as plain qty / avg / date. */
+function withLots(h, lots) {
+  lots = lots.filter((l) => l.q > 1e-9)
+  const qty = lots.reduce((t, l) => t + l.q, 0)
+  const avg = lots.length && lots.every((l) => l.p != null) ? lots.reduce((t, l) => t + l.q * l.p, 0) / qty : null
+  const dates = lots.map((l) => l.d).filter(Boolean).sort()
+  return { ...h, qty: +qty.toFixed(6), avg, date: dates[0] || null, lots: lots.length > 1 ? lots : null }
+}
+/** Split (every b shares become a) or bonus (a free shares for every b held): what the share count multiplies by. */
+const actionFactor = (kind, a, b) => a > 0 && b > 0 && (kind === 'split' || kind === 'bonus') ? (kind === 'bonus' ? (a + b) / b : a / b) : null
+/** The holding after a split / bonus: more shares, the same money in, so each lot's price divides by the factor
+ *  (what brokers show). Fractional shares are left for the user to round - companies pay fractions in cash. */
+function applyAction(h, kind, a, b) {
+  const f = actionFactor(kind, a, b)
+  if (!f || f === 1) return null
+  return withLots(h, lotsOf(h).map((l) => ({ ...l, q: +(l.q * f).toFixed(6), p: l.p == null ? null : l.p / f })))
+}
+const RUPEE = '(?:rs\\.?|₹|inr|re\\.?)\\s*'
+/** What a filing's text says in numbers, best effort: a bonus ratio, a split (old -> new face value) or a
+ *  dividend per share. null when it can't tell - the user types it then. */
+function parseAction(text) {
+  const t = String(text || '').replace(/\s+/g, ' ')
+  if (/bonus/i.test(t)) { const m = t.match(/\b(\d{1,3})\s*:\s*(\d{1,3})\b/); return m ? { kind: 'bonus', a: +m[1], b: +m[2] } : { kind: 'bonus', a: null, b: null } }
+  if (/split|sub-?division/i.test(t)) {
+    const m = t.match(new RegExp(`${RUPEE}(\\d+(?:\\.\\d+)?)\\b.{1,80}?${RUPEE}(\\d+(?:\\.\\d+)?)\\b`, 'i'))
+    const from = m && +m[1], to = m && +m[2]
+    return from > to && to > 0 ? { kind: 'split', a: from / to, b: 1 } : { kind: 'split', a: null, b: null }
+  }
+  if (/dividend/i.test(t)) {
+    const m = t.match(new RegExp(`${RUPEE}(\\d+(?:\\.\\d+)?)\\s*(?:/-)?\\s*(?:\\(.{0,30}?\\)\\s*)?(?:per|/)\\s*(?:fully paid[- ]up )?(?:equity )?share`, 'i'))
+    return { kind: 'div', dps: m ? +m[1] : null }
+  }
+  return null
+}
+/** Indian financial year of a YYYY-MM-DD date: 2025-04-01 .. 2026-03-31 is 2025 ("FY 2025-26"). */
+const fyOf = (d) => { const y = +d.slice(0, 4); return +d.slice(5, 7) >= 4 ? y : y - 1 }
+const fyLabel = (y) => `FY ${y}-${String((y + 1) % 100).padStart(2, '0')}`
+/** Dividends in: per financial year (newest first), per stock, and the last 12 months as a yield on what the
+ *  stock cost (holdings with a buy price only). */
+function dividendSummary(divs, holdings, now = Date.now()) {
+  const byFy = new Map(), bySym = new Map(), since = new Date(now - 365 * 864e5).toISOString().slice(0, 10)
+  for (const x of divs) {
+    byFy.set(fyOf(x.d), (byFy.get(fyOf(x.d)) || 0) + x.amt)
+    const s = bySym.get(x.sym) || { sym: x.sym, total: 0, year: 0 }
+    s.total += x.amt; if (x.d >= since) s.year += x.amt
+    bySym.set(x.sym, s)
+  }
+  for (const s of bySym.values()) {
+    const cost = holdings.filter((h) => h.sym === s.sym && h.avg != null).reduce((t, h) => t + h.qty * h.avg, 0)
+    s.yoc = cost ? (s.year / cost) * 100 : null
+  }
+  return { years: [...byFy].sort((a, b) => b[0] - a[0]).map(([fy, total]) => ({ fy, label: fyLabel(fy), total })),
+    stocks: [...bySym.values()].sort((a, b) => b.total - a.total), year: [...bySym.values()].reduce((t, s) => t + s.year, 0) }
+}
+
+// ---- sells, returns (XIRR, vs Nifty 50) and capital-gains tax (v3.6) ----
+const DAY = 864e5
+const dayMs = (d) => Date.parse(`${d}T00:00:00Z`)
+/** Sell q at price p on day d, first-in first-out (undated buys count as the oldest). Returns the holding left
+ *  (null when nothing is) and the sale with the buys it used up. null when q is more than is held. */
+function sellHolding(h, q, p, d) {
+  if (!(q > 0) || q > h.qty + 1e-9 || !(p >= 0)) return null
+  const lots = lotsOf(h).map((l) => ({ ...l })).sort((a, b) => (a.d || '').localeCompare(b.d || ''))
+  const buys = []
+  let left = q
+  for (const l of lots) {
+    if (left <= 1e-9) break
+    const take = Math.min(l.q, left)
+    buys.push({ d: l.d, q: +take.toFixed(6), p: l.p }); l.q = +(l.q - take).toFixed(6); left -= take
+  }
+  const rest = withLots(h, lots)
+  return { holding: rest.qty > 1e-9 ? rest : null, sale: { pf: h.pf || 'main', sym: h.sym, name: h.name, et: h.et, kind: h.kind || 'stock', code: h.code, isin: h.isin, scr: h.scr, d, q, p, buys } }
+}
+/** XIRR: the yearly rate r where the flows ([{ d, a }], money in negative) are worth 0 today - bisection, so it
+ *  never diverges. null without both money in and money out, or outside -99.99% .. +10000%. */
+function xirr(flows) {
+  flows = flows.filter((f) => f.d && Number.isFinite(f.a) && f.a)
+  if (!flows.some((f) => f.a < 0) || !flows.some((f) => f.a > 0)) return null
+  const t0 = Math.min(...flows.map((f) => dayMs(f.d)))
+  const ys = flows.map((f) => [(dayMs(f.d) - t0) / DAY / 365, f.a])
+  const npv = (r) => ys.reduce((t, [y, a]) => t + a / Math.pow(1 + r, y), 0)
+  let lo = -0.9999, hi = 100, flo = npv(lo), fhi = npv(hi)
+  if (Math.sign(flo) === Math.sign(fhi)) return null
+  for (let i = 0; i < 200 && hi - lo > 1e-10; i++) {
+    const mid = (lo + hi) / 2, fm = npv(mid)
+    if (Math.sign(fm) === Math.sign(flo)) { lo = mid; flo = fm } else hi = mid
+  }
+  return (lo + hi) / 2
+}
+/** Money in and out of these holdings, for XIRR: each dated buy (lots, and the buys inside sales), each sale,
+ *  each dividend, and what's held now at `value(h)` today. Holdings / sales with an undated or unpriced buy are
+ *  left out whole (counted) - a guessed date would make the rate meaningless. */
+function portfolioFlows(holdings, sells, divs, value, today) {
+  const flows = [], left = []
+  const dated = (lots) => lots.every((l) => l.d && l.p != null)
+  for (const h of holdings) {
+    const v = value(h)
+    if (!dated(lotsOf(h)) || v == null) { left.push(h.sym); continue }
+    for (const l of lotsOf(h)) flows.push({ d: l.d, a: -l.q * l.p, buy: true })
+    flows.push({ d: today, a: v, now: true })
+  }
+  for (const x of sells) {
+    if (!dated(x.buys)) { left.push(x.sym); continue }
+    for (const l of x.buys) flows.push({ d: l.d, a: -l.q * l.p, buy: true })
+    flows.push({ d: x.d, a: x.q * x.p, sale: true })
+  }
+  for (const x of divs) flows.push({ d: x.d, a: x.amt, div: true })
+  return { flows: flows.sort((a, b) => a.d.localeCompare(b.d)), left: [...new Set(left)] }
+}
+/** The same money through the Nifty 50 instead: every buy buys index units at that day's close, every sale
+ *  sells as many rupees' worth, dividends are left out (it's the price index). bars: daily { t (s), c }.
+ *  Days before the first bar use the first bar (`from` says so). */
+function benchmark(flows, bars, today) {
+  if (!bars.length) return null
+  const days = bars.map((b) => new Date((b.t + 19800) * 1000).toISOString().slice(0, 10))
+  const close = (d) => { let i = days.length - 1; while (i > 0 && days[i] > d) i--; return bars[i].c }
+  let units = 0
+  const out = []
+  for (const f of flows) {
+    if (f.div || f.now) continue
+    units += -f.a / close(f.d); out.push({ d: f.d, a: f.a })
+  }
+  const value = Math.max(0, units) * bars.at(-1).c
+  out.push({ d: today, a: value })
+  return { value, xirr: xirr(out), from: days[0], to: days.at(-1) }
+}
+// India, listed equity and equity funds, sales from 23 Jul 2024 (Budget 2024): short term (12 months or less)
+// 20%, long term 12.5% on gains above ₹1.25 lakh a financial year. Before cess and surcharge.
+const TAX = { st: 0.20, lt: 0.125, exempt: 125000 }
+const isLong = (buy, sell) => buy ? dayMs(sell) - dayMs(buy) > 365 * DAY : false
+/** Realised gains in financial year `fy`: each sale split into the buys it used. Undated buys count as short
+ *  term (the dearer guess) and are flagged. */
+function realised(sells, fy) {
+  const rows = []
+  for (const x of sells) if (fyOf(x.d) === fy) for (const b of x.buys) {
+    if (b.p == null) { rows.push({ sym: x.sym, d: x.d, q: b.q, gain: null, long: false, undated: !b.d }); continue }
+    rows.push({ sym: x.sym, d: x.d, q: b.q, buy: b.d, gain: b.q * (x.p - b.p), long: isLong(b.d, x.d), undated: !b.d })
+  }
+  return rows
+}
+/** Tax on a year's net short- and long-term gains: losses first set off within their kind, then a short-term
+ *  loss against long-term gains (never the other way), then the ₹1.25 lakh long-term exemption. */
+function taxOn(st, lt) {
+  let s = st, l = lt
+  if (s < 0) { l += s; s = 0 }
+  const ltNet = Math.max(0, l), exemptUsed = Math.min(ltNet, TAX.exempt), ltTaxable = ltNet - exemptUsed
+  return { st: s, lt: ltNet, carry: l < 0 ? -l : 0, exemptUsed, exemptLeft: TAX.exempt - exemptUsed, ltTaxable, tax: s * TAX.st + ltTaxable * TAX.lt }
+}
+/** Every open buy at today's price: gain, long / short term, and days until it turns long term. */
+function openLots(holdings, priceOf, today) {
+  const out = []
+  for (const h of holdings) {
+    const px = priceOf(h)?.price
+    if (px == null) continue
+    for (const l of lotsOf(h)) {
+      if (l.p == null) continue
+      const long = isLong(l.d, today), toLong = l.d && !long ? Math.ceil((dayMs(l.d) + 366 * DAY - dayMs(today)) / DAY) : null
+      out.push({ id: h.id, sym: h.sym, d: l.d, q: l.q, p: l.p, price: px, gain: l.q * (px - l.p), long, toLong })
+    }
+  }
+  return out
+}
+/** Ideas from the open lots against this year's realised gains: losses that would cut the tax, long-term gains
+ *  that fit in what's left of the exemption, short-term gains a few weeks from the lower long-term rate. */
+function harvest(lots, year) {
+  const losses = lots.filter((l) => l.gain < -1).sort((a, b) => a.gain - b.gain).slice(0, 6)
+  const ltGains = lots.filter((l) => l.long && l.gain > 1).sort((a, b) => b.gain - a.gain)
+  const soon = lots.filter((l) => !l.long && l.gain > 1 && l.toLong != null && l.toLong <= 60).sort((a, b) => a.toLong - b.toLong).slice(0, 6)
+  return { losses, exemptLeft: year.exemptLeft, ltGain: ltGains.reduce((t, l) => t + l.gain, 0), ltGains: ltGains.slice(0, 6), soon }
+}
+
+// ---- events: dates inside filings (v3.7) ----
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+/** The event day a filing names (a board meeting, record date, AGM...): the first real date in the text on or
+ *  after the day it was filed, YYYY-MM-DD, else null. Understands 14/11/2025, 14-11-2025, 14.11.2025,
+ *  14th November, 2025, 14 Nov 2025 and November 14, 2025. */
+function eventDate(text, filed) {
+  const t = String(text || ''), found = []
+  const add = (y, m, d, at) => {
+    const dt = new Date(Date.UTC(+y, m - 1, +d))
+    if (m >= 1 && m <= 12 && dt.getUTCDate() === +d && +y > 2000 && +y < 2100) found.push([at, dt.toISOString().slice(0, 10)])
+  }
+  let m
+  const num = /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g
+  while ((m = num.exec(t))) add(m[3], +m[2], m[1], m.index)
+  const dmy = /\b(\d{1,2})(?:st|nd|rd|th)?(?:\s+day\s+of)?\s+([A-Za-z]{3,9})[,.]?\s+(\d{4})\b/g
+  while ((m = dmy.exec(t))) { const i = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()); if (i >= 0) add(m[3], i + 1, m[1], m.index) }
+  const mdy = /\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/g
+  while ((m = mdy.exec(t))) { const i = MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()); if (i >= 0) add(m[3], i + 1, m[2], m.index) }
+  const from = (filed || '').slice(0, 10)
+  return found.sort((a, b) => a[0] - b[0]).map(([, d]) => d).find((d) => !from || d >= from) || null
+}
+const EVENT_KINDS = new Set(['Results', 'Board meeting', 'Dividend', 'Record date', 'Bonus', 'Split', 'Buyback', 'Rights issue', 'AGM'])
+/** Upcoming events from filings ([{ sym, kind, title, detail, date, url }]): one per stock, kind and day, from
+ *  `today` on, soonest first. */
+function upcomingEvents(filings, today) {
+  const seen = new Set(), out = []
+  for (const f of filings) {
+    if (!EVENT_KINDS.has(f.kind)) continue
+    const d = eventDate(`${f.title} ${f.detail || ''}`, f.date)
+    const key = `${f.sym}|${f.kind}|${d}`
+    if (!d || d < today || seen.has(key)) continue
+    seen.add(key); out.push({ sym: f.sym, kind: f.kind, d, title: String(f.title || '').slice(0, 120), url: f.url || null })
+  }
+  return out.sort((a, b) => a.d.localeCompare(b.d))
+}
+
+// ---- broker sync (v3.7): Dhan's /v2/holdings -> import rows for the review ----
+/** Dhan's holdings array -> [{ name, sym, isin, qty, avg }]: quantity is the total (demat + T1), rows with none
+ *  dropped. Anything that isn't that shape gives []. */
+function dhanRows(j) {
+  const n = (v) => typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(+v) ? +v : null
+  return (Array.isArray(j) ? j : Array.isArray(j?.data) ? j.data : []).map((h) => {
+    const sym = String(h?.tradingSymbol || '').trim().toUpperCase()
+    const qty = n(h?.totalQty) ?? ((n(h?.dpQty) ?? 0) + (n(h?.t1Qty) ?? 0)), avg = n(h?.avgCostPrice)
+    return { name: sym, sym: SYM_RE.test(sym) ? sym : null, isin: /^IN[A-Z0-9]{10}$/.test(h?.isin || '') ? h.isin : null, qty, avg: avg > 0 ? avg : null }
+  }).filter((r) => r.name && r.qty > 0)
+}
+
+if (typeof module !== 'undefined') module.exports = { MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

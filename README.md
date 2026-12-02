@@ -252,7 +252,8 @@ to guard rails you can see and control.
   move against the sector; a sector's move, market cap change, the five-way breadth with counts and
   its top 3 leaders and laggards; a breadth bar's bucket counts and shares
   Also as a standalone Android app ([mobile/](mobile/README.md)) with the other no-login screens, plus
-  holdings kept on the phone (CSV/paste import, live P&L, hourly notifications, profit-protect alerts)
+  holdings kept on the phone (CSV/paste import, live P&L, hourly notifications, profit-protect alerts;
+  reports: XIRR vs Nifty 50, capital-gains tax estimate, dividends, splits / bonuses)
   and the stock page's fundamentals (results, ratios, statements, shareholding, filings from Screener):
   a swipe-through Feed of the day's market with ET headlines and a filter (kinds, size, move, sectors), index cards and charts, movers by size, all indices, stock search, stock charts + research links,
   and a Settings tab: colour themes (templates incl. monochrome, plus a custom editor), fonts from
@@ -1370,15 +1371,41 @@ git config core.hooksPath .githooks
 
 The same hook blocks a commit when:
 
-- **malware patterns** are staged — the ones this repo was attacked with: a file named
-  `init` run from npm scripts, a `.orc` "font", a `.vscode/tasks.json`, code hidden past a long
-  run of spaces or in obfuscator-style loops, or `.env` dropped from `.gitignore`
+- **malware** is staged. [`scripts/malware_scan.py`](scripts/malware_scan.py) checks only what the commit adds,
+  for two kinds of sign:
+  - **This repo's own attack:** a file named `init` run from npm scripts, a `.orc` "font", a
+    `.vscode/tasks.json`, or code hidden past a long run of spaces or in obfuscator-style loops.
+  - **Generic planted-code signs:**
+    - invisible or bidi ("Trojan Source") characters;
+    - `eval` / `exec` of a decoded string, or long escaped / base64 blobs;
+    - `curl | sh`;
+    - a new npm install-time script, or a dependency pulled from a URL or git instead of the registry;
+    - a new binary, or a file made executable.
+
+  It also blocks the commit if `.env` is dropped from `.gitignore`. Run
+  `python3 scripts/malware_scan.py --self-test` to see that every rule fires.
 - **`npm audit`** finds a high/critical advisory in `frontend/` (every commit, ~1s, needs network)
 - **`pip-audit`** finds a vulnerable Python package — only when `requirements.txt` is staged,
   since it takes about a minute. Install it once with `.venv/bin/pip install pip-audit`; without
   it the check is skipped with a warning
 
 `git commit --no-verify` skips the hook for one commit (offline, or an emergency).
+
+### CI pipeline
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to
+`main`. It builds and publishes nothing. Eight jobs:
+
+- **security** — the hook's malware scanner on everything a change adds, plus a sweep of the whole tree, so a push that skipped the hook is still caught. It first runs the scanner's self-test
+- **dependencies** — known-malicious packages: [OSV-Scanner](https://github.com/google/osv-scanner) checks every package in both lockfiles
+  against `MAL-` entries from the OpenSSF malicious-packages feed. It's a pinned release, checked against its SHA-256. Malware
+  fails the job; plain vulnerabilities only warn
+- **antivirus** — ClamAV signatures over the files a change adds or modifies, binaries included
+- **audit** — `npm audit` and `pip-audit`. Reported but not blocking: a new advisory can land at any time, and its fix is often only days old
+- **frontend** — typecheck, lint (errors fail), every `src/lib/*.selfcheck.*`, the production build, and Biome format on the files a PR changes
+- **python** — every `tests/*.selfcheck.py` plus the `app.core` self-checks. There is no database: the checks stub it
+- **mobile** — `mobile/check.mjs`, the Java alert engine and simulation, and a full APK build (a throwaway debug key, never shipped)
+- **live** (manual: Actions → ci → Run workflow → live) — the Android app headless against the real market feeds: a cold start on every tab, then the smoke run
 
 <div align="right">
 

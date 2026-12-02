@@ -4,7 +4,7 @@
 #
 # Jobs:
 #   security     - scripts/malware_scan.py (the hook's scanner) on what the change adds + the whole tree
-#   dependencies - known-malicious packages: GitHub dependency review (PRs) + OSV-Scanner MAL- entries
+#   dependencies - known-malicious packages: OSV-Scanner MAL- entries across both lockfiles
 #   antivirus    - ClamAV over the changed files, binaries included
 #   audit     - npm audit (frontend) + pip-audit; reported, not blocking (see the job's note)
 #   frontend  - typecheck, lint, every src/lib/*.selfcheck, production build, format of changed files
@@ -55,18 +55,13 @@ jobs:
         run: git show HEAD:.gitignore | grep -qE '^\.env\*?$' || { echo "::error::.gitignore no longer ignores .env"; exit 1; }
 
   dependencies:
-    # Known-bad packages, by two independent databases: GitHub's advisories (malware + high severity) for
-    # what a PR adds or upgrades, and OSV's MAL- entries (the OpenSSF malicious-packages feed) for every
-    # package in the lockfiles. Vulnerabilities only warn (the audit job covers them); malware fails.
+    # Known-malicious packages: OSV's MAL- entries (the OpenSSF malicious-packages feed) for every package
+    # in both lockfiles, so a bad package fails whether it came in with this PR or earlier. Vulnerabilities
+    # only warn (the audit job covers them); malware fails. (GitHub's dependency-review action would add its
+    # advisory database for what a PR changes, but needs Settings -> Code security -> Dependency graph on.)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Dependency review (packages this PR adds or changes)
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
-          comment-summary-in-pr: never
       - name: OSV-Scanner - known malicious packages in the lockfiles
         run: |
           # pinned release (published 2026-11-09) and its checksum from the release's SHA256SUMS: a swapped

@@ -1397,10 +1397,9 @@ The same hook blocks a commit when:
 `main`. It builds and publishes nothing. Eight jobs:
 
 - **security** — the hook's malware scanner on everything a change adds, plus a sweep of the whole tree, so a push that skipped the hook is still caught. It first runs the scanner's self-test
-- **dependencies** — known-malicious packages, from two databases:
-  - GitHub's dependency review: packages a PR adds or upgrades that have malware or high-severity advisories.
-  - [OSV-Scanner](https://github.com/google/osv-scanner): `MAL-` entries from the OpenSSF malicious-packages feed, across both lockfiles. A pinned release, checked against its SHA-256.
-  - Malware fails the job; plain vulnerabilities only warn.
+- **dependencies** — known-malicious packages: [OSV-Scanner](https://github.com/google/osv-scanner) checks every package in both lockfiles
+  against `MAL-` entries from the OpenSSF malicious-packages feed. It's a pinned release, checked against its SHA-256. Malware
+  fails the job; plain vulnerabilities only warn
 - **antivirus** — ClamAV signatures over the files a change adds or modifies, binaries included
 - **audit** — `npm audit` and `pip-audit`. Reported but not blocking: a new advisory can land at any time, and its fix is often only days old
 - **frontend** — typecheck, lint (errors fail), every `src/lib/*.selfcheck.*`, the production build, and Biome format on the files a PR changes

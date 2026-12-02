@@ -33,8 +33,10 @@ assert.equal(where('what are the top gainers'), 'chat')
 assert.equal(where('alerts for when TCS drops below 4000'), 'chat')
 assert.equal(where('buy 50 TCS at market'), 'chat')
 
+// The options chain is a real destination now (it was the example of a missing one before options shipped).
+assert.equal(where('open the options chain'), '/options {"tab":"chain"}')
 // A destination this app doesn't have falls through to the agent rather than guessing.
-assert.equal(where('open the options chain'), 'chat')
+assert.equal(where('open the crypto exchange'), 'chat')
 assert.equal(where('go to mars'), 'chat')
 
 // A focused text field means dictation, whatever the words are - this is the safety rule.

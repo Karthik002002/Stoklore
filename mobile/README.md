@@ -49,7 +49,16 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   Search). **Watchlist** (☆ on a stock's page) with price alerts. **Filings & events** — results, board
   meetings, dividends, splits… for stocks you hold or watch, listed on Holdings and notified by the job
   every 2 hours (07:00–23:00). **App lock** (Settings → Privacy: fingerprint / face / screen lock) and a
-  **home-screen widget** (value, today, P&L); v3.5 adds **Today** (1×1), **Movers** (top 5 holdings by today's move) and **Watchlist** (5 watched stocks) widgets (`Widgets.java`; the job keeps `lastPct` and prices every watched stock while the watchlist widget is placed), a row tap opens the stock.
+  **home-screen widget** (value, today, P&L); v3.5 adds more widgets (`Widgets.java`; a row tap opens what it shows):
+  - **Today** (1×1).
+  - **Movers** (top 5 holdings by today's move).
+  - **Watchlist** (5 watched stocks). While it is placed, the job prices every watched stock.
+  - **Indices** and **Sectors**. While one is placed, the job fetches them in market hours (`marketWidgets`).
+  - **Portfolios** (per-portfolio totals, `pfTotals`).
+  - **Recent alerts**.
+
+  **Hide amounts** (`hide` in portfolio.json) switches the app, the widgets and the notifications to percentages
+  only: rupee figures become ₹ •••• (`Portfolio.mask` / `maskMsg`).
   v2.4–2.9: **multiple portfolios** (yours, family's, a strategy's: a switcher on Holdings with an
   **All** view, add / rename / delete under "+ / manage", imports and additions go into the chosen one,
   the same stock in two portfolios stays two holdings, a portfolio alert can watch one portfolio);
@@ -173,7 +182,8 @@ path, host allowlist), `PortfolioJob.java` (the 15-minute job: prices, alerts, n
 alert rules, no Android).
 
 **Checks:** `node mobile/check.mjs` (lib.js), `mobile/test/check-java.sh` (Portfolio.java on a desktop
-JDK), and `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header).
+JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header), and
+`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s; ~1 minute).
 
 **Branding:** named Stoklore, with the website's logo (`frontend/public/favicon.svg`, copied to
 `assets/logo.svg`) on the sidebar's drifting purple → blue tile. The launcher icon is

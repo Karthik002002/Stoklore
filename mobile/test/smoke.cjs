@@ -60,6 +60,23 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'hide') { // "Hide amounts" on a seeded portfolio: Holdings, the card, Reports
+    files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, date: '2024-06-03', et: '8345' }] }); w.eval('hd.pf = null')
+    await go('#/holdings', 8000)
+    const shown = /₹\d/.test($('#view').textContent)
+    click('[data-h="hide"]'); await sleep(800)
+    const txt = () => $('#view').textContent.replace(/No alerts. Add one:[^<]*?today"./, '') + ($('#sheet').classList.contains('on') ? $('#sheet').textContent : '')
+    const txt0 = txt()
+    const hid = JSON.parse(files['portfolio.json']).hide === true && !/₹\s?\d/.test(txt()) && /₹ ••••/.test(txt()) && /%/.test(txt())
+    click('[data-h^="hold:"]'); await sleep(200)
+    const card = !/₹\s?[0-9]{2,}/.test($('#sheet').textContent.replace(/Price₹[0-9,.]+/, '')) // the live price is public
+    w.eval('closeSheet()'); await go('#/reports/returns', 6000)
+    const rep = !/₹\s?\d/.test($('#view').textContent) && /%/.test($('#view').textContent)
+    step('hide amounts: Holdings, the card and Reports show percentages only', shown && hid && card && rep, `${shown} ${hid} ${card} ${rep} · ${$('#view .fbig')?.textContent} · leak: ${(txt0.match(/.{30}₹\s?\d.{20}/g) || []).join(' | ')}`)
+    await go('#/settings', 500); click('[data-h="hide"]'); await sleep(300)
+    step('shown again from Settings', JSON.parse(files['portfolio.json']).hide === false)
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'reports') { // just the Returns tab on a seeded portfolio
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, date: '2024-06-03', et: '8345' }] }); w.eval('hd.pf = null')
     await go('#/reports/returns', 12000)

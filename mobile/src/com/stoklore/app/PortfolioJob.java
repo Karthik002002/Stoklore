@@ -88,6 +88,10 @@ public class PortfolioJob extends JobService {
         if (!now && pf.optBoolean("filings", true) && min >= 18 * 60 && min <= 22 * 60) {
             try { reminders(c, pf, t.toLocalDate().plusDays(1).toString()); } catch (Exception ignored) { /* next pass */ }
         }
+        if (!now && dow <= 5 && min >= 9 * 60 + 15 && min <= 15 * 60 + 45
+            && (Widgets.has(c, IndicesWidget.class) || Widgets.has(c, SectorsWidget.class))) {
+            try { marketWidgets(c); } catch (Exception ignored) { /* next pass */ }
+        }
         if (hs == null || hs.length() == 0) return "no holdings";
         if (!now && (dow >= 6 || min < 9 * 60 + 20 || min > 16 * 60 + 30)) return "market closed";
 
@@ -187,6 +191,14 @@ public class PortfolioJob extends JobService {
             for (Portfolio.Pos p : ps) if (p.priced()) { vals.put(p.sym, p.value()); px.put(p.sym, p.price); if (!Double.isNaN(p.dayPct())) dpct.put(p.sym, p.dayPct()); }
             for (Portfolio.Pos p : wl) if (p.priced()) { px.put(p.sym, p.price); if (!Double.isNaN(p.dayPct())) dpct.put(p.sym, p.dayPct()); }
             st.put("lastPct", dpct);
+            JSONArray pfT = new JSONArray(), pfl = pf.optJSONArray("portfolios");
+            for (int i = 0; pfl != null && i < pfl.length(); i++) {
+                String id = pfl.getJSONObject(i).optString("id");
+                if (!byPf.containsKey(id)) continue;
+                Portfolio.Totals pt = Portfolio.totals(byPf.get(id));
+                pfT.put(new JSONArray().put(pfl.getJSONObject(i).optString("name", id)).put(pt.value).put(nan0(pt.dayPct())));
+            }
+            st.put("pfTotals", pfT);
             st.put("lastPx", px);
             st.put("lastVals", vals).put("lastValue", tot.value).put("lastAt", nowMs).put("mf", mf)
                 .put("lastDay", tot.day).put("lastDayPct", nan0(tot.dayPct())).put("lastPnl", tot.pnl).put("lastPnlPct", nan0(tot.pnlPct()))
@@ -408,6 +420,35 @@ public class PortfolioJob extends JobService {
         post(c, "filings", 4, "Tomorrow: " + String.join(", ", lines), "From your stocks' filings - tap for the details on Holdings.");
     }
 
+    /** The Indices and Sectors widgets' numbers (only while one is on the home screen): the four index quotes
+     *  and every sector's move today, best three and worst two. Kept in the state; the widgets redrawn. */
+    static void marketWidgets(Context c) throws Exception {
+        JSONArray idx = new JSONArray(), sec = new JSONArray();
+        String[][] codes = {{"in;NSX", "NIFTY 50"}, {"in;SEN", "SENSEX"}, {"in;nbx", "BANK NIFTY"}, {"in;IDXN", "INDIA VIX"}};
+        for (String[] k : codes) {
+            Http.Res r = Http.get("https://priceapi.moneycontrol.com/pricefeed/notapplicable/inidicesindia/" + k[0]);
+            JSONObject d = r.status == 200 ? new JSONObject(r.body).optJSONObject("data") : null;
+            if (d != null) idx.put(new JSONArray().put(k[1]).put(d.optDouble("pricecurrent", Double.NaN)).put(d.optDouble("pricepercentchange", Double.NaN)).put("index/" + k[0]));
+        }
+        Http.Res r = Http.get(ET_SECTORS);
+        JSONArray rows = r.status == 200 ? new JSONObject(r.body).optJSONArray("searchresult") : null;
+        List<JSONArray> all = new ArrayList<>();
+        for (int i = 0; rows != null && i < rows.length(); i++) {
+            JSONObject x = rows.getJSONObject(i);
+            double p = x.optDouble("marketCapPercentChange", Double.NaN);
+            if (!Double.isNaN(p) && Math.abs(p) < 25) all.add(new JSONArray().put(x.optString("sectorName")).put(Double.NaN).put(p).put("sectors")); // ET's REIT glitches excluded
+        }
+        all.sort((a, b) -> Double.compare(b.optDouble(2), a.optDouble(2)));
+        for (int i = 0; i < all.size(); i++) if (i < 3 || i >= all.size() - 2) sec.put(all.get(i));
+        synchronized (LOCK) {
+            JSONObject st = read(c, STATE);
+            if (idx.length() > 0) st.put("indices", idx);
+            if (sec.length() > 0) st.put("sectors", sec);
+            write(c, STATE, st.toString());
+        }
+        HoldingsWidget.update(c);
+    }
+
     /** ET sector feed -> companyId -> {price, previous close}; returns the IST date of its newest update. */
     private static String etPrices(Map<String, double[]> out) throws Exception {
         Http.Res r = Http.get(ET_SECTORS);
@@ -488,6 +529,8 @@ public class PortfolioJob extends JobService {
     }
 
     static void post(Context c, String channel, int id, String title, String text, Intent open) {
+        boolean hide = read(c, PORTFOLIO).optBoolean("hide"); // "Hide amounts": no rupee figures on the lock screen either
+        title = Widgets.mask(title, hide); text = Widgets.mask(text, hide);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(channel) == null) {
             boolean alerts = "alerts".equals(channel), filings = "filings".equals(channel), updates = "updates".equals(channel);

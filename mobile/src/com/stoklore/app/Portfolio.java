@@ -431,7 +431,11 @@ final class Portfolio {
     }
     static String trim(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
-    private static String money(double v, int decimals) {
+    /** "Hide amounts": rupee figures in a message become ₹ •••• (percentages and the rest stay). */
+    static final String MASK = "₹ ••••";
+    static String mask(String s, boolean hide) { return hide && s != null ? s.replaceAll("[−+-]?₹\\s?[0-9][0-9,]*(\\.[0-9]+)?", MASK) : s; }
+
+    static String money(double v, int decimals) {
         double a = Math.abs(v);
         String s = String.format(Locale.US, "%." + decimals + "f", a);
         String whole = decimals > 0 ? s.substring(0, s.indexOf('.')) : s, frac = decimals > 0 ? s.substring(s.indexOf('.')) : "";

@@ -1381,6 +1381,18 @@ The same hook blocks a commit when:
 
 `git commit --no-verify` skips the hook for one commit (offline, or an emergency).
 
+### CI pipeline
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to
+`main`. It builds and publishes nothing. Six jobs:
+
+- **security** — the same malware patterns as the hook, over the whole tree, so a push that skipped the hook is still caught
+- **audit** — `npm audit` and `pip-audit`. Reported but not blocking: a new advisory can land at any time, and its fix is often only days old
+- **frontend** — typecheck, lint (errors fail), every `src/lib/*.selfcheck.*`, the production build, and Biome format on the files a PR changes
+- **python** — every `tests/*.selfcheck.py` plus the `app.core` self-checks. There is no database: the checks stub it
+- **mobile** — `mobile/check.mjs`, the Java alert engine and simulation, and a full APK build (a throwaway debug key, never shipped)
+- **live** (manual: Actions → ci → Run workflow → live) — the Android app headless against the real market feeds: a cold start on every tab, then the smoke run
+
 <div align="right">
 
 [![][back-to-top]](#readme-top)

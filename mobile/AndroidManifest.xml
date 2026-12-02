@@ -78,6 +78,30 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_watch_info" />
         </receiver>
+        <receiver android:name=".IndicesWidget" android:exported="false" android:label="Stoklore indices">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_indices_info" />
+        </receiver>
+        <receiver android:name=".SectorsWidget" android:exported="false" android:label="Stoklore sectors">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_sectors_info" />
+        </receiver>
+        <receiver android:name=".PortfoliosWidget" android:exported="false" android:label="Stoklore portfolios">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_portfolios_info" />
+        </receiver>
+        <receiver android:name=".AlertsWidget" android:exported="false" android:label="Stoklore alerts">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_alerts_info" />
+        </receiver>
         <service
             android:name=".PortfolioJob"
             android:exported="false"

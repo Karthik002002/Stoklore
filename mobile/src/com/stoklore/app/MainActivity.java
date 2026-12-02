@@ -287,8 +287,9 @@ public class MainActivity extends Activity {
 
     private static String routeOf(Intent i) {
         String r = i == null ? null : i.getStringExtra("route");
-        if ("holdings".equals(r)) return "#/holdings";
-        return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : ""; // a widget row
+        if ("holdings".equals(r) || "markets".equals(r) || "sectors".equals(r)) return "#/" + r;
+        if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
+        return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }
 
     /** GETs `url` on a background thread, then calls window.onNative(id, status, body). */

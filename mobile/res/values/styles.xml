@@ -11,4 +11,8 @@
     <string name="widget_today_desc">Today\'s change on your holdings, small</string>
     <string name="widget_movers_desc">Your holdings that moved most today</string>
     <string name="widget_watch_desc">Your watchlist: price and today\'s move</string>
+    <string name="widget_indices_desc">NIFTY 50, SENSEX, BANK NIFTY and INDIA VIX: level and today\'s move</string>
+    <string name="widget_sectors_desc">Today\'s best and worst sectors</string>
+    <string name="widget_portfolios_desc">Each portfolio\'s value and today\'s move</string>
+    <string name="widget_alerts_desc">The last alerts that fired</string>
 </resources>

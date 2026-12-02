@@ -1,0 +1,154 @@
+# Checks on every pull request and every push to main - nothing here builds or publishes anything
+# (docker.yml does that, only when asked). All jobs are offline-safe except "live", which hits the real
+# market feeds and runs only when started by hand (Actions -> ci -> Run workflow -> live).
+#
+# Jobs:
+#   security  - the malware patterns of the Oct/Nov 2026 compromise, over the whole tree (same list as
+#               .githooks/pre-commit), so a push that skipped the hook is still caught
+#   audit     - npm audit (frontend) + pip-audit; reported, not blocking (see the job's note)
+#   frontend  - typecheck, lint, every src/lib/*.selfcheck, production build, format of changed files
+#   python    - every tests/*.selfcheck.py and the app.core self-checks (no database: they stub it)
+#   mobile    - lib checks, the Java alert engine + simulation, and a full APK build (throwaway key)
+#   live      - (manual) the Android app headless against live feeds: cold start on every tab + smoke
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Also run the live-feed checks (mobile boot + smoke; ~15 min, can be flaky)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Known malware files and hidden code
+        run: |
+          set -u
+          bad=$(git ls-files | grep -E '(^|/)init$|\.orc$|(^|/)\.vscode/tasks\.json$' || true)
+          [ -z "$bad" ] || { echo "::error::known malware file names in the tree:"; echo "$bad"; exit 1; }
+          # same exclusions as the hook: its own docs and generated files name the patterns
+          # the hook's patterns in bracket form, so this file doesn't match itself (and is scanned too)
+          hidden=$(git grep -nE '([ ]{200,}[^ ]|while[(]!![[][]][)][{]try[{]|node[ ]init)' -- . ':!*.svg' ':!*package-lock.json' \
+            ':!graphify-out' ':!.githooks' ':!*.md' | cut -c1-160 || true)
+          [ -z "$hidden" ] || { echo "::error::hidden or obfuscated code:"; echo "$hidden"; exit 1; }
+          git show HEAD:.gitignore | grep -qE '^\.env\*?$' || { echo "::error::.gitignore no longer ignores .env"; exit 1; }
+          echo "clean"
+
+  audit:
+    # Not blocking: a fresh advisory can land at any time without any change here, and the fix often
+    # needs a release that is only days old (this repo waits ~2 weeks before taking new versions).
+    # A red X here is the reminder; the pre-commit hook still blocks locally.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: npm audit (frontend, high and critical)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - uses: actions/setup-python@v6
+        if: always()
+        with: { python-version: "3.14" }
+      - name: pip-audit (requirements.txt)
+        if: always()
+        run: pipx run pip-audit -r requirements.txt --progress-spinner off
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: frontend } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: npm ci --ignore-scripts
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint (errors fail, warnings are listed)
+        run: npm run lint
+      - name: Self-checks (src/lib/*.selfcheck.*)
+        run: |
+          fail=0
+          for f in src/lib/*.selfcheck.mjs src/lib/*.selfcheck.ts; do
+            if node "$f" > /tmp/out 2>&1; then echo "ok   $f"; else echo "::error file=frontend/$f::self-check failed"; cat /tmp/out; fail=1; fi
+          done
+          exit $fail
+      - name: Production build
+        run: npm run build
+      - name: Format of changed files (pull requests)
+        if: github.event_name == 'pull_request'
+        run: |
+          files=$(git diff --name-only --diff-filter=ACM "origin/${{ github.base_ref }}...HEAD" -- 'src/*.js' 'src/*.jsx' 'src/*.ts' 'src/*.tsx' | sed 's#^frontend/##')
+          [ -z "$files" ] && { echo "no frontend source changed"; exit 0; }
+          npx biome format $files
+
+  python:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONPATH: .
+      # no database in CI: the self-checks stub theirs, and auth's API half only runs on a *scratch* db
+      DATABASE_URL: postgresql://ci@127.0.0.1:1/none
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.14", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Self-checks (tests/*.selfcheck.py)
+        run: |
+          fail=0
+          for f in tests/*.selfcheck.py; do
+            if timeout 300 python "$f" > /tmp/out 2>&1; then echo "ok   $f"; else echo "::error file=$f::self-check failed"; tail -30 /tmp/out; fail=1; fi
+          done
+          exit $fail
+      - name: Module self-checks (app.core)
+        run: |
+          for m in cas options_math options_backtest options_sources; do python -m app.core.$m; done
+
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: lib.js checks
+        run: node mobile/check.mjs
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - name: Java alert engine + 10-day simulation + encryption
+        run: sh mobile/test/check-java.sh
+      - name: Android SDK platform 36
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Build the APK (throwaway debug key - a compile check, never shipped)
+        working-directory: mobile
+        run: ./build.sh
+
+  live:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm i --prefix /tmp/stoklore-smoke jsdom@24.1.3
+      - name: Cold start on every tab
+        run: NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/boot.cjs mobile/assets
+      - name: Smoke (the real app against live feeds)
+        run: |
+          NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/smoke.cjs mobile/assets | tee /tmp/smoke.txt
+          ! grep -q '^FAIL' /tmp/smoke.txt

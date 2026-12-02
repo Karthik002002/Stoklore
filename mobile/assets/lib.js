@@ -759,7 +759,7 @@ function cleanPortfolio(o) {
   // upcoming events (filings' dates) for the job's day-before reminder
   const events = (Array.isArray(o?.events) ? o.events : []).filter((x) => x && SYM_RE.test(x.sym) && date(x.d) && typeof x.kind === 'string').slice(0, 100)
     .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
-  return { v: 1, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  return { v: 1, hide: o?.hide === true, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -881,6 +881,9 @@ const FILING_KINDS = [
   [/annual general meeting|\bagm\b/i, 'AGM'], [/merger|amalgamation|acquisition|demerger/i, 'Merger / acquisition'], [/credit rating/i, 'Credit rating'],
 ]
 const FILING_NOISE = /newspaper|trading window|74\s*\(5\)|loss of share|duplicate share|compliances?-certificate|investor (meet|presentation)|analyst/i
+/** "Hide amounts": rupee figures in a message (an alert from the job) become ₹ ••••; Portfolio.mask's twin. */
+const MASK = '₹ ••••'
+const maskMsg = (s, hide) => hide ? String(s ?? '').replace(/[−+-]?₹\s?[0-9][0-9,]*(\.[0-9]+)?/g, MASK) : s
 const filingKind = (text) => FILING_NOISE.test(text || '') ? null : FILING_KINDS.find(([re]) => re.test(text || ''))?.[1] || null
 
 // ---- fundamentals: screener.in's public company page (the web app's Fundamentals / Financials /
@@ -1222,4 +1225,4 @@ function dhanRows(j) {
   }).filter((r) => r.name && r.qty > 0)
 }
 
-if (typeof module !== 'undefined') module.exports = { dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

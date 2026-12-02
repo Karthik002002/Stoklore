@@ -17,6 +17,8 @@ const errState = (e) => `<div class="state">${esc(e?.message || e)}</div>`
 const svg = (p) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`
 const I = {
   back: svg('<path d="M15 18l-6-6 6-6"/>'),
+  eye: svg('<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeOff: svg('<path d="M17.9 17.9A10.4 10.4 0 0 1 12 20c-7 0-11-8-11-8a19.5 19.5 0 0 1 5.1-5.9M9.9 4.2A9.6 9.6 0 0 1 12 4c7 0 11 8 11 8a19.6 19.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2"/><path d="M1 1l22 22"/>'),
   refresh: svg('<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>'),
   markets: svg('<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>'),
   sectors: svg('<rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/>'),
@@ -1281,9 +1283,13 @@ const pfName = (id) => portfolio().portfolios.find((p) => p.id === id)?.name || 
 const selPf = () => { const pf = portfolio(); if (hd.sel !== 'all' && !pf.portfolios.some((p) => p.id === hd.sel)) hd.sel = 'all'; return hd.sel }
 /** Values for the portfolio on screen (hd.val is always every portfolio - the feed card, the widget's view). */
 const shownVal = () => !hd.val ? null : selPf() === 'all' ? hd.val : valuePortfolio(inPortfolio(portfolio().holdings, hd.sel), priceOf)
-const inr = (v, d = 0) => v == null || Number.isNaN(v) ? '—' : `${v < 0 ? '−' : ''}₹${fmt(Math.abs(v), d)}`
-const sinr = (v) => v == null ? '—' : `${v >= 0 ? '+' : ''}${inr(v)}`
-const qtyText = (q) => Number.isInteger(q) ? q.toLocaleString('en-IN') : fmt(q, 3)
+// "Hide amounts" (portfolio.json hide): every rupee figure of your own and every quantity shows as •••• -
+// percentages stay. These three are only used for holdings figures; market prices use fmt directly.
+const hidden = () => !!hd.pf?.hide
+const inr = (v, d = 0) => v == null || Number.isNaN(v) ? '—' : hidden() ? MASK : `${v < 0 ? '−' : ''}₹${fmt(Math.abs(v), d)}`
+const sinr = (v) => v == null ? '—' : hidden() ? '••••' : `${v >= 0 ? '+' : ''}${inr(v)}`
+const qtyText = (q) => hidden() ? '••' : Number.isInteger(q) ? q.toLocaleString('en-IN') : fmt(q, 3)
+const eyeBtn = () => `<button class="icon${hidden() ? ' on' : ''}" data-h="hide" aria-label="${hidden() ? 'Show amounts' : 'Hide amounts'}">${hidden() ? I.eyeOff : I.eye}</button>`
 function portfolio() {
   if (!hd.pf) {
     let raw = null
@@ -1332,7 +1338,7 @@ async function priceHoldings(force) {
 }
 
 function holdingsScreen() {
-  setTop({ title: 'Holdings', small: 'On this phone only', right: `<button class="icon" data-push="search" aria-label="Search">${I.search}</button><button class="icon" data-h="add" aria-label="Add a stock">${I.plus}</button>${refreshBtn()}` })
+  setTop({ title: 'Holdings', small: 'On this phone only', right: `${eyeBtn()}<button class="icon" data-push="search" aria-label="Search">${I.search}</button><button class="icon" data-h="add" aria-label="Add a stock">${I.plus}</button>${refreshBtn()}` })
   current.refresh = loadHoldings
   renderHoldings(); loadHoldings(); endIntro()
 }
@@ -1492,7 +1498,7 @@ function renderHoldings() {
     <div class="sec">Holdings<span class="act"><select class="sel" data-sort="hsort">${H_SORTS.map(([k, l]) => `<option value="${k}"${k === hd.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></span></div>
     <div class="panel">${rows.map((r) => {
       const held = heldFor(r.date)
-      return `<button class="li" data-h="hold:${esc(r.id)}"><div class="grow"><div class="t1">${r.kind === 'mf' ? '<span class="pill" style="margin:0 4px 0 0">MF</span>' : ''}${esc(r.kind === 'mf' ? r.name : r.sym)} <span class="mute" style="font-weight:400">${qtyText(r.qty)} × ${r.avg != null ? `₹${fmt(r.avg)}` : '—'}</span></div>
+      return `<button class="li" data-h="hold:${esc(r.id)}"><div class="grow"><div class="t1">${r.kind === 'mf' ? '<span class="pill" style="margin:0 4px 0 0">MF</span>' : ''}${esc(r.kind === 'mf' ? r.name : r.sym)} <span class="mute" style="font-weight:400">${qtyText(r.qty)} × ${r.avg != null ? inr(r.avg, 2) : '—'}</span></div>
         <div class="t2">${multi && selPf() === 'all' ? `${esc(pfName(r.pf))} · ` : ''}${esc(r.name)}${held ? ` · ${held.text}${held.long ? ' <span class="pill">LT</span>' : ''}` : ''}</div></div>
         <div class="r"><div class="b">${r.value != null ? inr(r.value) : '—'}</div><div class="t2">${r.pnl != null ? `<span class="${pctClass(r.pnl)}">${sinr(r.pnl)}</span>` : ''}${r.dayPct != null ? ` · ${pctSpan(r.dayPct)}` : ''}</div></div></button>`
     }).join('')}</div>
@@ -1502,7 +1508,7 @@ function renderHoldings() {
     <div class="panel">${pf.alerts.length ? pf.alerts.map((a) => `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(ALERT_TEXT(a))}</div><div class="t2">${alertStatus(a, astate[a.id])} · ${a.repeat ? 'every time' : 'once'}</div></div><button class="pill" data-h="adel:${esc(a.id)}">remove</button></div>`).join('')
       : '<div class="state" style="padding:16px">No alerts. Add one: "tell me if my holdings fall to ₹1,08,000", "TCS crosses ₹3,500", "Nifty BeES leaves ₹260–₹290", "any stock down 5% today".</div>'}</div>
     ${pf.alerts.length ? checkNote(st) : ''}
-    ${(st.log || []).length ? `<div class="note" style="padding-top:6px">Last alert: ${esc(st.log.at(-1).msg)} (${ago(st.log.at(-1).t)})</div>` : ''}
+    ${(st.log || []).length ? `<div class="note" style="padding-top:6px">Last alert: ${esc(maskMsg(st.log.at(-1).msg, hidden()))} (${ago(st.log.at(-1).t)})</div>` : ''}
     <div class="sec">Notifications</div>
     <div class="btnrow"><div class="seg full">${NOTIFY.map(([k, l]) => `<button data-h="notify:${k}" class="${notify === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
     <div class="panel"><div class="li"><div class="grow"><div class="t1">${perm === 'on' ? 'Notifications are on' : 'Notifications are off for Stoklore'}</div>
@@ -1574,7 +1580,7 @@ function holdSheet(id) {
   const held = heldFor(r.date)
   hd.del = null
   $('sheet').innerHTML = `<h3>${esc(r.kind === 'mf' ? r.name : r.sym)}</h3><div class="mute">${esc(r.kind === 'mf' ? 'Mutual fund' : r.name)}</div>
-    <div class="kv2"><span>${r.kind === 'mf' ? 'Units' : 'Quantity'}</span><span>${qtyText(r.qty)}</span><span>Buy price</span><span>${r.avg != null ? `₹${fmt(r.avg)}` : '—'}</span>
+    <div class="kv2"><span>${r.kind === 'mf' ? 'Units' : 'Quantity'}</span><span>${qtyText(r.qty)}</span><span>Buy price</span><span>${r.avg != null ? inr(r.avg, 2) : '—'}</span>
     <span>Invested</span><span>${inr(r.invested)}</span><span>Price</span><span>${r.price != null ? `₹${fmt(r.price)}` : '—'}</span>
     <span>Value</span><span>${inr(r.value)}</span><span>P&amp;L</span><span class="${pctClass(r.pnl)}">${r.pnl != null ? `${sinr(r.pnl)} (${pctText(r.pnlPct)})` : '—'}</span>
     <span>Today</span><span class="${pctClass(r.day)}">${r.day != null ? `${sinr(r.day)} (${pctText(r.dayPct)})` : '—'}</span>
@@ -1793,7 +1799,7 @@ function renderReview() {
     ${portfolio().portfolios.length > 1 ? `<div class="fxh" style="padding:0 10px">Into portfolio</div><div class="chips">${portfolio().portfolios.map((p) => `<button data-h="rpf:${esc(p.id)}" class="${rv.pf === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}
     ${inPortfolio(portfolio().holdings, rv.pf).length ? `<div class="btnrow"><div class="seg full"><button data-h="rmode:add" class="${rv.mode === 'add' ? 'on' : ''}">Add to ${esc(pfName(rv.pf))}</button><button data-h="rmode:replace" class="${rv.mode === 'replace' ? 'on' : ''}">Replace ${esc(pfName(rv.pf))}</button></div></div>` : ''}
     <div class="panel">${rv.rows.map((r) => `<button class="li" data-h="rrow:${r.i}"${r.status === 'drop' ? ' style="opacity:.45"' : ''}>${icon[r.status]}
-      <div class="grow"><div class="t1">${esc(r.name)} <span class="mute" style="font-weight:400">${qtyText(r.qty)} × ${r.avg != null ? `₹${fmt(r.avg)}` : '—'}</span></div>
+      <div class="grow"><div class="t1">${esc(r.name)} <span class="mute" style="font-weight:400">${qtyText(r.qty)} × ${r.avg != null ? inr(r.avg, 2) : '—'}</span></div>
       <div class="t2">${r.sym ? `${esc(r.sym)} · ${esc(r.label || '')}` : r.status === 'wait' ? 'matching…' : 'no match - tap to pick'}</div></div>
       <span class="pill" data-h="rdrop:${r.i}">${r.status === 'drop' ? 'keep' : 'skip'}</span></button>`).join('')}</div>
     <div class="btnrow" style="padding-top:10px"><button class="btn" data-h="rcancel">Cancel</button><button class="btn primary" data-h="rsave"${!ready || waiting ? ' disabled' : ''}>${waiting ? 'Matching…' : `Save ${ready} holdings`}</button></div>`
@@ -2063,7 +2069,7 @@ window.onTestAlerts = (json) => {
     <div class="panel" style="margin:8px 0">${r.alerts.map((x) => {
       const a = pf.alerts.find((y) => y.id === x.id)
       return `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(a ? ALERT_TEXT(a) : x.id)}</div><div class="t2" style="white-space:normal">${x.fired.length
-        ? x.fired.slice(0, 4).map((f) => `${f.move > 0 ? '+' : ''}${f.move}%: ${esc(f.msg)}`).join('<br>') + (x.fired.length > 4 ? `<br>… ${x.fired.length - 4} more` : '')
+        ? x.fired.slice(0, 4).map((f) => `${f.move > 0 ? '+' : ''}${f.move}%: ${esc(maskMsg(f.msg, hidden()))}`).join('<br>') + (x.fired.length > 4 ? `<br>… ${x.fired.length - 4} more` : '')
         : 'Not reached in a ±15% swing (or a holding has no price yet)'}</div></div></div>`
     }).join('')}</div><div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
   $('sheet').classList.add('on', 'big')
@@ -2165,6 +2171,12 @@ function holdTap(el) {
       if (window.Native && Native.notifyState() !== 'on') { toast('Allow notifications first'); return Native.requestNotify() }
       toast('Pricing your holdings…'); return window.Native?.checkNow()
     case 'battery': return window.Native?.openBattery()
+    case 'hide': { // the eye on Holdings / Settings: amounts <-> percentages only, here, in widgets and notifications
+      const on = !pf.hide
+      savePortfolio({ ...pf, hide: on }); toast(on ? 'Amounts hidden - percentages only, also in widgets and notifications' : 'Amounts shown')
+      if (current.name === 'holdings') { holdingsScreen(); return }
+      return current.name === 'settings' ? renderSettings() : route()
+    }
   }
 }
 
@@ -2231,11 +2243,14 @@ function renderSettings() {
       <button class="pill" data-act="tpl-use" data-v="${esc(t.id)}">use</button>${t.builtin ? '' : `<button class="pill" data-act="tpl-del" data-v="${esc(t.id)}">remove</button>`}</div>`).join('')}</div>
     <div class="note" style="padding-top:6px">Save your own from the Feed's filter (funnel) - "Save these choices as a template". ★ = yours.</div>
 
-    <div class="sec" id="set-privacy">Privacy &amp; widget</div>
-    <div class="panel"><div class="li"><div class="grow"><div class="t1">App lock ${lock === 'on' ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
+    <div class="sec" id="set-privacy">Privacy &amp; widgets</div>
+    <div class="panel"><div class="li"><div class="grow"><div class="t1">Hide amounts ${hidden() ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
+      <div class="t2" style="white-space:normal">Percentages only: your holdings value, P&amp;L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Also the eye on Holdings.</div></div>
+      <button class="pill" data-h="hide">${hidden() ? 'show' : 'hide'}</button></div>
+      <div class="li"><div class="grow"><div class="t1">App lock ${lock === 'on' ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
       <div class="t2" style="white-space:normal">${lock === 'unavailable' ? 'Set a screen lock (PIN, pattern or fingerprint) on the phone first' : 'Fingerprint, face or your screen lock when Stoklore opens, and after 30 seconds away. Hides the app in the recent-apps preview.'}</div></div>
       ${lock === 'unavailable' ? '' : `<button class="pill" data-act="lock" data-v="${lock === 'on' ? '0' : '1'}">${lock === 'on' ? 'turn off' : 'turn on'}</button>`}</div></div>
-    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today) and <b>Watchlist</b> (five watched stocks, price and today's %). They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
+    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %) and <b>Recent alerts</b>. They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
 
     <div class="sec" id="set-data">Data</div>
     <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="restore">Restore backup</button></div>

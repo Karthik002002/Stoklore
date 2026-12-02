@@ -244,6 +244,12 @@ public class PortfolioCheck {
             ok(st3[0] == 100 + n - 2 && st3[1] == 50 + (n - 1 - 365) && st3[2] == 10, "stats: " + Arrays.toString(st3));
         }
 
+        // hide amounts: rupees masked in notifications and widgets, percentages kept
+        eq(Portfolio.mask("Holdings ₹1,07,900 — below your ₹1,08,000", true), "Holdings ₹ •••• — below your ₹ ••••", "mask: levels");
+        eq(Portfolio.mask("Down −₹5,000.50 today (−1.2%)", true), "Down ₹ •••• today (−1.2%)", "mask: signed, % kept");
+        eq(Portfolio.mask("Holdings ₹1,07,900", false), "Holdings ₹1,07,900", "mask off");
+        eq(Portfolio.mask(Portfolio.signed(-1234), true), Portfolio.MASK, "mask: signed() output");
+
         // backup encryption: round trip, wrong passphrase, tampering, a fresh IV each time
         try {
             byte[] salt = Seal.salt(), key = Seal.key("correct horse", salt);

@@ -32,11 +32,13 @@ public class HoldingsWidget extends AppWidgetProvider {
             v.setTextColor(R.id.w_day, 0xff7d848d);
         } else {
             double day = st.optDouble("lastDay", 0), pnl = st.optDouble("lastPnl", 0);
-            v.setTextViewText(R.id.w_value, Portfolio.inr(st.optDouble("lastValue", 0)));
-            v.setTextViewText(R.id.w_day, Portfolio.signed(day) + " (" + Portfolio.pct(st.optDouble("lastDayPct", 0)) + ") today");
+            boolean hide = pf.optBoolean("hide"); // "Hide amounts": percentages only
+            String dayPct = Portfolio.pct(st.optDouble("lastDayPct", 0)), pnlPct = Portfolio.pct(st.optDouble("lastPnlPct", 0));
+            v.setTextViewText(R.id.w_value, hide ? Portfolio.MASK : Portfolio.inr(st.optDouble("lastValue", 0)));
+            v.setTextViewText(R.id.w_day, (hide ? dayPct : Portfolio.signed(day) + " (" + dayPct + ")") + " today");
             v.setTextColor(R.id.w_day, day >= 0 ? 0xff2ebd85 : 0xffef5350);
             String when = DateTimeFormatter.ofPattern("d MMM, HH:mm").format(Instant.ofEpochMilli(st.optLong("lastAt")).atZone(PortfolioJob.IST));
-            v.setTextViewText(R.id.w_meta, "P&L " + Portfolio.signed(pnl) + " (" + Portfolio.pct(st.optDouble("lastPnlPct", 0)) + ") · " + when);
+            v.setTextViewText(R.id.w_meta, "P&L " + (hide ? pnlPct : Portfolio.signed(pnl) + " (" + pnlPct + ")") + " · " + when);
         }
         Intent open = new Intent(c, MainActivity.class).putExtra("route", "holdings").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         v.setOnClickPendingIntent(R.id.w_root, PendingIntent.getActivity(c, 7, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));

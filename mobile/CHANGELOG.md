@@ -17,7 +17,17 @@ Not every build is released: builds go to the phone; a release is a deliberate `
 - **Encrypted backups:** Settings → Data & backup → Encrypt backups. Exported and auto-backup files are locked with your passphrase (AES-256), which restoring asks for. A forgotten passphrase can't be recovered.
 - **New alerts:** a new 52-week high or low, and a volume spike (for example 3× the 20-day average). Each can watch one stock or every holding and watched stock, and each stock is reported once a day.
 - **Coming up:** board meetings, results, record dates and AGMs that your stocks' filings announce, listed by date on Holdings, with a reminder the evening before.
-- **More home-screen widgets:** Today (a small 1×1: today's % and ₹), Movers (your five holdings that moved most today) and Watchlist (five watched stocks with price and today's %). Tap a row to open that stock.
+- **Hide amounts:** the eye on Holdings (or Settings → Privacy) switches to percentages only. Your holdings value, P&L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Market prices and every % stay.
+- **More home-screen widgets:**
+  - Today (a small 1×1: today's %, plus ₹ unless hidden);
+  - Movers (your five holdings that moved most today);
+  - Watchlist (five watched stocks);
+  - Indices (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX);
+  - Sectors (today's best three and worst two);
+  - Portfolios (each one's value and today's %);
+  - Recent alerts.
+
+  Tap a row to open what it shows.
 - **Broker sync:** fetch your holdings from your broker's API with an access token you create (one broker so far). The token stays in the app's private storage, never in a backup, and is only sent to the broker. Sync opens the usual review and replaces that portfolio. Holdings whose quantity didn't change keep their buy history; this also applies to any "Replace" import.
 
 ## 3.4

@@ -1,5 +1,5 @@
-// Reports (#/reports/<tab>) and the holding actions behind them: splits / bonuses, dividends. Loaded after
-// app.js and uses its helpers (portfolio, savePortfolio, setTop, toast, the sheet). Taps are data-r="what:arg".
+// Reports (#/reports/<tab>) and the holding actions behind them: splits / bonuses, dividends. Loaded BEFORE
+// app.js (whose last lines open the first screen, which may be Holdings) - only functions here, which use app.js's helpers when called (portfolio, savePortfolio, setTop, toast, the sheet). Taps are data-r="what:arg".
 
 const RTABS = [['returns', 'Returns'], ['tax', 'Tax'], ['dividends', 'Dividends'], ['actions', 'Splits & bonuses']]
 const rp = { tab: 'returns', form: null, fy: null, nifty: undefined } // nifty: undefined = not loaded, null = unavailable
@@ -70,7 +70,7 @@ function taxHtml() {
   const st = sum((x) => !x.long), lt = sum((x) => x.long), t = taxOn(st, lt)
   const lots = openLots(mine(pf.holdings), priceOf, todayIST()), ust = lots.filter((l) => !l.long).reduce((a, l) => a + l.gain, 0), ult = lots.filter((l) => l.long).reduce((a, l) => a + l.gain, 0)
   const hv = harvest(lots, t), years = [cur, cur - 1, cur - 2].filter((y) => y === cur || pf.sells.some((x) => fyOf(x.d) === y))
-  const lotLine = (l, extra) => `<button class="li" data-h="hold:${esc(l.id)}"><div class="grow"><div class="t1">${esc(l.sym)} · ${qtyText(l.q)} @ ₹${fmt(l.p)}</div><div class="t2">${l.d ? `bought ${dayText(l.d)}` : 'buy date unknown'}${extra ? ` · ${extra}` : ''}</div></div><div class="r b ${pctClass(l.gain)}">${sinr(l.gain)}</div></button>`
+  const lotLine = (l, extra) => `<button class="li" data-h="hold:${esc(l.id)}"><div class="grow"><div class="t1">${esc(l.sym)} · ${qtyText(l.q)} @ ${inr(l.p, 2)}</div><div class="t2">${l.d ? `bought ${dayText(l.d)}` : 'buy date unknown'}${extra ? ` · ${extra}` : ''}</div></div><div class="r b ${pctClass(l.gain)}">${sinr(l.gain)}</div></button>`
   return `<div class="chips">${years.map((y) => `<button data-r="fy:${y}" class="${y === fy ? 'on' : ''}">${fyLabel(y)}</button>`).join('')}</div>
     <div class="panel hsum"><div class="fk">Estimated tax on sales · ${fyLabel(fy)}</div><div class="fbig">${inr(t.tax)}</div>
     <div class="kv">${kvHtml([['Short-term gains', `<span class="${pctClass(st)}">${sinr(st)}</span>`], ['Long-term gains', `<span class="${pctClass(lt)}">${sinr(lt)}</span>`],
@@ -82,7 +82,7 @@ function taxHtml() {
     ${hv.soon.length ? `<div class="sec">Long term soon<span class="act mute">20% → 12.5%</span></div><div class="panel">${hv.soon.map((l) => lotLine(l, `long term in ${l.toLong} day${l.toLong === 1 ? '' : 's'}`)).join('')}</div>` : ''}` : ''}
     <div class="sec">Sales · ${fyLabel(fy)}</div><div class="panel">${rows.length ? mine(pf.sells).filter((x) => fyOf(x.d) === fy).sort((a, b) => b.d.localeCompare(a.d)).map((x) => {
       const g = realised([x], fy).reduce((a, r) => a + (r.gain || 0), 0)
-      return `<div class="li"><div class="grow"><div class="t1">${esc(x.kind === 'mf' ? x.name : x.sym)} · ${qtyText(x.q)} @ ₹${fmt(x.p)}</div><div class="t2">${dayText(x.d)}${x.buys.some((b) => !b.d) ? ' · a buy date unknown: counted short term' : ''}</div></div>
+      return `<div class="li"><div class="grow"><div class="t1">${esc(x.kind === 'mf' ? x.name : x.sym)} · ${qtyText(x.q)} @ ${inr(x.p, 2)}</div><div class="t2">${dayText(x.d)}${x.buys.some((b) => !b.d) ? ' · a buy date unknown: counted short term' : ''}</div></div>
         <div class="r"><div class="b ${pctClass(g)}">${sinr(g)}</div><button class="pill" data-r="sundo:${esc(x.id)}">${rp.del === x.id ? 'tap again' : 'undo'}</button></div></div>`
     }).join('') : '<div class="state" style="padding:16px">No sales recorded this year. Sell from a holding\'s card (or "Record a sale") and the gain is worked out from your oldest shares first, as the tax rules do.</div>'}</div>
     <div class="note">Estimate for listed shares and equity funds at the Budget 2024 rates (short term 20%, long term 12.5% above ₹1.25 lakh a year), before cess and surcharge. Debt funds, F&amp;O and intraday aren't covered; after a bonus the app spreads the cost over all shares like brokers do, while for tax the bonus shares cost nothing. Not tax advice - check with your CA before acting.</div>`
@@ -154,7 +154,7 @@ function actionsHtml() {
     <div class="btnrow"><button class="btn primary" data-r="pick:act">+ Apply a split / bonus</button></div>
     <div class="sec">Applied</div><div class="panel">${acts.length ? [...acts].reverse().map((x) => {
       const undo = x.prev && newest.get(`${x.pf}|${x.sym}`) === x.id && pf.holdings.some((h) => h.id === holdingId(x.pf, x.sym))
-      return `<div class="li"><div class="grow"><div class="t1">${esc(x.sym)} · ${esc(ACTION_TEXT(x))}</div><div class="t2">${dayText(x.d)}${x.prev ? ` · was ${qtyText(x.prev.qty)} × ${x.prev.avg != null ? `₹${fmt(x.prev.avg)}` : '—'}` : ''}</div></div>
+      return `<div class="li"><div class="grow"><div class="t1">${esc(x.sym)} · ${esc(ACTION_TEXT(x))}</div><div class="t2">${dayText(x.d)}${x.prev ? ` · was ${qtyText(x.prev.qty)} × ${x.prev.avg != null ? inr(x.prev.avg, 2) : '—'}` : ''}</div></div>
         ${undo ? `<button class="pill" data-r="undo:${esc(x.id)}">${rp.del === x.id ? 'tap again' : 'undo'}</button>` : ''}</div>`
     }).join('') : '<div class="state" style="padding:16px">None applied.</div>'}</div>`
 }
@@ -179,14 +179,14 @@ function actionSheet(id, pre = {}) {
 }
 function renderActionSheet() {
   const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = applyAction(h, f.kind, f.a, f.b)
-  $('sheet').innerHTML = `<h3>${esc(h.sym)}: split or bonus</h3><div class="mute">Now ${qtyText(h.qty)} × ${h.avg != null ? `₹${fmt(h.avg)}` : '—'}</div>
+  $('sheet').innerHTML = `<h3>${esc(h.sym)}: split or bonus</h3><div class="mute">Now ${qtyText(h.qty)} × ${h.avg != null ? inr(h.avg, 2) : '—'}</div>
     <div class="fxh">What happened</div><div class="seg full"><button data-r="akind:bonus" class="${f.kind === 'bonus' ? 'on' : ''}">Bonus</button><button data-r="akind:split" class="${f.kind === 'split' ? 'on' : ''}">Split</button></div>
     <div class="fxh">${f.kind === 'bonus' ? 'Free shares for every shares held (e.g. 1 : 1)' : 'Every N shares become M (e.g. ₹10 → ₹2 face value: 1 → 5)'}</div>
     <div style="display:flex;gap:6px;align-items:center">${f.kind === 'bonus'
       ? `<input class="in" id="raa" inputmode="decimal" value="${f.a ?? ''}" placeholder="free"><span class="mute">for every</span><input class="in" id="rab" inputmode="decimal" value="${f.b ?? ''}" placeholder="held">`
       : `<input class="in" id="rab" inputmode="decimal" value="${f.b ?? ''}" placeholder="old"><span class="mute">become</span><input class="in" id="raa" inputmode="decimal" value="${f.a ?? ''}" placeholder="new">`}</div>
     <div class="fxh">Date (ex-date or when the shares arrived)</div><input class="in hin" id="rad" type="date" value="${f.d}">
-    <div class="note" id="rapre" style="padding:8px 0">${after ? `After: <b>${qtyText(after.qty)} × ₹${after.avg != null ? fmt(after.avg) : '—'}</b> - same money in, ${fmt(actionFactor(f.kind, f.a, f.b), 3)}× the shares.${Number.isInteger(after.qty) ? '' : ' Companies pay fractional shares in cash; edit the quantity afterwards if needed.'}` : 'Type the ratio to see the result.'}</div>
+    <div class="note" id="rapre" style="padding:8px 0">${after ? `After: <b>${qtyText(after.qty)} × ${after.avg != null ? inr(after.avg, 2) : '—'}</b> - same money in, ${fmt(actionFactor(f.kind, f.a, f.b), 3)}× the shares.${Number.isInteger(after.qty) ? '' : ' Companies pay fractional shares in cash; edit the quantity afterwards if needed.'}` : 'Type the ratio to see the result.'}</div>
     <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-r="asave">Apply</button></div>`
 }
 function readActionForm() { const f = rp.form; f.a = parseNum($('raa')?.value); f.b = parseNum($('rab')?.value); f.d = $('rad')?.value || f.d }
@@ -342,7 +342,7 @@ document.addEventListener('input', (e) => {
   if ((t.id === 'raa' || t.id === 'rab') && rp.form) {
     readActionForm()
     const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = h && applyAction(h, f.kind, f.a, f.b), box = $('rapre')
-    if (box) box.innerHTML = after ? `After: <b>${qtyText(after.qty)} × ₹${after.avg != null ? fmt(after.avg) : '—'}</b> - same money in, ${fmt(actionFactor(f.kind, f.a, f.b), 3)}× the shares.` : 'Type the ratio to see the result.'
+    if (box) box.innerHTML = after ? `After: <b>${qtyText(after.qty)} × ${after.avg != null ? inr(after.avg, 2) : '—'}</b> - same money in, ${fmt(actionFactor(f.kind, f.a, f.b), 3)}× the shares.` : 'Type the ratio to see the result.'
   }
   if (['sq', 'sp', 'sd'].includes(t.id) && rp.form) sellPreview()
   if (t.id === 'rdps' && rp.form) {

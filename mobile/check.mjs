@@ -209,7 +209,7 @@ assert.equal(L.heldFor('2026-11-01', Date.parse('2026-11-26T12:00:00+05:30')).lo
 const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '8345' }, { sym: 'bad sym!', qty: 1 }, { sym: 'X', qty: -1 }, { sym: 'Y', qty: 1, avg: 'x' }],
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
-assert.deepEqual(L.cleanPortfolio(null), { v: 1, updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
+assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
 // portfolios: main always there, unknown / bad ids fold into main, same stock in two portfolios kept apart
 const mp = L.cleanPortfolio({ portfolios: [{ id: 'fam', name: 'Family' }, { id: 'BAD ID', name: 'x' }, { id: 'main', name: 'Mine' }],
   holdings: [{ sym: 'TCS', qty: 1, pf: 'fam' }, { sym: 'TCS', qty: 2 }, { sym: 'INFY', qty: 3, pf: 'gone' }],
@@ -383,4 +383,8 @@ assert.deepEqual(L.dhanRows([{ exchange: 'ALL', tradingSymbol: 'TCS', isin: 'INE
   { tradingSymbol: 'IDEA', totalQty: 0, avgCostPrice: 8 }, { tradingSymbol: 'NIFTYBEES', dpQty: 5, t1Qty: '2', avgCostPrice: 0 }]),
   [{ name: 'TCS', sym: 'TCS', isin: 'INE467B01029', qty: 10, avg: 3450.5 }, { name: 'NIFTYBEES', sym: 'NIFTYBEES', isin: null, qty: 7, avg: null }])
 assert.deepEqual(L.dhanRows({ errorCode: 'DH-901' }), []); assert.deepEqual(L.dhanRows(null), [])
+// hide amounts: the flag survives the file; messages masked like the job does
+assert.equal(L.cleanPortfolio({ hide: true }).hide, true); assert.equal(L.cleanPortfolio({ hide: 'yes' }).hide, false)
+assert.equal(L.maskMsg('Holdings ₹1,07,900 — below your ₹1,08,000 (−1.2%)', true), 'Holdings ₹ •••• — below your ₹ •••• (−1.2%)')
+assert.equal(L.maskMsg('Down −₹5,000.50', true), 'Down ₹ ••••'); assert.equal(L.maskMsg('₹5', false), '₹5')
 console.log('mobile/check.mjs: all passed')

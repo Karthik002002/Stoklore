@@ -9,6 +9,8 @@ State as of 2026-12-01, app version **3.5** (versionCode 3050000), on branch `fe
 - 52-week high / low and volume-spike alerts.
 - Dhan sync with the user's own token.
 - Encrypted backups.
+- Eight home-screen widgets.
+- Hide amounts (percentages only, in the app, the widgets and the notifications).
 
 3.4: alerts rebuilt (metric + mode: above / below / cross up / down / either / enter / leave a zone, re-arm margins, checked on opening Holdings too, test button), auto-backup to a user-picked folder with restore after reinstall, a development-build notice on the update card, a frosted-glass credit card on Settings → About. 3.3: author signature card on Settings → About. 3.2: TradingView-style heatmap, full-screen zoomable sectors, reopen last screen, job permission fix. 3.0: Excel import, every broker's export format, sector map charts. 2.9: multiple portfolios, broker CSV fixes (Dhan), native file reading / share-to-app, crash recorder. Before that 2.3: CAS PDF import (password-protected, on the phone), mutual funds, ETFs by symbol, watchlist, filings alerts, app lock, home-screen widget.
 

@@ -1371,9 +1371,19 @@ git config core.hooksPath .githooks
 
 The same hook blocks a commit when:
 
-- **malware patterns** are staged — the ones this repo was attacked with: a file named
-  `init` run from npm scripts, a `.orc` "font", a `.vscode/tasks.json`, code hidden past a long
-  run of spaces or in obfuscator-style loops, or `.env` dropped from `.gitignore`
+- **malware** is staged. [`scripts/malware_scan.py`](scripts/malware_scan.py) checks only what the commit adds,
+  for two kinds of sign:
+  - **This repo's own attack:** a file named `init` run from npm scripts, a `.orc` "font", a
+    `.vscode/tasks.json`, or code hidden past a long run of spaces or in obfuscator-style loops.
+  - **Generic planted-code signs:**
+    - invisible or bidi ("Trojan Source") characters;
+    - `eval` / `exec` of a decoded string, or long escaped / base64 blobs;
+    - `curl | sh`;
+    - a new npm install-time script, or a dependency pulled from a URL or git instead of the registry;
+    - a new binary, or a file made executable.
+
+  It also blocks the commit if `.env` is dropped from `.gitignore`. Run
+  `python3 scripts/malware_scan.py --self-test` to see that every rule fires.
 - **`npm audit`** finds a high/critical advisory in `frontend/` (every commit, ~1s, needs network)
 - **`pip-audit`** finds a vulnerable Python package — only when `requirements.txt` is staged,
   since it takes about a minute. Install it once with `.venv/bin/pip install pip-audit`; without
@@ -1384,9 +1394,14 @@ The same hook blocks a commit when:
 ### CI pipeline
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every pull request and every push to
-`main`. It builds and publishes nothing. Six jobs:
+`main`. It builds and publishes nothing. Eight jobs:
 
-- **security** — the same malware patterns as the hook, over the whole tree, so a push that skipped the hook is still caught
+- **security** — the hook's malware scanner on everything a change adds, plus a sweep of the whole tree, so a push that skipped the hook is still caught. It first runs the scanner's self-test
+- **dependencies** — known-malicious packages, from two databases:
+  - GitHub's dependency review: packages a PR adds or upgrades that have malware or high-severity advisories.
+  - [OSV-Scanner](https://github.com/google/osv-scanner): `MAL-` entries from the OpenSSF malicious-packages feed, across both lockfiles. A pinned release, checked against its SHA-256.
+  - Malware fails the job; plain vulnerabilities only warn.
+- **antivirus** — ClamAV signatures over the files a change adds or modifies, binaries included
 - **audit** — `npm audit` and `pip-audit`. Reported but not blocking: a new advisory can land at any time, and its fix is often only days old
 - **frontend** — typecheck, lint (errors fail), every `src/lib/*.selfcheck.*`, the production build, and Biome format on the files a PR changes
 - **python** — every `tests/*.selfcheck.py` plus the `app.core` self-checks. There is no database: the checks stub it

@@ -57,7 +57,8 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - **Portfolios** (per-portfolio totals, `pfTotals`).
   - **Recent alerts**.
 
-  **Hide amounts** (`hide` in portfolio.json) switches the app, the widgets and the notifications to percentages
+  **Hide amounts** has two switches: `hide` (portfolio, plus widgets and notifications) and `hideNw` (the net worth view,
+  rendered under `withMask('nw', …)`). Each switches to percentages
   only: rupee figures become ₹ •••• (`Portfolio.mask` / `maskMsg`).
   v2.4–2.9: **multiple portfolios** (yours, family's, a strategy's: a switcher on Holdings with an
   **All** view, add / rename / delete under "+ / manage", imports and additions go into the chosen one,
@@ -73,7 +74,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - Gold is pegged to the gold ETF's close at entry (`ref`).
   - The view gives an asset-class split, and mutual funds are classed by name (`holdingClass`). It includes the liquid total, and
     "update?" marks a stale balance after 120 days (`netWorth`, `assetValue` in `lib.js`).
-  - A Holdings card and the first Reports tab.
+  - A **Portfolio | Net worth** switch at the top of Holdings (`holdings.view`), and the first Reports tab.
   - Monthly contributions (`sip: { amt, day, from }`) and one-time ones (`adds`). Each amount after the balance date
     compounds from its own day, and gold keeps its own reference price (`dueContributions`).
   - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
@@ -82,6 +83,29 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
 
   The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
   (`imported`).
+  **Projection** (`assets/projection.js`, engine `projectPlan` in `lib.js`, `#/projection` from Net worth): yearly
+  steps from `projectionStart` (holdings by class, rate items apart, loans with rate and EMI).
+  - **Growth:** each class compounds at its expected return. In Range mode the yearly return is lognormal around the
+    expectation (seeded mulberry32, 2,000 paths, 10th / 50th / 90th percentiles; classes are independent - no
+    correlation). Crash test replays the real Nifty years (`CRASHES`).
+  - **Contributions:** they rise by the step-up and earn half the year's return in their first year. PPF is capped at
+    ₹1.5 lakh a year, with the excess going to debt.
+  - **Spending:** goals are spent from free money (PPF / EPF are locked for retirement). Retirement draws from everything
+    spendable, and property is never sold.
+  - **Outputs:** FI is judged on spendable money; `sipFor` bisects the SIP that reaches a target. The plan is saved in
+    `portfolio.json` `plan` (`cleanPlan`).
+  - `check.mjs` hand-checks each rule, including the lognormal median against theory.
+  **Privacy** (Settings → Privacy & widgets): **What leaves this phone** renders `NETWORK` in `lib.js` (host, purpose,
+  what the request carries, and how: fetched / loaded by the web view / only on a tap) plus `NEVER_SENT`. `check.mjs`
+  asserts that its fetched hosts equal `Http.HOSTS`, from which the unused `dhan.co` was dropped. **Network activity**
+  reads `netlog.tsv` (via `Native.netLog`). `Http.note` logs host, time, status and source for every request:
+  the screens, the job, and web-view loads through `shouldInterceptRequest`. It keeps the newest 400 and never
+  records a path or query. **Erase everything** (`Native.eraseAll`, with a second tap within 8 s) deletes the app's
+  files and prefs and cancels the job; the page clears its storage and reloads.
+  **Watchlists** (`assets/watchlists.js`): named lists live in `portfolio.json` `watchlists`, and each `watch` entry has
+  `lists` (a stock can be in several; old files land in the main list). Markets shows them at the top with chips
+  and live prices: ET's feed, plus Moneycontrol daily closes for ETFs (`priceWatch`). The stock page's ☆ and the
+  stock card's **Watchlist** button open the list picker; lists are created, renamed or deleted under "+ / manage".
   **Tax filing**: `schedule112A` writes the ITR's Schedule 112A rows (the form's columns) plus the 111A totals as a
   CSV. `realised` and `openLots` apply grandfathering (`taxCost`: the higher of the cost and the 31 Jan 2018 value,
   capped at the sale price, for long-term buys before 1 Feb 2018). The `fmv` per symbol comes first from

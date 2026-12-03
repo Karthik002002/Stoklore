@@ -39,6 +39,7 @@ public class PortfolioJob extends JobService {
 
     @Override
     public boolean onStartJob(final JobParameters params) {
+        Http.logDir = getFilesDir();
         new Thread(() -> {
             try { run(this, false); } catch (Throwable e) { android.util.Log.w("Stoklore", "job pass failed", e); } // next pass tries again
             try { jobFinished(params, false); } catch (Throwable ignored) { /* already stopped */ }

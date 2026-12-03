@@ -244,6 +244,14 @@ public class PortfolioCheck {
             ok(st3[0] == 100 + n - 2 && st3[1] == 50 + (n - 1 - 365) && st3[2] == 10, "stats: " + Arrays.toString(st3));
         }
 
+        // network log: host, time, status, source only; newest kept; JSON for the privacy screen
+        eq(Http.logLine(5, "a.com\tx", 200, "app"), "5\ta.comx\t200\tapp", "log line: no tabs smuggled in");
+        java.util.List<String> lg = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) lg.add(Http.logLine(i, "h" + i, 200, "background"));
+        eq(String.join(",", Http.trim(lg, 3)), Http.logLine(7, "h7", 200, "background") + "," + Http.logLine(8, "h8", 200, "background") + "," + Http.logLine(9, "h9", 200, "background"), "keeps the newest");
+        eq(Http.logJson(java.util.Arrays.asList(Http.logLine(1, "x.in", -1, "app"), "garbage", "1\ty\tabc\tapp")), "[{\"t\":1,\"host\":\"x.in\",\"status\":-1,\"src\":\"app\"}]", "log JSON, bad lines dropped");
+        ok(!Http.HOSTS.contains("dhan.co") && Http.HOSTS.contains("api.dhan.co"), "allowlist: only hosts the app fetches");
+
         // monthly contributions due (same rule as lib.js dueContributions)
         ok(!Portfolio.sipDue("2026-12-04", 5, "2026-01", false) && Portfolio.sipDue("2026-12-05", 5, "2026-01", false), "sip: due from its day");
         ok(!Portfolio.sipDue("2026-12-20", 5, "2026-01", true), "sip: done / skipped this month");

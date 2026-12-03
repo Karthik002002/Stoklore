@@ -8,8 +8,36 @@ Not every build is released: builds go to the phone; a release is a deliberate `
   - Add what isn't in your demat: bank, FD, EPF, PPF, NPS, gold, property, cash, other, and loans and credit cards (which subtract).
   - FDs, EPF and PPF grow by their rate from the date you enter them; FDs stop at maturity. Gold moves with the gold ETF's price, so you enter it once. Other items stay as entered, with an "update?" mark after 4 months.
   - It shows your live holdings and those items together: the total, loans, the liquid amount, and the split across equity, debt, gold, cash and real estate. Mutual funds count as debt or gold when their name says so.
-  - It's a card on top of Holdings and the first tab in Reports. Nothing is linked and nothing leaves the phone.
+  - Holdings has two clear buttons at the top, **Portfolio** and **Net worth** (the app remembers the one you used last); Net worth is also the first tab in Reports. Nothing is linked and nothing leaves the phone.
   - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
+- **Projection** (Net worth → Projection ›): where your net worth could go.
+  - **Starting point:** today's holdings, net worth items, their monthly contributions and your loans.
+  - **Three views:**
+    - **Range:** 2,000 simulated market paths; the middle path, with a 1-in-10 bad-to-good band.
+    - **Simple:** one line at the expected returns.
+    - **Crash test:** replays the real 2008 or 2020 Nifty years.
+  - **New money:** none, your contributions plus a monthly SIP with a yearly step-up, or income minus expenses split between equity and debt.
+  - **Goals:**
+    - purchases spent in their year, with the chance there's enough;
+    - a target amount by a year, with the SIP that would reach it;
+    - financial independence (25, 30 or 33× a year's expenses);
+    - loans paid down by their EMI, with the month each clears (a freed EMI can be invested).
+  - **Retirement:** contributions stop, and a monthly amount rising with inflation is drawn; see how long it lasts.
+  - **Shown:** today's money or future rupees. Every assumption is editable (return and swing per asset class, inflation).
+  - **Realistic limits:** PPF stops at ₹1.5 lakh a year, and PPF / EPF pay for retirement, not goals along the way.
+  - **Loans:** they take an interest rate and EMI.
+  - Guidance, not a prediction.
+- **Privacy you can check** (Settings → Privacy & widgets):
+  - **What leaves this phone:** every site the app can talk to, what it's for and exactly what the request carries, plus a plain list of what is never sent.
+  - **Network activity:** every request the app actually made (from the screens and the background check), with counts per site for today; host and time only. A host that isn't on the list would show up flagged.
+  - **Erase everything on this phone:** a double-tap wipes holdings, history, settings, the backup passphrase and the broker token. Your backup folder's files stay.
+  - The app no longer has permission for one website it never used.
+- **Better-looking buttons:** tinted surfaces, an accent glow on main actions, a press effect and clearer selected chips. They follow every theme.
+- **Watchlists, as many as you like, on Markets:**
+  - Switch lists with chips and see each stock's live price and today's move.
+  - The ☆ on a stock's page and the new "Watchlist" button on any stock card let you tick which lists a stock is in (one or several), or create a new list on the spot.
+  - Rename or delete lists; deleting one keeps its stocks in your other lists.
+  - Watched stocks still get price alerts, filings and the Watchlist widget.
 - **Capital gains ready for your ITR** (Reports → Tax → Export for ITR):
   - **The export:** a CSV with the year's Schedule 112A rows (long-term, one per sale lot, in the form's column order) and the section 111A short-term totals.
   - **Grandfathering:** shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018. The app bundles that day's real exchange prices for about 3,000 shares (by ISIN); funds use that day's NAV. Shares without an ISIN fall back to a price feed, and the app warns when it does. Any value can be corrected or typed.
@@ -30,7 +58,7 @@ Not every build is released: builds go to the phone; a release is a deliberate `
 - **Encrypted backups:** Settings → Data & backup → Encrypt backups. Exported and auto-backup files are locked with your passphrase (AES-256), which restoring asks for. A forgotten passphrase can't be recovered.
 - **New alerts:** a new 52-week high or low, and a volume spike (for example 3× the 20-day average). Each can watch one stock or every holding and watched stock, and each stock is reported once a day.
 - **Coming up:** board meetings, results, record dates and AGMs that your stocks' filings announce, listed by date on Holdings, with a reminder the evening before.
-- **Hide amounts:** the eye on Holdings (or Settings → Privacy) switches to percentages only. Your holdings value, P&L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Market prices and every % stay.
+- **Hide amounts, separately for Portfolio and Net worth:** each summary has its own labelled "Hide amounts" button (both are also in Settings → Privacy). Portfolio's also covers widgets and notifications. Your holdings value, P&L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Market prices and every % stay.
 - **More home-screen widgets:**
   - Today (a small 1×1: today's %, plus ₹ unless hidden);
   - Movers (your five holdings that moved most today);

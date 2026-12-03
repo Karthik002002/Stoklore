@@ -1,0 +1,215 @@
+// Projection (#/projection): where your net worth could go - from today's real numbers (holdings, net worth
+// items, their monthly contributions, loans) plus a plan (portfolio.json "plan", lib.js cleanPlan). The engine is
+// lib.js projectPlan (tested in check.mjs); this file only draws it. Loaded before app.js, functions only.
+// Taps are data-p="what:arg"; inputs save as you type (data-pf="field").
+
+const pj = { res: null, timer: 0 }
+const plan = () => portfolio().plan
+
+function projectionScreen() {
+  setTop({ title: 'Projection', small: 'Where your net worth could go', back: true, right: refreshBtn() })
+  current.refresh = async (force) => { spin(true); try { await priceHoldings(force) } catch {} rp.gold = await goldPrice(force); spin(false); renderProjection() }
+  renderProjection(); current.refresh(false); endIntro()
+}
+function projectionStartNow() {
+  const v = shownVal()
+  return projectionStart(v ? v.rows : [], mine(portfolio().assets), todayIST(), rp.gold)
+}
+const fmtY = (y) => `${new Date().getFullYear() + y}`
+/** Amounts in today's money (divided by the price level of that year) or in future rupees. */
+const money = (v, row) => inr(plan().real ? v / (row?.priceIdx || 1) : v)
+
+function renderProjection() {
+  if (current.name !== 'projection') return
+  withMask('nw', () => {
+    const p = plan(), start = projectionStartNow(), top = window.scrollY
+    const res = pj.res = projectPlan(p, start, p.mode === 'bands' ? 2000 : 1)
+    const last = res.years.at(-1), startTotal = Object.values(start.classes).reduce((t, v) => t + v, 0) + start.fixed.reduce((t, f) => t + f.value, 0) - start.loans.reduce((t, l) => t + l.value, 0)
+    const growth = last.p50 - startTotal - last.invested
+    const marks = res.years.filter((r) => r.y % 5 === 0 || r.y === p.years)
+    view.innerHTML = `<div class="btnrow" style="padding-top:10px"><div class="seg full">${[['bands', 'Range'], ['fixed', 'Simple'], ['crash', 'Crash test']].map(([k, l]) =>
+        `<button data-p="mode:${k}" class="${p.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+      ${p.mode === 'crash' ? `<div class="chips">${Object.entries(CRASHES).map(([k, c]) => `<button data-p="crash:${k}" class="${p.crash === k ? 'on' : ''}">${esc(c.label)}</button>`).join('')}
+        ${[1, 5, 10].filter((y) => y <= p.years).map((y) => `<button data-p="crashYear:${y}" class="${p.crashYear === y ? 'on' : ''}">in ${fmtY(y)}</button>`).join('')}</div>` : ''}
+      <div class="panel hsum" style="margin-top:4px">${sumHead(`In ${p.years} years · ${fmtY(p.years)}${p.real ? ' · in today\'s money' : ''}`)}
+        <div class="fbig">${money(last.p50, last)}</div>
+        <div class="kv">${kvHtml([
+          ...(p.mode === 'bands' ? [['Bad markets (1 in 10)', money(last.p10, last)], ['Good markets (1 in 10)', money(last.p90, last)]] : []),
+          ['Today', inr(startTotal)], ['You put in', money(last.invested, last)], ['Growth', money(growth, last)], ['Still owed', money(last.owed, last)]])}</div></div>
+      <div class="panel" style="padding:8px"><canvas id="pjchart" style="width:100%;height:220px;display:block"></canvas>
+        <div class="legend" style="padding:6px 0 0"><span><i style="background:${T.accent}"></i>${p.mode === 'bands' ? 'Middle path' : p.mode === 'crash' ? 'With the crash' : 'Net worth'}</span>
+          ${p.mode === 'bands' ? `<span><i style="background:${T.accent};opacity:.3"></i>1-in-10 bad to good</span>` : ''}${p.mode === 'crash' ? `<span><i style="background:${T['muted-foreground']}"></i>Without it</span>` : ''}
+          <span><i style="background:${T.warning}"></i>Money you put in</span></div></div>
+      <div class="btnrow"><div class="seg full"><button data-p="real:1" class="${p.real ? 'on' : ''}">Today's money</button><button data-p="real:0" class="${!p.real ? 'on' : ''}">Future ₹</button></div></div>
+
+      <div class="sec">Year by year</div><div class="panel">${marks.map((r) => `<div class="li"><div class="grow"><div class="t1">${fmtY(r.y)} <span class="mute" style="font-weight:400">· in ${r.y} yr</span></div>
+        ${p.mode === 'bands' ? `<div class="t2">${money(r.p10, r)} – ${money(r.p90, r)}</div>` : ''}</div><div class="r b">${money(r.p50, r)}</div></div>`).join('')}</div>
+
+      <div class="sec">Goals<span class="act"><button class="pill" data-p="goaladd">+ goal</button></span></div>
+      <div class="panel">${[
+        res.target ? goalRow({ name: `Reach ${inr(p.target.amount)}`, year: p.target.year, chance: res.target.chance }, 'target', `Needs about ${inr(sipFor(p, start, p.target.amount, p.target.year))} a month from now (simple path)`) : '',
+        ...res.goals.map((g, i) => goalRow(g, i, g.spend ? `${inr(g.amount)} spent in ${fmtY(g.year)}` : `${inr(g.amount)} by ${fmtY(g.year)}`)),
+      ].join('') || '<div class="state" style="padding:14px">No goals yet. Add a target ("₹1 crore by 2035"), or things you\'ll spend on - a house, education, a car - with their year.</div>'}</div>
+      ${!res.target ? '<div class="btnrow" style="padding-top:6px"><button class="btn" data-p="targetadd">+ A target amount by a year</button></div>' : ''}
+
+      <div class="sec">Freedom & retirement</div><div class="panel">
+        <div class="li"><div class="grow"><div class="t1">Financial independence</div><div class="t2" style="white-space:normal">${p.fi ? (res.fiYear ? `Around <b>${fmtY(res.fiYear)}</b>: your money (not counting property) reaches ${p.fi.multiple}× a year of ${inr(p.fi.monthly)}/month expenses` : `Not within ${p.years} years at ${inr(p.fi.monthly)}/month expenses × ${p.fi.multiple}`) : 'The year your investments could pay your expenses for good (25–33× a year\'s spending).'}</div></div>
+          <button class="pill" data-p="fi">${p.fi ? 'edit' : 'set'}</button></div>
+        <div class="li"><div class="grow"><div class="t1">Retirement</div><div class="t2" style="white-space:normal">${p.retire ? `From ${fmtY(p.retire.year)}, ${inr(p.retire.monthly)}/month (today's money, rising with inflation): ${res.retirement.lasts >= 0.999 ? `lasts beyond ${fmtY(p.years)}` : res.retirement.emptyYear === Infinity ? `lasts beyond ${fmtY(p.years)} in most paths` : `runs out around <b>${fmtY(res.retirement.emptyYear)}</b>`}${p.mode === 'bands' ? ` · lasts the whole way in ${Math.round(res.retirement.lasts * 100)}% of paths` : ''}` : 'Stop saving at a year and draw a monthly amount - see how long it lasts.'}</div></div>
+          <button class="pill" data-p="retire">${p.retire ? 'edit' : 'set'}</button></div>
+        ${res.loansCleared.map((l) => `<div class="li"><div class="grow"><div class="t1">${esc(l.name)} paid off</div><div class="t2">${l.year ? `${new Date(Date.now() + l.month * 30.44 * 864e5).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}${p.freedEmi ? ' · its EMI is invested after that' : ''}` : start.loans.find((x) => x.name === l.name)?.emi ? `not within ${p.years} years at this EMI` : 'add its EMI and rate on the loan (Net worth) to see when'}</div></div></div>`).join('')}</div>
+
+      <div class="sec">Assumptions & money in</div>
+      <div class="panel" style="padding:10px">
+        <div class="fxh">Years ahead</div><input class="in hin" data-pf="years" inputmode="numeric" value="${p.years}">
+        <div class="fxh">New money</div><div class="seg full">${[['none', 'None'], ['sip', 'Contributions + SIP'], ['cashflow', 'Income − expenses']].map(([k, l]) => `<button data-p="flow:${k}" class="${p.flow === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+        ${p.flow === 'sip' ? `<div class="fxh">Monthly SIP into your portfolio (₹)</div><input class="in hin" data-pf="sip" inputmode="decimal" value="${p.sip || ''}" placeholder="e.g. 20000">` : ''}
+        ${p.flow === 'cashflow' ? `<div class="fxh">Monthly income / expenses (₹, take-home)</div><div style="display:flex;gap:6px"><input class="in" data-pf="income" inputmode="decimal" value="${p.income || ''}" placeholder="income"><input class="in" data-pf="expenses" inputmode="decimal" value="${p.expenses || ''}" placeholder="expenses (EMIs included)"></div>
+          <div class="fxh">Yearly rise: income / expenses (%)</div><div style="display:flex;gap:6px"><input class="in" data-pf="incomeGrowth" inputmode="decimal" value="${p.incomeGrowth}"><input class="in" data-pf="expenseGrowth" inputmode="decimal" value="${p.expenseGrowth}"></div>
+          <div class="fxh">Share of the surplus into equity (%) - the rest into debt</div><input class="in hin" data-pf="investShare" inputmode="decimal" value="${p.investShare}">` : ''}
+        ${p.flow !== 'none' ? `<div class="fxh">Contributions rise each year by (%)</div><input class="in hin" data-pf="stepUp" inputmode="decimal" value="${p.stepUp}">
+          <div class="note" style="padding:4px 0 0">${start.fixed.filter((f) => f.monthly).length || Object.keys(start.classMonthly).length ? `Also counted: your items' monthly contributions (${[...start.fixed.filter((f) => f.monthly).map((f) => `${esc(f.name)} ${inr(f.monthly)}`), ...Object.entries(start.classMonthly).map(([c, m]) => `${esc(PROJ_CLASSES.find(([x]) => x === c)?.[1] || c)} ${inr(m)}`)].join(', ')}).` : 'Items with a monthly contribution (PPF, NPS...) are added automatically - set them on Net worth.'}</div>` : ''}
+        ${start.loans.length ? `<div class="fxh">When a loan is paid off</div><div class="seg full"><button data-p="freedEmi:1" class="${p.freedEmi ? 'on' : ''}">Invest its EMI</button><button data-p="freedEmi:0" class="${!p.freedEmi ? 'on' : ''}">Spend it</button></div>` : ''}
+        <div class="fxh">Inflation (% a year)</div><input class="in hin" data-pf="inflation" inputmode="decimal" value="${p.inflation}">
+        <div class="fxh">Expected return / yearly swing (%), per asset class</div>
+        ${PROJ_CLASSES.map(([c, l]) => `<div style="display:flex;gap:6px;align-items:center;margin-top:4px"><span style="flex:1.2">${esc(l)}</span>
+          <input class="in" data-pf="ret:${c}:0" inputmode="decimal" style="flex:1" value="${p.returns[c][0]}"><input class="in" data-pf="ret:${c}:1" inputmode="decimal" style="flex:1" value="${p.returns[c][1]}"></div>`).join('')}
+        <div class="note" style="padding:6px 0 0">PPF, EPF, FDs and other items with a rate grow at their own rate, without swings. PPF takes at most ₹1.5 lakh a year (the rest goes to debt); PPF and EPF pay for retirement, not for goals along the way. NPS counts as equity here and is also meant for retirement. Defaults: equity 11% (swing 18), debt 7%, gold 8%, cash 3.5% - long-run Indian figures; change them to yours. <button class="pill" data-p="defaults">reset</button></div>
+      </div>
+      <div class="note">Starts from today: ${inr(startTotal)} (${[...Object.entries(start.classes).filter(([, v]) => v > 0).map(([c, v]) => `${PROJ_CLASSES.find(([x]) => x === c)?.[1]} ${inr(v)}`), ...start.fixed.map((f) => `${esc(f.name)} ${inr(f.value)}`), ...start.loans.map((l) => `${esc(l.name)} −${inr(l.value).replace('−', '')}`)].join(', ') || 'nothing yet - add holdings or net worth items'}).
+        ${p.mode === 'bands' ? `Range: ${res.runs.toLocaleString('en-IN')} random market paths; the middle line is the median, the band holds 8 in 10 of them.` : p.mode === 'crash' ? 'Crash test: the real Nifty 50 years replayed (2008: −51.8% then +75.8%; FY2020: −26.0% then +70.9%), everything else at its expected return.' : 'Simple: every year at the expected return - real markets wobble, see Range.'}
+        Guidance, not a prediction - markets, rates and your life will differ.</div>`
+    drawProjection(res, p)
+    window.scrollTo(0, top)
+  })
+}
+function goalRow(g, key, sub) {
+  const pct = g.chance == null ? null : Math.round(g.chance * 100), cls = pct == null ? 'mute' : pct >= 80 ? 'up' : pct >= 50 ? 'acc' : 'down'
+  return `<div class="li"><div class="grow"><div class="t1">${esc(g.name)} <span class="mute" style="font-weight:400">· ${fmtY(g.year)}</span></div><div class="t2" style="white-space:normal">${sub}</div></div>
+    <div class="r"><div class="b ${cls}">${pct == null ? 'beyond the years' : plan().mode === 'bands' ? `${pct}%` : pct === 100 ? 'on track' : 'short'}</div><button class="pill" data-p="${key === 'target' ? 'targetdel' : `goaldel:${key}`}">remove</button></div></div>`
+}
+
+/** The chart: band (bands mode), middle line, the no-crash line (crash mode), money put in. */
+function drawProjection(res, p) {
+  const cv = $('pjchart')
+  if (!cv) return
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 320, H = cv.clientHeight || 220
+  cv.width = W * dpr; cv.height = H * dpr
+  const g = cv.getContext('2d'); g.scale(dpr, dpr)
+  const conv = (v, r) => p.real ? v / r.priceIdx : v
+  const rows = res.years, nocrash = p.mode === 'crash' ? projectPlan({ ...p, mode: 'fixed' }, projectionStartNow(), 1).years : null
+  const ys = rows.flatMap((r) => [conv(r.p10, r), conv(r.p90, r), conv(r.invested, r), ...(nocrash ? [conv(nocrash[r.y - 1].p50, r)] : [])])
+  const lo = Math.min(0, ...ys), hi = Math.max(1, ...ys), L = 46, B = 18
+  const x = (y) => L + (W - L - 6) * (y - 1) / Math.max(1, rows.length - 1), yy = (v) => 6 + (H - B - 6) * (1 - (v - lo) / (hi - lo || 1))
+  g.font = `10px ${canvasFont}`; g.fillStyle = T['muted-foreground']; g.strokeStyle = T.border; g.lineWidth = 1
+  for (const t of ticks(lo, hi, 4)) { g.beginPath(); g.moveTo(L, yy(t)); g.lineTo(W, yy(t)); g.stroke(); g.textAlign = 'right'; g.fillText(hidden() ? '••' : compact(t), L - 4, yy(t) + 3) }
+  g.textAlign = 'center'
+  for (const r of rows) if (r.y === 1 || r.y % 5 === 0 || r.y === rows.length) g.fillText(fmtY(r.y), x(r.y), H - 4)
+  const line = (vals, color, width = 2, dash = []) => { g.beginPath(); g.setLineDash(dash); g.strokeStyle = color; g.lineWidth = width; vals.forEach((v, i) => i ? g.lineTo(x(i + 1), yy(v)) : g.moveTo(x(1), yy(v))); g.stroke(); g.setLineDash([]) }
+  if (p.mode === 'bands') {
+    g.beginPath(); rows.forEach((r, i) => i ? g.lineTo(x(r.y), yy(conv(r.p90, r))) : g.moveTo(x(r.y), yy(conv(r.p90, r))))
+    for (const r of [...rows].reverse()) g.lineTo(x(r.y), yy(conv(r.p10, r)))
+    g.closePath(); g.globalAlpha = 0.22; g.fillStyle = T.accent; g.fill(); g.globalAlpha = 1
+  }
+  if (nocrash) line(nocrash.map((r) => conv(r.p50, r)), T['muted-foreground'], 1.5, [4, 3])
+  line(rows.map((r) => conv(r.invested, r)), T.warning, 1.5, [2, 3])
+  line(rows.map((r) => conv(r.p50, r)), T.accent, 2.2)
+}
+
+// ---- editing the plan ----
+function setPlan(patch) {
+  const pf = portfolio()
+  savePortfolio({ ...pf, plan: { ...pf.plan, ...patch } })
+  renderProjection()
+}
+function goalSheet(kind) {
+  const target = kind === 'target'
+  $('sheet').innerHTML = `<h3>${target ? 'A target amount' : 'A goal'}</h3>
+    ${target ? '' : '<div class="fxh">What for</div><input class="in hin" id="pgname" maxlength="40" placeholder="e.g. House, Child\'s education, Car">'}
+    <div class="fxh">Amount in today's money (₹)</div><input class="in hin" id="pgamt" inputmode="decimal" placeholder="${target ? 'e.g. 10000000' : 'e.g. 3000000'}">
+    <div class="fxh">In the year</div><input class="in hin" id="pgyear" inputmode="numeric" value="${new Date().getFullYear() + Math.min(10, plan().years)}">
+    ${target ? '<div class="note" style="padding:6px 0 0">A checkpoint: is your net worth there by then? It is not spent. The page also shows the SIP that would get you there.</div>'
+      : `<div class="fxh">Then</div><div class="seg full"><button data-p="gspend:1" class="on" id="gs1">Spend it (a purchase)</button><button data-p="gspend:0" id="gs0">Just reach it</button></div>
+      <div class="note" style="padding:6px 0 0">A purchase is taken from your investments that year (never from property), so later years shrink; the chance shows how often there was enough.</div>`}
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-p="${target ? 'targetsave' : 'goalsave'}">Save</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+function readGoal() {
+  const amount = parseNum($('pgamt').value), year = Math.round(parseNum($('pgyear').value)) - new Date().getFullYear()
+  if (!(amount > 0)) { toast('Type the amount'); return null }
+  if (!(year >= 1 && year <= 50)) { toast(`Pick a year from ${new Date().getFullYear() + 1} on`); return null }
+  if (year > plan().years) toast(`Beyond the ${plan().years} years shown - raise "Years ahead" to see it`)
+  return { amount, year }
+}
+function fiSheet() {
+  const f = plan().fi || { monthly: null, multiple: 30 }
+  $('sheet').innerHTML = `<h3>Financial independence</h3><div class="mute" style="font-size:11px">When your investments (not your home) could pay your expenses for good. 25× a year's spending is the classic 4% rule; 30–33× is safer for Indian inflation and long retirements.</div>
+    <div class="fxh">Monthly expenses today (₹)</div><input class="in hin" id="pfim" inputmode="decimal" value="${f.monthly ?? ''}">
+    <div class="fxh">Times a year's expenses</div><div class="seg full">${[25, 30, 33].map((m) => `<button data-p="fimult:${m}" class="${f.multiple === m ? 'on' : ''}">${m}×</button>`).join('')}</div>
+    <div class="btnrow fxbtns">${plan().fi ? '<button class="btn" data-p="fidel">Remove</button>' : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="fisave">Save</button></div>`
+  pj.fiMult = f.multiple
+  $('sheet').classList.add('on', 'big')
+}
+function retireSheet() {
+  const r = plan().retire || { year: 20, monthly: null }
+  $('sheet').innerHTML = `<h3>Retirement</h3><div class="mute" style="font-size:11px">From that year contributions stop and the monthly amount is drawn from your investments, PPF / EPF and FDs (not property), rising with inflation.</div>
+    <div class="fxh">Retire in the year</div><input class="in hin" id="prty" inputmode="numeric" value="${new Date().getFullYear() + r.year}">
+    <div class="fxh">Monthly spending then, in today's money (₹)</div><input class="in hin" id="prtm" inputmode="decimal" value="${r.monthly ?? ''}">
+    <div class="note" style="padding:6px 0 0">Raise "Years ahead" past your retirement to see how long it lasts.</div>
+    <div class="btnrow fxbtns">${plan().retire ? '<button class="btn" data-p="retdel">Remove</button>' : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="retsave">Save</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+
+function projTap(el) {
+  const [k, v] = el.dataset.p.split(/:(.*)/s)
+  const p = plan()
+  switch (k) {
+    case 'mode': return setPlan({ mode: v })
+    case 'crash': return setPlan({ crash: v })
+    case 'crashYear': return setPlan({ crashYear: +v })
+    case 'real': return setPlan({ real: v === '1' })
+    case 'flow': return setPlan({ flow: v })
+    case 'freedEmi': return setPlan({ freedEmi: v === '1' })
+    case 'defaults': return setPlan({ returns: cleanPlan({}).returns, inflation: 6 })
+    case 'goaladd': return goalSheet('goal')
+    case 'targetadd': return goalSheet('target')
+    case 'gspend': for (const b of [$('gs1'), $('gs0')]) b?.classList.toggle('on', b.id === `gs${v}`); return
+    case 'goalsave': {
+      const name = ($('pgname').value || '').trim(), g = readGoal()
+      if (!name) return toast('Name the goal')
+      if (!g) return
+      closeSheet(); return setPlan({ goals: [...p.goals, { name, ...g, spend: !!$('gs1')?.classList.contains('on') || !$('gs0') }] })
+    }
+    case 'targetsave': { const g = readGoal(); if (!g) return; closeSheet(); return setPlan({ target: g }) }
+    case 'goaldel': return setPlan({ goals: p.goals.filter((_, i) => i !== +v) })
+    case 'targetdel': return setPlan({ target: null })
+    case 'fi': return fiSheet()
+    case 'fimult': pj.fiMult = +v; for (const b of el.parentNode.children) b.classList.toggle('on', b === el); return
+    case 'fisave': { const m = parseNum($('pfim').value); if (!(m > 0)) return toast('Type your monthly expenses'); closeSheet(); return setPlan({ fi: { monthly: m, multiple: pj.fiMult || 30 } }) }
+    case 'fidel': closeSheet(); return setPlan({ fi: null })
+    case 'retire': return retireSheet()
+    case 'retsave': {
+      const year = Math.round(parseNum($('prty').value)) - new Date().getFullYear(), m = parseNum($('prtm').value)
+      if (!(year >= 1 && year <= 49)) return toast('Pick a year after this one')
+      if (!(m > 0)) return toast('Type the monthly spending')
+      closeSheet(); return setPlan({ retire: { year, monthly: m }, years: Math.max(p.years, Math.min(50, year + 25)) })
+    }
+    case 'retdel': closeSheet(); return setPlan({ retire: null })
+  }
+}
+// numbers save as you type (redrawn after a short pause, so typing isn't interrupted)
+document.addEventListener('input', (e) => {
+  const f = e.target.dataset?.pf
+  if (!f || current.name !== 'projection') return
+  clearTimeout(pj.timer)
+  pj.timer = setTimeout(() => {
+    const val = parseNum(e.target.value), p = plan()
+    if (!Number.isFinite(val)) return
+    const patch = f.startsWith('ret:') ? (() => { const [, c, i] = f.split(':'); const r = { ...p.returns, [c]: [...p.returns[c]] }; r[c][+i] = val; return { returns: r } })() : { [f]: val }
+    const pf = portfolio(), focus = f, pos = e.target.selectionStart
+    savePortfolio({ ...pf, plan: { ...pf.plan, ...patch } })
+    renderProjection()
+    const again = document.querySelector(`[data-pf="${focus}"]`)
+    if (again) { again.focus(); try { again.setSelectionRange(pos, pos) } catch {} }
+  }, 600)
+})

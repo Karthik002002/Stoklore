@@ -50,21 +50,14 @@ const kindLabel = (k) => ASSET_KINDS.find(([x]) => x === k)?.[1] || k
 const CLASS_COLORS = () => ({ equity: T.accent, debt: T.up, gold: T.warning, cash: T['muted-foreground'], realestate: T.down, other: T.border })
 const splitBar = (split) => `<div class="breadthbar" style="height:12px;margin:0">${split.map((x) => `<div style="width:${x.pct}%;background:${CLASS_COLORS()[x.cls]}"></div>`).join('')}</div>
   <div class="legend" style="padding:8px 0 0">${split.map((x) => `<span><i style="background:${CLASS_COLORS()[x.cls]}"></i>${esc(x.label)} ${fmt(x.pct, 1)}%</span>`).join('')}</div>`
-/** The card on top of Holdings: net worth when other items exist, else an invitation to add them. */
-function netWorthCard() {
-  const pf = portfolio()
-  if (!mine(pf.assets).length) return `<div class="note" style="padding:8px 10px 0">Your <b>net worth</b> in one place: add EPF, PPF, FDs, gold, property, loans… <button class="pill" data-push="reports/networth">add</button></div>`
-  const n = netWorthNow()
-  return `<button class="panel li" data-push="reports/networth" style="margin-top:10px;width:100%"><div class="grow"><div class="fk">Net worth${n.items.some((i) => i.stale) ? ' · some balances need updating' : ''}</div>
-    <div class="b" style="font-size:18px">${inr(n.total)}</div><div class="t2">Holdings ${inr(n.holdings)} · other ${inr(n.other)}${n.owed ? ` · owed ${inr(n.owed)}` : ''}</div></div><span class="chev">›</span></button>`
-}
-function networthHtml() {
+const networthHtml = () => withMask('nw', networthBody) // its own hide-amounts switch
+function networthBody() {
   const n = netWorthNow(), v = shownVal()
   const items = [...n.items].sort((a, b) => (a.liability - b.liability) || (b.now - a.now))
-  return `<div class="panel hsum"><div class="fk">Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}</div><div class="fbig">${inr(n.total)}</div>
+  return `<div class="panel hsum">${sumHead(`Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}`)}<div class="fbig">${inr(n.total)}</div>
     <div class="kv">${kvHtml([['Holdings (live)', inr(n.holdings)], ['Other assets', inr(n.other)], ['Loans & cards', n.owed ? `<span class="down">−${inr(n.owed).replace('−', '')}</span>` : inr(0)], ['Liquid', inr(n.liquid)]])}</div></div>
     ${n.split.length ? `<div class="sec">Where it is<span class="act mute">by asset class</span></div><div class="panel" style="padding:10px">${splitBar(n.split)}</div>` : ''}
-    <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button></div>
+    <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button><button class="btn" data-push="projection">Projection ›</button></div>
     <div class="sec">Everything else you own or owe</div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
       <div class="t1">${esc(a.name)}${a.stale ? ' <span class="pill">update?</span>' : ''}</div>
       <div class="t2">${esc(kindLabel(a.kind))}${a.grows ? ` · ${fmt(a.rate, 2)}% a year` : ''}${a.kind === 'gold' && a.ref ? ' · follows gold' : ''}${a.d ? ` · ${a.grows || (a.kind === 'gold' && a.ref) ? 'from' : 'as of'} ${dayText(a.d)}` : ''}${a.maturity ? ` · matures ${dayText(a.maturity)}` : ''}</div></div>
@@ -81,6 +74,7 @@ function assetSheet(id, kind) {
 function readAssetForm() {
   const f = rp.form
   Object.assign(f, { name: $('naname')?.value ?? f.name, value: parseNum($('naval')?.value), d: $('nad')?.value || f.d, rate: parseNum($('narate')?.value), maturity: $('namat')?.value || null })
+  if ($('naemi')) f.emi = parseNum($('naemi').value)
   if ($('nasamt')) Object.assign(f, { sipAmt: parseNum($('nasamt').value), sipDay: Math.min(31, Math.max(1, Math.round(parseNum($('nasday').value) || 1))) })
 }
 function renderAssetSheet() {
@@ -90,6 +84,8 @@ function renderAssetSheet() {
     <div class="fxh">Name</div><input class="in hin" id="naname" maxlength="40" value="${esc(f.name || '')}" placeholder="${esc(k[1])}${f.kind === 'fd' ? ' (e.g. SBI 2-year)' : ''}">
     <div class="fxh">${k[3] ? 'Outstanding amount (₹)' : f.kind === 'gold' ? 'What it is worth today (₹)' : 'Value / balance (₹)'}</div><input class="in hin" id="naval" inputmode="decimal" value="${f.value ?? ''}">
     <div class="fxh">${k[4] ? 'On (the date of that balance - it grows from here)' : 'As of'}</div><input class="in hin" id="nad" type="date" value="${f.d || ''}">
+    ${k[3] ? `<div class="fxh">Interest rate (% a year) / EMI (₹ a month)</div><div style="display:flex;gap:6px"><input class="in" id="narate" inputmode="decimal" value="${f.rate ?? ''}" placeholder="e.g. 9"><input class="in" id="naemi" inputmode="decimal" value="${f.emi ?? ''}" placeholder="EMI"></div>
+      <div class="note" style="padding:4px 0 0">Optional - with both, Projection pays the loan down month by month and shows when it's cleared.</div>` : ''}
     ${k[4] ? `<div class="fxh">Interest rate (% a year)</div><input class="in hin" id="narate" inputmode="decimal" value="${f.rate ?? ''}" placeholder="${{ epf: '8.25', ppf: '7.1', fd: 'e.g. 7' }[f.kind] || 'optional'}">` : ''}
     ${f.kind === 'fd' ? `<div class="fxh">Matures on (optional)</div><input class="in hin" id="namat" type="date" value="${f.maturity || ''}">` : ''}
     ${k[3] ? '' : `<div class="fxh">Counts as</div><div class="fchips">${ASSET_CLASSES.map(([c, l]) => `<button data-r="nacls:${c}" class="${(f.cls || k[2]) === c ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
@@ -110,7 +106,7 @@ async function saveAsset() {
   if (!(f.value >= 0) || $('naval').value.trim() === '') return toast('Type the amount')
   const k = ASSET_KINDS.find(([x]) => x === f.kind)
   const a = { id: f.id || `n${Date.now().toString(36)}`, pf: f.pf || 'main', kind: f.kind, name: (f.name || '').trim() || k[1], value: f.value, d: f.d || todayIST(),
-    rate: k[4] && f.rate > 0 ? f.rate : null, maturity: f.kind === 'fd' ? f.maturity : null, cls: f.cls && f.cls !== k[2] ? f.cls : null, liquid: !!f.liquid && !k[3], ref: null,
+    rate: (k[4] || k[3]) && f.rate > 0 ? f.rate : null, emi: k[3] && f.emi > 0 ? f.emi : null, maturity: f.kind === 'fd' ? f.maturity : null, cls: f.cls && f.cls !== k[2] ? f.cls : null, liquid: !!f.liquid && !k[3], ref: null,
     sip: f.sipOn && !k[3] && f.sipAmt > 0 ? { amt: f.sipAmt, day: f.sipDay || 1, from: (pf.assets.find((x) => x.id === f.id)?.sip?.from) || todayIST().slice(0, 7) } : null,
     adds: f.adds || [] }
   if (f.sipOn && !(f.sipAmt > 0) && !k[3]) return toast('Type the monthly amount (or pick None)')

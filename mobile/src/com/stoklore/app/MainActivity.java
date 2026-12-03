@@ -118,7 +118,16 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        Http.logDir = getFilesDir();
         web.setWebViewClient(new WebViewClient() {
+            /** Loads the web view makes by itself (Google Fonts): logged like every other request, never changed. */
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (u != null && ("https".equals(u.getScheme()) || "http".equals(u.getScheme()))) Http.note(u.getHost(), -2, "app");
+                return null;
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
@@ -297,6 +306,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public void get(final String id, final String url) {
         new Thread(() -> {
+            Http.SRC.set("app");
             Http.Res r = Http.get(url);
             final String js = "window.onNative(" + JSONObject.quote(id) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
@@ -325,6 +335,7 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p = getSharedPreferences(BROKER_PREFS, MODE_PRIVATE);
         final String token = p.getString("dhan", null), client = p.getString("client", "");
         new Thread(() -> {
+            Http.SRC.set("app");
             Http.Res r = token == null ? new Http.Res(0, "no token") : Http.get("https://api.dhan.co/v2/holdings",
                 client.isEmpty() ? new String[]{"access-token", token, "Content-Type", "application/json"}
                     : new String[]{"access-token", token, "client-id", client, "Content-Type", "application/json"});
@@ -601,6 +612,26 @@ public class MainActivity extends Activity {
     public String openBackup(String sealed, String pass) {
         String t = Seal.open(sealed, pass == null ? "" : pass);
         return t == null ? "" : t;
+    }
+
+    /** Every request the app made lately (Settings > Privacy > Network activity): [{t, host, status, src}]. */
+    @JavascriptInterface
+    public String netLog() { return Http.readLog(); }
+
+    /** Erase everything this app keeps on the phone: holdings, history, the job's state, the network log, the
+     *  backup passphrase and folder link, the broker token and app settings. The backup folder's files are not
+     *  touched (they live outside the app). The page clears its own storage and reloads. */
+    @JavascriptInterface
+    public String eraseAll() {
+        try {
+            synchronized (PortfolioJob.LOCK) {
+                for (String n : new String[]{PortfolioJob.PORTFOLIO, PortfolioJob.STATE, "netlog.tsv"}) new java.io.File(getFilesDir(), n).delete();
+            }
+            for (String p : new String[]{"app", "ask", BACKUP_PREFS, BROKER_PREFS}) getSharedPreferences(p, MODE_PRIVATE).edit().clear().commit();
+            getSystemService(android.app.job.JobScheduler.class).cancelAll();
+            HoldingsWidget.update(this);
+            return "";
+        } catch (Exception e) { return e.getClass().getSimpleName(); }
     }
 
     /** When the last auto-backup was written (ms), or 0. */

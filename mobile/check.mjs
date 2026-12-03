@@ -212,7 +212,7 @@ assert.equal(L.heldFor('2026-11-01', Date.parse('2026-11-26T12:00:00+05:30')).lo
 const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '8345' }, { sym: 'bad sym!', qty: 1 }, { sym: 'X', qty: -1 }, { sym: 'Y', qty: 1, avg: 'x' }],
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
-assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, fmv: {}, fmvSrc: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
+assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, hideNw: false, plan: L.cleanPlan(null), watchlists: [{ id: 'main', name: 'Watchlist' }], fmv: {}, fmvSrc: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
 // portfolios: main always there, unknown / bad ids fold into main, same stock in two portfolios kept apart
 const mp = L.cleanPortfolio({ portfolios: [{ id: 'fam', name: 'Family' }, { id: 'BAD ID', name: 'x' }, { id: 'main', name: 'Mine' }],
   holdings: [{ sym: 'TCS', qty: 1, pf: 'fam' }, { sym: 'TCS', qty: 2 }, { sym: 'INFY', qty: 3, pf: 'gone' }],
@@ -445,4 +445,79 @@ assert.ok(/SECTION 111A[\s\S]*\n15000\.00,0\.00,15000\.00\n/.test(sch.csv), '111
 const debtS = L.sellHolding({ sym: 'MF9', name: 'XYZ Liquid Fund', kind: 'mf', qty: 10, avg: 10, date: '2024-01-01', pf: 'main' }, 10, 12, '2025-08-01').sale
 assert.equal(L.schedule112A(L.realised([debtS], 2025), 2025).rows, 0, 'debt funds stay out of 112A')
 assert.deepEqual(L.cleanPortfolio({ fmv: { TCS: 2700, 'bad sym!': 5, INFY: -1 } }).fmv, { TCS: 2700 })
+// watchlists: named lists, a stock in several, old files land in the main one
+const wl = L.cleanPortfolio({ watchlists: [{ id: 'main', name: 'Core' }, { id: 'it', name: 'IT' }, { id: 'it', name: 'dup' }, { id: 'BAD!', name: 'x' }],
+  watch: [{ sym: 'TCS', lists: ['main', 'it', 'it', 'gone'] }, { sym: 'INFY' }, { sym: 'WIPRO', lists: ['gone'] }] })
+assert.deepEqual(wl.watchlists, [{ id: 'main', name: 'Core' }, { id: 'it', name: 'IT' }])
+assert.deepEqual(wl.watch.map((w) => [w.sym, w.lists]), [['TCS', ['main', 'it']], ['INFY', ['main']], ['WIPRO', ['main']]])
+assert.deepEqual(L.inWatchlist(wl.watch, 'it').map((w) => w.sym), ['TCS']); assert.equal(L.inWatchlist(wl.watch, 'all').length, 3)
+// privacy: the screen's list of hosts the app fetches is exactly Http.java's allowlist
+const javaHosts = readFileSync(new URL('./src/com/stoklore/app/Http.java', import.meta.url), 'utf8').match(/HOSTS = Arrays\.asList\(([\s\S]*?)\);/)[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1)).sort()
+assert.deepEqual(L.NETWORK.filter((n) => n[4] === 'fetch').map((n) => n[0]).sort(), javaHosts, 'What leaves this phone = the Java allowlist')
+const ist = (d, hh) => Date.parse(`${d}T${hh}:00:00+05:30`)
+assert.deepEqual(L.netByHost([{ t: ist('2026-12-03', '10'), host: 'api.mfapi.in', status: 200, src: 'background' }, { t: ist('2026-12-03', '11'), host: 'api.mfapi.in', status: 0, src: 'app' },
+  { t: ist('2026-12-03', '12'), host: 'evil.example', status: -1, src: 'app' }, { t: ist('2026-12-02', '23'), host: 'api.mfapi.in', status: 200, src: 'app' }], '2026-12-03'),
+  [{ host: 'api.mfapi.in', n: 2, failed: 1, refused: 0, background: 1, known: true }, { host: 'evil.example', n: 1, failed: 0, refused: 1, background: 0, known: false }])
+// projection engine - each expectation worked out by hand
+const P = (plan, start) => L.projectPlan({ years: 3, inflation: 6, mode: 'fixed', flow: 'none', ...plan }, { classes: {}, classMonthly: {}, fixed: [], loans: [], ...start })
+const near = (a, b, msg, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`)
+near(P({}, { classes: { equity: 100 } }).years[0].p50, 111, 'equity 11% a year')
+near(P({}, { classes: { equity: 100 } }).years[2].p50, 100 * 1.11 ** 3, 'compounds')
+near(P({ flow: 'sip', sip: 1000 }, {}).years[0].p50, 12000 * 1.055, 'a year of SIP earns about half the year')
+near(P({ flow: 'sip', sip: 1000, stepUp: 10 }, {}).years[1].invested, 12000 + 13200, 'step-up raises the second year by 10%')
+near(P({ flow: 'none', sip: 1000 }, { classMonthly: { equity: 500 }, fixed: [{ value: 0, rate: 7, monthly: 100 }] }).years[0].p50, 0, 'no new money means none at all')
+near(P({ flow: 'sip' }, { fixed: [{ value: 1000, rate: 7.1, monthly: 100 }] }).years[0].p50, 1000 * 1.071 + 1200 * 1.0355, 'PPF: balance + contributions at its own rate')
+near(P({ flow: 'sip' }, { classMonthly: { equity: 100 } }).years[0].p50, 1200 * 1.055, 'an NPS-style item contributes into its class')
+const cf = P({ flow: 'cashflow', income: 100, expenses: 60, investShare: 75, incomeGrowth: 10, expenseGrowth: 0 }, {})
+near(cf.years[0].invested, 480, 'cash flow: (100 - 60) x 12'); near(cf.years[1].invested, 480 + (110 - 60) * 12, 'income grows 10%, surplus follows (no double inflation)')
+near(cf.years[0].p50, 360 * 1.055 + 120 * 1.035, 'surplus split 75% equity / 25% debt')
+// loans: the month a loan clears; EMIs not paid from savings; a freed EMI invested
+assert.deepEqual(L.loanAfter(1000, 0, 100, 12), { balance: 0, cleared: 10 })
+const ln = P({ freedEmi: true, flow: 'sip', years: 3 }, { loans: [{ name: 'Car', value: 1000, rate: 0, emi: 100 }] })
+assert.deepEqual(ln.loansCleared, [{ name: 'Car', year: 1, month: 10 }]); near(ln.years[0].owed, 0, 'cleared in year 1')
+near(ln.years[1].invested, 1200, 'year 2: its EMI goes into equity'); near(P({ freedEmi: false, flow: 'sip', years: 3 }, { loans: [{ value: 1000, rate: 0, emi: 100 }] }).years[1].invested, 0, '... only when asked')
+near(P({}, { classes: { equity: 1000 }, loans: [{ value: 500, rate: 0, emi: 0 }] }).years[0].p50, 1110 - 500, 'a loan subtracts')
+// crash replay: real 2008 / 2009 Nifty years, then the expectation
+const cr = P({ mode: 'crash', crash: 'gfc2008', crashYear: 1 }, { classes: { equity: 100 } })
+near(cr.path[0], 48.2, '2008: -51.8%'); near(cr.path[1], 48.2 * 1.758, '2009: +75.8%'); near(cr.path[2], 48.2 * 1.758 * 1.11, 'then 11%')
+near(P({ mode: 'crash', crash: 'gfc2008', crashYear: 2 }, { classes: { equity: 100 } }).path[1], 111 * 0.482, 'crash in year 2')
+// bands: seeded (same every time), ordered, median near the expectation over many paths
+const b1 = P({ mode: 'bands', years: 10 }, { classes: { equity: 100 } }), b2 = P({ mode: 'bands', years: 10 }, { classes: { equity: 100 } })
+assert.equal(b1.years[9].p50, b2.years[9].p50, 'seeded'); assert.ok(b1.years[9].p10 < b1.years[9].p50 && b1.years[9].p50 < b1.years[9].p90)
+const meanTen = 100 * 1.11 ** 10, med = meanTen * Math.exp(-0.5 * 0.18 ** 2 * 10) // lognormal median = mean x e^(-sigma^2 t / 2)
+assert.ok(Math.abs(b1.years[9].p50 / med - 1) < 0.05, `median ${b1.years[9].p50} vs theory ${med}`)
+// goals: spent from spendable money; chance judged before spending; property never sold
+const gl = P({ years: 3, goals: [{ name: 'House', amount: 50, year: 2, spend: true }] }, { classes: { equity: 100, realestate: 1000 } })
+near(gl.years[1].p50, 1000 * 1.06 ** 2 + 111 * 1.11 - 50 * 1.06 ** 2, 'goal amount (inflated) taken from equity, not property')
+assert.equal(gl.goals[0].chance, 1); assert.equal(P({ goals: [{ name: 'Big', amount: 1e6, year: 2, spend: true }] }, { classes: { equity: 100 } }).goals[0].chance, 0)
+assert.equal(P({ goals: [{ name: 'Late', amount: 1, year: 9, spend: true }] }, {}).goals[0].chance, null, 'beyond the horizon')
+// target and the SIP that reaches it
+const tg = P({ years: 10, target: { amount: 100, year: 10 } }, { classes: { equity: 100 } })
+assert.equal(tg.target.chance, 1); near(tg.target.need, 100 * 1.06 ** 10, 'target in future rupees')
+const pplan = { years: 15, inflation: 6, stepUp: 10, returns: {} }, st = { classes: { equity: 1e5 }, classMonthly: {}, fixed: [], loans: [] }
+const need = L.sipFor(pplan, st, 1e7, 15)
+near(L.projectPlan({ ...pplan, mode: 'fixed', flow: 'sip', sip: need }, st, 1).years[14].p50, 1e7 * 1.06 ** 15, 'sipFor reaches the target', 1)
+// financial independence on spendable money only (a house doesn't pay expenses)
+assert.equal(P({ years: 5, fi: { monthly: 1, multiple: 25 } }, { classes: { realestate: 1e6 } }).fiYear, null)
+assert.equal(P({ years: 5, fi: { monthly: 1, multiple: 25 } }, { classes: { debt: 400 } }).fiYear, 1, '400 x 1.07 >= 25 x 12 x 1.06')
+// retirement: draws stop contributions and empty the pot (0% returns, 1,000 a month, no inflation -> 10,000 lasts ~10 months)
+const rt = L.projectPlan({ years: 5, inflation: 0, mode: 'fixed', flow: 'sip', sip: 1000, retire: { year: 1, monthly: 1000 }, returns: { equity: [0, 0], debt: [0, 0], cash: [0, 0] } }, { classes: { equity: 10000 }, classMonthly: {}, fixed: [], loans: [] })
+near(rt.years[0].invested, 12000, 'contributions until retiring'); near(rt.years[1].invested, 12000, '... none after')
+near(rt.years[1].p50, 22000 - 12000, 'a year of draws'); assert.equal(rt.retirement.emptyYear, 3); assert.equal(rt.retirement.lasts, 0)
+// start: holdings by class, rate items apart, NPS-style monthly into its class, loans with EMI
+const ps = L.projectionStart([{ sym: 'TCS', value: 100 }, { sym: 'GOLDBEES', value: 50 }, { sym: 'X', value: null }],
+  [{ kind: 'ppf', value: 1000, d: '2026-12-03', rate: 7.1, sip: { amt: 100, day: 5, from: '2026-12' } }, { kind: 'nps', value: 500, d: '2026-12-03', sip: { amt: 50, day: 1, from: '2026-12' } },
+   { kind: 'loan', name: 'Car', value: 300, d: '2026-12-03', rate: 9, emi: 20 }], '2026-12-03', null)
+assert.deepEqual([ps.fixed[0].cap, ps.fixed[0].locked], [150000, true], 'PPF: 1.5 lakh a year, retirement money')
+assert.deepEqual([ps.classes.equity, ps.classes.gold, ps.classMonthly, ps.fixed.map((f) => [f.value, f.rate, f.monthly]), ps.loans], [600, 50, { equity: 50 }, [[1000, 7.1, 100]], [{ name: 'Car', value: 300, rate: 9, emi: 20 }]])
+const cpl2 = L.cleanPlan({ years: 99, mode: 'weird', returns: { equity: [12, 20], gold: 'x' }, goals: [{ name: ' House ', amount: 5e6, year: 7 }, { name: '', amount: 1 }], retire: { year: 25, monthly: 50000 } })
+assert.deepEqual([cpl2.years, cpl2.mode, cpl2.returns.equity, cpl2.returns.gold, cpl2.goals, cpl2.retire, cpl2.fi], [20, 'bands', [12, 20], [8, 15], [{ name: 'House', amount: 5e6, year: 7, spend: true }], { year: 25, monthly: 50000 }, null])
+assert.equal(L.cleanPortfolio({ assets: [{ kind: 'loan', value: 100, rate: 9, emi: 20 }, { kind: 'fd', value: 1, emi: 5 }] }).assets.map((a) => a.emi).join(), '20,', 'only loans keep an EMI')
+// PPF cap: above 1.5 lakh a year the money goes to debt; locked money is never spent on goals, but retirement uses it
+const cap = P({ flow: 'sip', years: 1 }, { fixed: [{ value: 0, rate: 0, monthly: 15000, cap: 150000, locked: true }] })
+near(cap.years[0].invested, 180000, 'everything still invested'); near(cap.years[0].p50, 150000 + 30000 * 1.035, '1.5 lakh in PPF, the rest in debt')
+const lk = P({ years: 2, goals: [{ name: 'Car', amount: 100, year: 1, spend: true }], returns: { equity: [0, 0] } }, { classes: { equity: 50 }, fixed: [{ value: 1000, rate: 0, locked: true }] })
+assert.equal(lk.goals[0].chance, 0, 'PPF / EPF do not pay for a car'); near(lk.years[0].p50, 1000, 'the car took only the 50 of equity')
+const rl = L.projectPlan({ years: 3, inflation: 0, mode: 'fixed', retire: { year: 1, monthly: 10 }, returns: {} }, { classes: {}, classMonthly: {}, fixed: [{ value: 1000, rate: 0, locked: true }], loans: [] })
+near(rl.years[1].p50, 1000 - 120, 'retirement draws from EPF / PPF')
 console.log('mobile/check.mjs: all passed')

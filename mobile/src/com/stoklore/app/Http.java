@@ -13,7 +13,7 @@ final class Http {
 
     // the only hosts anything may fetch from
     static final List<String> HOSTS = Arrays.asList(
-        "etmarketsapis.indiatimes.com", "etsearch.indiatimes.com", "dhan.co", "priceapi.moneycontrol.com",
+        "etmarketsapis.indiatimes.com", "etsearch.indiatimes.com", "priceapi.moneycontrol.com",
         "economictimes.indiatimes.com", // the Feed's headline RSS
         "www.screener.in", // the stock screen's fundamentals and filings; holdings' filing alerts
         "portal.amfiindia.com", "api.mfapi.in", // mutual fund NAVs (ISIN -> scheme, today's and yesterday's NAV)
@@ -26,13 +26,63 @@ final class Http {
         Res(int status, String body) { this.status = status; this.body = body; }
     }
 
+    // ---- network log (Settings > Privacy > Network activity): host, time, result and who asked - never a
+    // path or query (those carry symbols); the newest MAX_LOG requests, in the app's private files ----
+    static volatile java.io.File logDir; // set by MainActivity / PortfolioJob
+    static final ThreadLocal<String> SRC = ThreadLocal.withInitial(() -> "background"); // "app" on the page's threads
+    static final int MAX_LOG = 400;
+
+    /** One logged request: millis, host, HTTP status (0 = failed, -1 = refused: host not allowed, -2 = a page
+     *  load the web view made itself), source. Tab-separated, one per line. */
+    static String logLine(long t, String host, int status, String src) {
+        return t + "\t" + host.replaceAll("[\\t\\n]", "") + "\t" + status + "\t" + src;
+    }
+
+    /** The newest `max` lines. */
+    static List<String> trim(List<String> lines, int max) {
+        return lines.size() <= max ? lines : new java.util.ArrayList<>(lines.subList(lines.size() - max, lines.size()));
+    }
+
+    /** The log as JSON: [{t, host, status, src}], oldest first. Hosts are host names, so no escaping is needed
+     *  beyond dropping quotes and backslashes. */
+    static String logJson(List<String> lines) {
+        StringBuilder b = new StringBuilder("[");
+        for (String l : lines) {
+            String[] f = l.split("\t");
+            if (f.length != 4 || !f[0].matches("\\d{1,15}") || !f[2].matches("-?\\d{1,4}")) continue;
+            if (b.length() > 1) b.append(',');
+            b.append("{\"t\":").append(f[0]).append(",\"host\":\"").append(f[1].replaceAll("[\"\\\\]", ""))
+                .append("\",\"status\":").append(f[2]).append(",\"src\":\"").append(f[3].replaceAll("[\"\\\\]", "")).append("\"}");
+        }
+        return b.append("]").toString();
+    }
+
+    static synchronized void note(String host, int status, String src) {
+        java.io.File dir = logDir;
+        if (dir == null || host == null) return;
+        try {
+            java.io.File f = new java.io.File(dir, "netlog.tsv");
+            List<String> lines = f.exists() ? new java.util.ArrayList<>(java.nio.file.Files.readAllLines(f.toPath(), java.nio.charset.StandardCharsets.UTF_8)) : new java.util.ArrayList<>();
+            lines.add(logLine(System.currentTimeMillis(), host, status, src));
+            java.nio.file.Files.write(f.toPath(), trim(lines, MAX_LOG), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception ignored) { /* the request matters more than its log line */ }
+    }
+
+    static String readLog() {
+        java.io.File dir = logDir;
+        try {
+            java.io.File f = dir == null ? null : new java.io.File(dir, "netlog.tsv");
+            return logJson(f != null && f.exists() ? java.nio.file.Files.readAllLines(f.toPath(), java.nio.charset.StandardCharsets.UTF_8) : new java.util.ArrayList<>());
+        } catch (Exception e) { return "[]"; }
+    }
+
     static Res get(String url) { return get(url, null); }
 
     /** `headers`: extra request headers as name, value pairs (the broker's access token). */
     static Res get(String url, String[] headers) {
         try {
             URL u = new URL(url);
-            if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) throw new Exception("host not allowed: " + u.getHost());
+            if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) { note(u.getHost(), -1, SRC.get()); throw new Exception("host not allowed: " + u.getHost()); }
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);
@@ -59,8 +109,10 @@ final class Http {
                 }
             }
             c.disconnect();
+            note(host, status, SRC.get());
             return new Res(status, body);
         } catch (Exception e) {
+            try { String h = new URL(url).getHost(); if (HOSTS.contains(h)) note(h, 0, SRC.get()); } catch (Exception ignored) { /* bad URL */ }
             return new Res(0, String.valueOf(e.getMessage()));
         }
     }

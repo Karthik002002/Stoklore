@@ -661,6 +661,8 @@ function mergeHoldings(list) {
 }
 /** Holdings of one portfolio ('all' = every one). */
 const inPortfolio = (holdings, pf) => pf === 'all' ? holdings : holdings.filter((h) => (h.pf || 'main') === pf)
+/** The stocks in one watchlist ('all' = every watched stock). */
+const inWatchlist = (watch, id) => id === 'all' ? watch : watch.filter((w) => (w.lists || ['main']).includes(id))
 const holdingId = (pf, sym) => `h${pf === 'main' || !pf ? '' : `${pf}-`}${sym}`
 /** Value every holding at { price, prev } from priceOf(h) and total it. Unpriced holdings stay out of the
  *  totals and are counted as `missing`; P&L only covers holdings with both a price and a buy price. */
@@ -738,8 +740,18 @@ function cleanPortfolio(o) {
       const base = { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date),
         ...(ASSET_CLASSES.some(([c]) => c === h.cls) ? { cls: h.cls } : {}) }
       return lots ? withLots(base, lots) : base })
-  const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 100)
-    .map((w) => ({ sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }) })).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
+  // named watchlists ("main" always exists); a watched stock is one entry that belongs to one or more of them
+  const watchlists = [{ id: 'main', name: 'Watchlist' }]
+  for (const l of Array.isArray(o?.watchlists) ? o.watchlists : []) {
+    const id = String(l?.id ?? ''), name = str(l?.name, 30)?.trim()
+    if (id === 'main' && name) watchlists[0].name = name
+    else if (/^[a-z0-9]{1,12}$/.test(id) && name && !watchlists.some((x) => x.id === id) && watchlists.length < 20) watchlists.push({ id, name })
+  }
+  const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 300)
+    .map((w) => {
+      const lists = (Array.isArray(w.lists) ? w.lists : []).filter((id, i, a) => watchlists.some((x) => x.id === id) && a.indexOf(id) === i)
+      return { sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }), lists: lists.length ? lists : ['main'] }
+    }).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
   const syms = new Set([...holdings.map((h) => h.sym), ...watch.map((w) => w.sym)])
   const needsSym = (a) => ALERT_METRICS.find(([k]) => k === a.kind)?.[3] ?? ALERT_KINDS.find(([k]) => k === a.kind)?.[3]
   const alerts = (Array.isArray(o?.alerts) ? o.alerts : []).filter((a) => a && (levelAlertOk(a) || (ALERT_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value > 0))
@@ -765,6 +777,7 @@ function cleanPortfolio(o) {
     .map((a) => ({ id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: a.kind, name: str(a.name, 40)?.trim() || kindOf(a.kind)[1], value: a.value, d: date(a.d) || null,
       rate: ok(a.rate) && a.rate > 0 && a.rate < 50 ? a.rate : null, maturity: date(a.maturity) || null, ref: ok(a.ref) && a.ref > 0 ? a.ref : null,
       cls: ASSET_CLASSES.some(([c]) => c === a.cls) ? a.cls : null, liquid: a.liquid === true,
+      emi: kindOf(a.kind)[3] && ok(a.emi) && a.emi > 0 ? a.emi : null, // loans: the monthly instalment (projection)
       // a monthly contribution (amount, day of the month, first month) and what went in: monthly ones (sip: true,
       // amt 0 = that month skipped) and one-time additions; 600 at most (50 years of months)
       sip: a.sip && ok(a.sip.amt) && a.sip.amt > 0 && Number.isInteger(a.sip.day) && a.sip.day >= 1 && a.sip.day <= 31 && /^\d{4}-\d{2}$/.test(a.sip.from || '')
@@ -775,7 +788,7 @@ function cleanPortfolio(o) {
   const fmv = Object.fromEntries(Object.entries(o?.fmv && typeof o.fmv === 'object' ? o.fmv : {}).filter(([k, v]) => SYM_RE.test(k) && ok(v) && v > 0).slice(0, 500))
   // where each value came from: 'bse' (the bundled 31 Jan 2018 table), 'feed' (price feed, split / bonus adjusted), 'typed'
   const fmvSrc = Object.fromEntries(Object.entries(o?.fmvSrc && typeof o.fmvSrc === 'object' ? o.fmvSrc : {}).filter(([k, v]) => k in fmv && ['bse', 'feed', 'typed'].includes(v)))
-  return { v: 1, hide: o?.hide === true, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  return { v: 1, hide: o?.hide === true, hideNw: o?.hideNw === true, plan: cleanPlan(o?.plan), watchlists, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -1365,4 +1378,208 @@ function importDiff(current, rows) {
   return out
 }
 
-if (typeof module !== 'undefined') module.exports = { GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+// ---- privacy: everything that can leave the phone (Settings > Privacy > What leaves this phone) ----
+// [host, who it is, what the app gets there, what the request carries, how: 'fetch' (Http.java allowlist - check.mjs
+// keeps the two identical), 'webview' (loaded by the web view itself), 'tap' (only opens when you tap a link)]
+const NETWORK = [
+  ['etmarketsapis.indiatimes.com', 'ET Markets', 'sector moves, stock prices, all indices', 'nothing about you - the same feed for everyone', 'fetch'],
+  ['etsearch.indiatimes.com', 'ET Markets search', 'finding a company / its NSE symbol', 'what you type in search, and names from an import', 'fetch'],
+  ['economictimes.indiatimes.com', 'Economic Times', 'the Feed\'s headlines (RSS)', 'nothing about you', 'fetch'],
+  ['priceapi.moneycontrol.com', 'Moneycontrol', 'charts, index quotes, prices ET lacks (ETFs), 31 Jan 2018 prices', 'the stock symbols you open, hold or watch', 'fetch'],
+  ['www.screener.in', 'Screener', 'fundamentals, results, filings', 'the stock symbols you open, hold or watch', 'fetch'],
+  ['portal.amfiindia.com', 'AMFI', 'the daily list of every fund\'s NAV (matching an import)', 'nothing about you', 'fetch'],
+  ['api.mfapi.in', 'mfapi.in', 'a fund\'s NAV, fund search', 'the scheme codes of funds you hold, fund names you search', 'fetch'],
+  ['api.github.com', 'GitHub', 'is there a newer Stoklore?', 'nothing about you (the release list is public)', 'fetch'],
+  ['api.dhan.co', 'Dhan', 'your holdings - only if you set up broker sync', 'your own access token, to Dhan only', 'fetch'],
+  ['fonts.googleapis.com', 'Google Fonts', 'a font you picked in Settings (and the About card\'s)', 'the font\'s name', 'webview'],
+  ['fonts.gstatic.com', 'Google Fonts', 'the font files', 'nothing about you', 'webview'],
+  ['github.com', 'GitHub', 'downloading an update', 'nothing - only when you tap Download', 'tap'],
+]
+// what never leaves (said plainly on the screen)
+const NEVER_SENT = ['quantities, buy prices, values, P&L', 'net worth items, loans, contributions', 'sales, dividends, tax figures',
+  'alerts and notification settings', 'backups (they go only to the folder you pick, encrypted if you set a passphrase)', 'your name, phone number or any account - there is none']
+/** Network log entries ([{ t, host, status, src }]) -> per host for the day `today` (YYYY-MM-DD, IST), most first. */
+function netByHost(entries, today) {
+  const by = new Map()
+  for (const e of entries) {
+    if (new Date(e.t + 19800e3).toISOString().slice(0, 10) !== today) continue
+    const x = by.get(e.host) || { host: e.host, n: 0, failed: 0, refused: 0, background: 0, known: NETWORK.some(([h]) => h === e.host) }
+    x.n++; if (e.status === 0) x.failed++; if (e.status === -1) x.refused++; if (e.src === 'background') x.background++
+    by.set(e.host, x)
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n)
+}
+
+// ---- projection: where net worth could go (#/projection) ----
+// Yearly steps. Each asset class compounds at its expected return; in "bands" mode each year's return is drawn
+// lognormal around it (classes independent - ponytail: no correlation between equity and gold; add a matrix if the
+// bands look too narrow). Items with their own rate (PPF, EPF, FD...) grow at that rate, no noise.
+const PROJ_CLASSES = [['equity', 'Equity', 11, 18], ['debt', 'Debt', 7, 3], ['gold', 'Gold', 8, 15], ['cash', 'Cash', 3.5, 0.5], ['realestate', 'Real estate', 6, 8], ['other', 'Other', 6, 8]]
+// Real Indian years for the crash replays: Nifty 50 (equity) with gold and debt alongside.
+const CRASHES = {
+  gfc2008: { label: '2008 crash', years: [{ equity: -51.8, gold: 26, debt: 8 }, { equity: 75.8, gold: 22, debt: 5 }] },
+  covid2020: { label: '2020 crash', years: [{ equity: -26.0, gold: 37, debt: 9 }, { equity: 70.9, gold: -3, debt: 5 }] },
+}
+/** A small seeded generator (mulberry32) so a projection is the same every time it's drawn. */
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 } }
+const gauss = (r) => { let u = 0, v = 0; while (!u) u = r(); while (!v) v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) }
+/** One loan's balance after `months` of EMIs at `rate` % a year; and the month it is cleared (null = not within). */
+function loanAfter(balance, rate, emi, months) {
+  let b = balance, cleared = null
+  for (let m = 1; m <= months && b > 0; m++) { b = b * (1 + rate / 1200) - emi; if (b <= 0) { b = 0; cleared = m } }
+  return { balance: Math.max(0, b), cleared }
+}
+/**
+ * Year-by-year projection. Money is in today's rupees in the plan; the simulation runs in future rupees.
+ * plan: { years, inflation %, stepUp % (yearly rise of every contribution and the SIP),
+ *   mode: 'fixed' (one path at the expected returns) | 'bands' (`runs` random paths -> 10th / 50th / 90th percentile)
+ *         | 'crash' (the fixed path with real crash years replayed from year crashYear),
+ *   flow: 'none' (no new money) | 'sip' (item contributions + a monthly SIP into equity)
+ *         | 'cashflow' (item contributions + (income - expenses), investShare % to equity, the rest to debt),
+ *   sip, income, expenses (monthly), incomeGrowth, expenseGrowth (% a year), investShare,
+ *   freedEmi (a cleared loan's EMI goes into equity), returns { cls: [mean %, volatility %] },
+ *   retire: { year (years from now), monthly } | null - contributions stop, the monthly amount (today's money,
+ *     rising with inflation) is drawn from spendable money,
+ *   fi: { monthly expenses, multiple } | null, goals: [{ name, amount, year, spend }], target: { amount, year } | null }
+ * start (projectionStart): { classes { cls: value }, classMonthly { cls: monthly }, fixed: [{ value, rate, monthly }],
+ *   loans: [{ name, value, rate, emi }] }
+ * "Spendable" = equity + debt + gold + cash + fixed-rate items (PPF, EPF, FD): what goals, retirement and financial
+ * independence are judged on. Property and "other" count in net worth but are never sold by the projection.
+ */
+function projectPlan(plan, start, runs = 2000) {
+  const Y = Math.max(1, Math.min(50, Math.round(plan.years || 20))), infl = (plan.inflation ?? 6) / 100, step = (plan.stepUp ?? 0) / 100
+  const ret = Object.fromEntries(PROJ_CLASSES.map(([c, , m, v]) => [c, plan.returns?.[c] || [m, v]]))
+  const flow = plan.flow || 'none', crashYear = plan.crashYear || 1
+  const crash = plan.mode === 'crash' ? CRASHES[plan.crash] || CRASHES.gfc2008 : null
+  const SPEND = ['equity', 'debt', 'gold', 'cash']
+  const one = (draw, crashOn) => {
+    const cls = Object.fromEntries(PROJ_CLASSES.map(([c]) => [c, start.classes?.[c] || 0]))
+    const fixed = (start.fixed || []).map((f) => ({ ...f })), loans = (start.loans || []).map((l) => ({ ...l }))
+    let invested = 0, income = plan.income || 0, expenses = plan.expenses || 0
+    const out = [], spent = []
+    for (let y = 1; y <= Y; y++) {
+      const priceIdx = Math.pow(1 + infl, y), retired = !!plan.retire && y > plan.retire.year, rise = Math.pow(1 + step, y - 1)
+      // 1. money going in this year (paid through the year, so it earns about half the year's return)
+      const add = Object.fromEntries(PROJ_CLASSES.map(([c]) => [c, 0]))
+      const fixedAdd = fixed.map(() => 0)
+      if (!retired && flow !== 'none') {
+        for (const [c, m] of Object.entries(start.classMonthly || {})) add[c] += m * 12 * rise
+        fixed.forEach((f, k) => {
+          const want = (f.monthly || 0) * 12 * rise
+          fixedAdd[k] = f.cap ? Math.min(want, f.cap) : want
+          add.debt += want - fixedAdd[k] // over a yearly cap (PPF: 1.5 lakh) the money goes to debt instead
+        })
+        if (flow === 'sip') add.equity += (plan.sip || 0) * 12 * rise
+        if (flow === 'cashflow') { const surplus = Math.max(0, income - expenses) * 12, eq = surplus * (plan.investShare ?? 70) / 100; add.equity += eq; add.debt += surplus - eq }
+      }
+      // 2. loans: twelve EMIs; once one is cleared its EMI can be invested
+      for (const l of loans) {
+        const wasOpen = l.value > 0
+        l.value = loanAfter(l.value, l.rate || 0, l.emi || 0, 12).balance
+        if (plan.freedEmi && !wasOpen && !retired) add.equity += (l.emi || 0) * 12
+      }
+      invested += Object.values(add).reduce((t, v) => t + v, 0) + fixedAdd.reduce((t, v) => t + v, 0)
+      // 3. growth: a crash year replays real returns, bands draw a lognormal year around the expectation
+      const cy = crashOn && y >= crashYear && y < crashYear + crashOn.years.length ? crashOn.years[y - crashYear] : null
+      for (const [c] of PROJ_CLASSES) {
+        const [m, v] = ret[c], sd = v / 100
+        const r = cy?.[c] != null ? cy[c] / 100 : draw ? Math.exp(Math.log(1 + m / 100) - sd * sd / 2 + sd * gauss(draw)) - 1 : m / 100
+        cls[c] = Math.max(0, cls[c] * (1 + r) + add[c] * (1 + r / 2))
+      }
+      fixed.forEach((f, k) => { const r = (f.rate || 0) / 100; f.value = f.value * (1 + r) + fixedAdd[k] * (1 + r / 2) })
+      // 4. spending: retirement draws, then goals due this year - from spendable money in proportion
+      // retirement money (PPF, EPF) pays for retirement, not for goals along the way
+      const free = () => SPEND.reduce((t, c) => t + cls[c], 0) + fixed.filter((f) => !f.locked).reduce((t, f) => t + f.value, 0)
+      const spendable = () => SPEND.reduce((t, c) => t + cls[c], 0) + fixed.reduce((t, f) => t + f.value, 0)
+      const take = (amt, all) => {
+        const pot = all ? spendable() : free()
+        if (pot <= 0 || amt <= 0) return 0
+        const k = Math.min(1, amt / pot)
+        for (const c of SPEND) cls[c] *= 1 - k
+        for (const f of fixed) if (all || !f.locked) f.value *= 1 - k
+        return Math.min(amt, pot)
+      }
+      if (retired) take(plan.retire.monthly * 12 * priceIdx, true)
+      const beforeGoals = free()
+      for (const g of plan.goals || []) if (g.spend && g.year === y) spent.push({ name: g.name, got: take(g.amount * priceIdx, false) })
+      const owed = loans.reduce((t, l) => t + l.value, 0), sp = spendable()
+      out.push({ y, nw: sp + cls.realestate + cls.other - owed, spendable: sp, free: free(), beforeGoals, invested, owed, priceIdx })
+      income *= 1 + (plan.incomeGrowth ?? 0) / 100; expenses *= 1 + (plan.expenseGrowth ?? 0) / 100
+    }
+    return out
+  }
+  const path = one(null, crash)
+  const sims = plan.mode === 'bands' ? Array.from({ length: runs }, (_, i) => one(rng(1000 + i), null)) : [path]
+  const pct = (xs, p) => { const a = [...xs].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.floor(p * (a.length - 1)))] }
+  const years = path.map((row, i) => {
+    const v = sims.map((s) => s[i].nw), sp = sims.map((s) => s[i].spendable)
+    return { y: row.y, p10: pct(v, 0.1), p50: pct(v, 0.5), p90: pct(v, 0.9), spendable50: pct(sp, 0.5), invested: row.invested, owed: row.owed, priceIdx: row.priceIdx }
+  })
+  const share = (f) => sims.filter(f).length / sims.length
+  const inYears = (y) => y >= 1 && y <= Y
+  const goals = (plan.goals || []).map((g) => {
+    if (!inYears(g.year)) return { ...g, chance: null, need: null }
+    const need = g.amount * Math.pow(1 + infl, g.year)
+    return { ...g, need, chance: share((s) => (g.spend ? s[g.year - 1].beforeGoals : s[g.year - 1].free) >= need - 0.5) }
+  })
+  const target = plan.target && inYears(plan.target.year) ? (() => {
+    const need = plan.target.amount * Math.pow(1 + infl, plan.target.year)
+    return { ...plan.target, need, chance: share((s) => s[plan.target.year - 1].nw >= need - 0.5) }
+  })() : null
+  // financial independence: the first year the median spendable money covers `multiple` x a year's expenses
+  const fiYear = plan.fi ? years.find((r) => r.spendable50 >= plan.fi.monthly * 12 * (plan.fi.multiple || 25) * r.priceIdx)?.y ?? null : null
+  // retirement: does spendable money outlast the projection, and if not, from which year is it gone (median path)
+  const retirement = plan.retire ? (() => {
+    const emptyAt = (s) => s.find((r) => r.y > plan.retire.year && r.spendable < 1)?.y ?? null
+    const empties = sims.map(emptyAt)
+    return { lasts: share((s) => emptyAt(s) == null), emptyYear: pct(empties.map((e) => e ?? Infinity), 0.5) }
+  })() : null
+  const loansCleared = (start.loans || []).map((l) => { const r = loanAfter(l.value, l.rate || 0, l.emi || 0, Y * 12); return { name: l.name, year: r.cleared ? Math.ceil(r.cleared / 12) : null, month: r.cleared } })
+  return { years, goals, target, fiYear, retirement, loansCleared, path: path.map((r) => r.nw), runs: sims.length }
+}
+/** The monthly SIP that reaches `amount` (today's money) in `year` years on the fixed-return path (bisection). */
+function sipFor(plan, start, amount, year) {
+  const need = amount * Math.pow(1 + (plan.inflation ?? 6) / 100, year)
+  const at = (sip) => projectPlan({ ...plan, mode: 'fixed', flow: 'sip', sip, years: year, retire: null, goals: [] }, start, 1).years[year - 1].p50
+  if (at(0) >= need) return 0
+  let lo = 0, hi = 1e5
+  while (at(hi) < need && hi < 1e9) hi *= 4
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (at(mid) >= need) hi = mid; else lo = mid }
+  return hi
+}
+/** Today's net worth split for the projection: classes from holdings + items without their own rate; items that earn
+ *  a rate (PPF, EPF, FD...) kept apart with their monthly contribution; loans with rate and EMI. */
+function projectionStart(rows, assets, today, goldNow) {
+  const classes = Object.fromEntries(PROJ_CLASSES.map(([c]) => [c, 0])), classMonthly = {}, fixed = [], loans = []
+  for (const r of rows) if (r.value != null) classes[holdingClass(r)] += r.value
+  for (const a of assets) {
+    const k = kindOf(a.kind), now = assetValue(a, today, goldNow)
+    if (k[3]) loans.push({ name: a.name, value: now, rate: a.rate || 0, emi: a.emi || 0 })
+    else if (k[4] && a.rate > 0) fixed.push({ name: a.name, value: now, rate: a.rate, monthly: a.sip?.amt || 0,
+      ...(a.kind === 'ppf' ? { cap: 150000 } : {}), ...(a.kind === 'ppf' || a.kind === 'epf' ? { locked: true } : {}) })
+    else { classes[a.cls || k[2]] += now; if (a.sip?.amt) classMonthly[a.cls || k[2]] = (classMonthly[a.cls || k[2]] || 0) + a.sip.amt }
+  }
+  return { classes, classMonthly, fixed, loans }
+}
+
+/** The projection plan from portfolio.json -> only sane values, with defaults (today's rupees). */
+function cleanPlan(p) {
+  p = p && typeof p === 'object' ? p : {}
+  const num = (v, lo, hi, d) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d
+  const ret = {}
+  for (const [c, , m, v] of PROJ_CLASSES) { const x = p.returns?.[c]; ret[c] = Array.isArray(x) ? [num(x[0], -20, 40, m), num(x[1], 0, 80, v)] : [m, v] }
+  const goals = (Array.isArray(p.goals) ? p.goals : []).filter((g) => g && typeof g.name === 'string' && g.name.trim()).slice(0, 12)
+    .map((g) => ({ name: g.name.trim().slice(0, 40), amount: num(g.amount, 1, 1e12, 0), year: Math.round(num(g.year, 1, 50, 5)), spend: g.spend !== false })).filter((g) => g.amount > 0)
+  return {
+    years: Math.round(num(p.years, 1, 50, 20)), inflation: num(p.inflation, 0, 20, 6), stepUp: num(p.stepUp, 0, 50, 10),
+    mode: ['fixed', 'bands', 'crash'].includes(p.mode) ? p.mode : 'bands', crash: CRASHES[p.crash] ? p.crash : 'gfc2008', crashYear: Math.round(num(p.crashYear, 1, 50, 1)),
+    flow: ['none', 'sip', 'cashflow'].includes(p.flow) ? p.flow : 'sip', sip: num(p.sip, 0, 1e9, 0), income: num(p.income, 0, 1e9, 0), expenses: num(p.expenses, 0, 1e9, 0),
+    incomeGrowth: num(p.incomeGrowth, -20, 50, 8), expenseGrowth: num(p.expenseGrowth, -20, 50, 6), investShare: num(p.investShare, 0, 100, 70), freedEmi: p.freedEmi !== false,
+    returns: ret, real: p.real !== false,
+    retire: p.retire && typeof p.retire === 'object' ? { year: Math.round(num(p.retire.year, 1, 50, 20)), monthly: num(p.retire.monthly, 0, 1e9, 0) } : null,
+    fi: p.fi && typeof p.fi === 'object' ? { monthly: num(p.fi.monthly, 0, 1e9, 0), multiple: num(p.fi.multiple, 10, 60, 25) } : null,
+    goals, target: p.target && typeof p.target === 'object' && num(p.target.amount, 1, 1e12, 0) > 0 ? { amount: p.target.amount, year: Math.round(num(p.target.year, 1, 50, 10)) } : null,
+  }
+}
+
+if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

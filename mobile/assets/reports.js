@@ -1,11 +1,14 @@
 // Reports (#/reports/<tab>) and the holding actions behind them: splits / bonuses, dividends. Loaded BEFORE
 // app.js (whose last lines open the first screen, which may be Holdings) - only functions here, which use app.js's helpers when called (portfolio, savePortfolio, setTop, toast, the sheet). Taps are data-r="what:arg".
 
-const RTABS = [['returns', 'Returns'], ['tax', 'Tax'], ['dividends', 'Dividends'], ['actions', 'Splits & bonuses']]
-const rp = { tab: 'returns', form: null, fy: null, nifty: undefined } // nifty: undefined = not loaded, null = unavailable
+const RTABS = [['networth', 'Net worth'], ['returns', 'Returns'], ['tax', 'Tax'], ['dividends', 'Dividends'], ['actions', 'Splits & bonuses']]
+const rp = { tab: 'networth', gold: null, form: null, fy: null, nifty: undefined } // nifty: undefined = not loaded, null = unavailable
 
 function reportsScreen(tab) {
+  const due = /\/due$/.test(tab || '') // from the savings reminder notification
+  tab = (tab || '').replace(/\/due$/, '')
   rp.tab = RTABS.some(([k]) => k === tab) ? tab : store.get('reports.tab', RTABS[0][0])
+  if (due) setTimeout(() => contributionsPrompt(true), 300)
   setTop({ title: 'Reports', small: selPf() === 'all' ? 'All portfolios' : pfName(hd.sel), back: true, right: refreshBtn() })
   current.refresh = (force) => loadReports(force)
   renderReports(); loadReports(); endIntro()
@@ -14,6 +17,7 @@ function reportsScreen(tab) {
 async function loadReports(force) {
   spin(true)
   try { await priceHoldings(force) } catch {}
+  rp.gold = await goldPrice(force)
   if (rp.tab === 'returns') {
     const first = returnsData().flows[0]?.d
     if (first) {
@@ -31,8 +35,122 @@ const ACTION_TEXT = (x) => x.kind === 'bonus' ? `Bonus ${x.a}:${x.b} (${x.a} fre
 function renderReports() {
   if (current.name !== 'reports') return
   const tabs = `<div class="chips stabs">${RTABS.map(([k, l]) => `<button data-r="tab:${k}" class="${rp.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>`
-  view.innerHTML = tabs + ({ returns: returnsHtml, tax: taxHtml, actions: actionsHtml }[rp.tab] || dividendsHtml)()
+  view.innerHTML = tabs + ({ networth: networthHtml, returns: returnsHtml, tax: taxHtml, actions: actionsHtml }[rp.tab] || dividendsHtml)()
 }
+
+// ---- net worth: live holdings + everything else you own, minus what you owe ----
+/** A gold ETF's last close: gold items move with it from the day they were entered. */
+const goldPrice = (force) => barsFor('stock', 'GOLDBEES', '1M', force).then((b) => b.at(-1)?.c ?? null).catch(() => null)
+function netWorthNow() {
+  const pf = portfolio(), v = shownVal()
+  return netWorth(v ? v.rows : [], mine(pf.assets), todayIST(), rp.gold)
+}
+const kindLabel = (k) => ASSET_KINDS.find(([x]) => x === k)?.[1] || k
+const CLASS_COLORS = () => ({ equity: T.accent, debt: T.up, gold: T.warning, cash: T['muted-foreground'], realestate: T.down, other: T.border })
+const splitBar = (split) => `<div class="breadthbar" style="height:12px;margin:0">${split.map((x) => `<div style="width:${x.pct}%;background:${CLASS_COLORS()[x.cls]}"></div>`).join('')}</div>
+  <div class="legend" style="padding:8px 0 0">${split.map((x) => `<span><i style="background:${CLASS_COLORS()[x.cls]}"></i>${esc(x.label)} ${fmt(x.pct, 1)}%</span>`).join('')}</div>`
+/** The card on top of Holdings: net worth when other items exist, else an invitation to add them. */
+function netWorthCard() {
+  const pf = portfolio()
+  if (!mine(pf.assets).length) return `<div class="note" style="padding:8px 10px 0">Your <b>net worth</b> in one place: add EPF, PPF, FDs, gold, property, loans… <button class="pill" data-push="reports/networth">add</button></div>`
+  const n = netWorthNow()
+  return `<button class="panel li" data-push="reports/networth" style="margin-top:10px;width:100%"><div class="grow"><div class="fk">Net worth${n.items.some((i) => i.stale) ? ' · some balances need updating' : ''}</div>
+    <div class="b" style="font-size:18px">${inr(n.total)}</div><div class="t2">Holdings ${inr(n.holdings)} · other ${inr(n.other)}${n.owed ? ` · owed ${inr(n.owed)}` : ''}</div></div><span class="chev">›</span></button>`
+}
+function networthHtml() {
+  const n = netWorthNow(), v = shownVal()
+  const items = [...n.items].sort((a, b) => (a.liability - b.liability) || (b.now - a.now))
+  return `<div class="panel hsum"><div class="fk">Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}</div><div class="fbig">${inr(n.total)}</div>
+    <div class="kv">${kvHtml([['Holdings (live)', inr(n.holdings)], ['Other assets', inr(n.other)], ['Loans & cards', n.owed ? `<span class="down">−${inr(n.owed).replace('−', '')}</span>` : inr(0)], ['Liquid', inr(n.liquid)]])}</div></div>
+    ${n.split.length ? `<div class="sec">Where it is<span class="act mute">by asset class</span></div><div class="panel" style="padding:10px">${splitBar(n.split)}</div>` : ''}
+    <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button></div>
+    <div class="sec">Everything else you own or owe</div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
+      <div class="t1">${esc(a.name)}${a.stale ? ' <span class="pill">update?</span>' : ''}</div>
+      <div class="t2">${esc(kindLabel(a.kind))}${a.grows ? ` · ${fmt(a.rate, 2)}% a year` : ''}${a.kind === 'gold' && a.ref ? ' · follows gold' : ''}${a.d ? ` · ${a.grows || (a.kind === 'gold' && a.ref) ? 'from' : 'as of'} ${dayText(a.d)}` : ''}${a.maturity ? ` · matures ${dayText(a.maturity)}` : ''}</div></div>
+      <div class="r b ${a.liability ? 'down' : ''}">${a.liability ? '−' : ''}${inr(a.now).replace('−', '')}</div></button>`).join('')
+      : '<div class="state" style="padding:16px">Nothing yet. Add your EPF, PPF, FDs, gold, NPS, property, bank balance - and loans - to see everything in one number. It all stays on this phone.</div>'}</div>
+    <div class="note">Holdings are live. FDs, EPF and PPF grow by their rate from the date you enter (FDs stop at maturity), gold moves with the gold ETF's price, everything else stays as entered - update a balance when it changes ("update?" marks ones older than 4 months). Mutual funds count as debt or gold when their name says so (liquid, gilt, gold…), else equity.</div>`
+}
+function assetSheet(id, kind) {
+  const a = id ? portfolio().assets.find((x) => x.id === id) : null
+  rp.form = a ? { ...a, sipOn: !!a.sip, sipAmt: a.sip?.amt ?? null, sipDay: a.sip?.day ?? 5 }
+    : { id: null, kind: kind || 'fd', name: '', value: null, d: todayIST(), rate: null, maturity: null, cls: null, liquid: false, pf: selPf() === 'all' ? 'main' : hd.sel, sipOn: false, sipAmt: null, sipDay: 5, adds: [] }
+  renderAssetSheet(); $('sheet').classList.add('on', 'big')
+}
+function readAssetForm() {
+  const f = rp.form
+  Object.assign(f, { name: $('naname')?.value ?? f.name, value: parseNum($('naval')?.value), d: $('nad')?.value || f.d, rate: parseNum($('narate')?.value), maturity: $('namat')?.value || null })
+  if ($('nasamt')) Object.assign(f, { sipAmt: parseNum($('nasamt').value), sipDay: Math.min(31, Math.max(1, Math.round(parseNum($('nasday').value) || 1))) })
+}
+function renderAssetSheet() {
+  const f = rp.form, k = ASSET_KINDS.find(([x]) => x === f.kind), multi = portfolio().portfolios.length > 1
+  $('sheet').innerHTML = `<h3>${f.id ? `Edit ${esc(f.name)}` : 'Add to net worth'}</h3>
+    <div class="fxh">What</div><div class="fchips">${ASSET_KINDS.map(([x, l]) => `<button data-r="nakind:${x}" class="${f.kind === x ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    <div class="fxh">Name</div><input class="in hin" id="naname" maxlength="40" value="${esc(f.name || '')}" placeholder="${esc(k[1])}${f.kind === 'fd' ? ' (e.g. SBI 2-year)' : ''}">
+    <div class="fxh">${k[3] ? 'Outstanding amount (₹)' : f.kind === 'gold' ? 'What it is worth today (₹)' : 'Value / balance (₹)'}</div><input class="in hin" id="naval" inputmode="decimal" value="${f.value ?? ''}">
+    <div class="fxh">${k[4] ? 'On (the date of that balance - it grows from here)' : 'As of'}</div><input class="in hin" id="nad" type="date" value="${f.d || ''}">
+    ${k[4] ? `<div class="fxh">Interest rate (% a year)</div><input class="in hin" id="narate" inputmode="decimal" value="${f.rate ?? ''}" placeholder="${{ epf: '8.25', ppf: '7.1', fd: 'e.g. 7' }[f.kind] || 'optional'}">` : ''}
+    ${f.kind === 'fd' ? `<div class="fxh">Matures on (optional)</div><input class="in hin" id="namat" type="date" value="${f.maturity || ''}">` : ''}
+    ${k[3] ? '' : `<div class="fxh">Counts as</div><div class="fchips">${ASSET_CLASSES.map(([c, l]) => `<button data-r="nacls:${c}" class="${(f.cls || k[2]) === c ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    <div class="fxh">Liquid (money you can use within days)</div><div class="seg full"><button data-r="naliq:0" class="${!f.liquid ? 'on' : ''}">No</button><button data-r="naliq:1" class="${f.liquid ? 'on' : ''}">Yes</button></div>`}
+    ${multi ? `<div class="fxh">Portfolio</div><div class="fchips">${portfolio().portfolios.map((p) => `<button data-r="napf:${esc(p.id)}" class="${(f.pf || 'main') === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+    ${f.kind === 'gold' ? '<div class="note" style="padding:8px 0 0">From here it moves with the price of gold (a gold ETF), so you only enter it once.</div>' : ''}
+    ${k[3] ? '' : `<div class="fxh">Regular contribution</div><div class="seg full"><button data-r="nasip:0" class="${!f.sipOn ? 'on' : ''}">None</button><button data-r="nasip:1" class="${f.sipOn ? 'on' : ''}">Every month</button></div>
+      ${f.sipOn ? `<div style="display:flex;gap:6px;align-items:center;margin-top:6px"><input class="in" id="nasamt" inputmode="decimal" placeholder="₹ a month" value="${f.sipAmt ?? ''}"><span class="mute">on day</span><input class="in" id="nasday" inputmode="numeric" style="max-width:70px" value="${f.sipDay ?? 5}"></div>
+        <div class="note" style="padding:6px 0 0">On that day you get a notification and, when you open the app, a prompt to confirm it (or change / skip that month). Confirmed amounts add to the balance${k[4] ? ' and grow at its rate' : ''}.</div>` : ''}`}
+    ${f.id && !k[3] ? `<div class="fxh">Money put in after ${f.d ? dayText(f.d) : 'the balance date'}</div><div class="panel">${(f.adds || []).filter((x) => !f.d || x.d > f.d).slice(-8).reverse().map((x) =>
+      `<div class="li"><div class="grow"><div class="t1">${x.amt ? inr(x.amt) : '<span class="mute">skipped</span>'}</div><div class="t2">${dayText(x.d)} · ${x.sip ? 'monthly' : 'one-time'}</div></div><button class="pill" data-r="naundo:${esc(x.d)}|${x.amt}|${x.sip ? 1 : 0}">remove</button></div>`).join('')
+      || '<div class="state" style="padding:10px">Nothing yet.</div>'}</div><div class="btnrow" style="padding-top:6px"><button class="btn" data-r="naonce">+ Add money (one time)</button></div>` : ''}
+    <div class="btnrow fxbtns">${f.id ? `<button class="btn" data-r="nadel">${rp.del === f.id ? 'Tap again' : 'Delete'}</button>` : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-r="nasave">Save</button></div>`
+}
+async function saveAsset() {
+  readAssetForm()
+  const f = rp.form, pf = portfolio()
+  if (!(f.value >= 0) || $('naval').value.trim() === '') return toast('Type the amount')
+  const k = ASSET_KINDS.find(([x]) => x === f.kind)
+  const a = { id: f.id || `n${Date.now().toString(36)}`, pf: f.pf || 'main', kind: f.kind, name: (f.name || '').trim() || k[1], value: f.value, d: f.d || todayIST(),
+    rate: k[4] && f.rate > 0 ? f.rate : null, maturity: f.kind === 'fd' ? f.maturity : null, cls: f.cls && f.cls !== k[2] ? f.cls : null, liquid: !!f.liquid && !k[3], ref: null,
+    sip: f.sipOn && !k[3] && f.sipAmt > 0 ? { amt: f.sipAmt, day: f.sipDay || 1, from: (pf.assets.find((x) => x.id === f.id)?.sip?.from) || todayIST().slice(0, 7) } : null,
+    adds: f.adds || [] }
+  if (f.sipOn && !(f.sipAmt > 0) && !k[3]) return toast('Type the monthly amount (or pick None)')
+  if (f.kind === 'gold') { // the gold price it is pegged to from now on (a new value re-pegs it)
+    const old = pf.assets.find((x) => x.id === f.id)
+    a.ref = old && old.value === a.value && old.ref ? old.ref : await goldPrice(false)
+  }
+  if (!savePortfolio({ ...pf, assets: f.id ? pf.assets.map((x) => x.id === f.id ? a : x) : [...pf.assets, a] })) return
+  closeSheet(); toast(`${a.name} saved`); rerender()
+}
+
+// ---- contributions: one-time additions, and the monthly ones confirmed when they fall due ----
+/** Adds `amt` (0 = skipped that month) to an item, dated `d`; gold amounts keep the gold price they went in at. */
+async function addTo(id, amt, d, sip) {
+  const pf = portfolio(), a = pf.assets.find((x) => x.id === id)
+  if (!a) return false
+  const x = { d, amt, sip, ...(a.kind === 'gold' && amt > 0 ? { ref: await goldPrice(false) } : {}) }
+  return savePortfolio({ ...portfolio(), assets: portfolio().assets.map((y) => y.id === id ? { ...y, adds: [...(y.adds || []), x] } : y) })
+}
+function onceSheet(id) {
+  const a = portfolio().assets.find((x) => x.id === id)
+  $('sheet').innerHTML = `<h3>Add money to ${esc(a.name)}</h3>
+    <div class="fxh">Amount (₹)</div><input class="in hin" id="noamt" inputmode="decimal">
+    <div class="fxh">On</div><input class="in hin" id="nod" type="date" value="${todayIST()}">
+    <div class="btnrow fxbtns"><button class="btn" data-r="nwedit:${esc(id)}">Back</button><button class="btn primary" data-r="nooksave:${esc(id)}">Add</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+/** The popup: monthly contributions due now - confirm (amount editable), skip this month, or later. */
+function contributionsPrompt(force) {
+  const due = dueContributions(portfolio().assets, todayIST())
+  if (!due.length || (!force && (sheetOn() || store.get('sip.prompted', '') === todayIST()))) return false
+  store.set('sip.prompted', todayIST())
+  $('sheet').innerHTML = `<h3>Monthly savings due</h3><div class="mute" style="font-size:11px">Did these go in this month? Change the amount if it was different.</div>
+    <div class="panel" style="margin:8px 0">${due.map(({ a, amt }) => `<div class="li" style="flex-wrap:wrap"><div class="grow"><div class="t1">${esc(a.name)}</div><div class="t2">${esc(kindLabel(a.kind))} · due on day ${a.sip.day}</div></div>
+      <input class="in" id="sipamt-${esc(a.id)}" inputmode="decimal" style="max-width:110px" value="${amt}">
+      <button class="pill" data-r="sipdone:${esc(a.id)}">done</button><button class="pill" data-r="sipskip:${esc(a.id)}">skip</button></div>`).join('')}</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Later</button><button class="btn primary" data-r="sipall">All done</button></div>`
+  $('sheet').classList.add('on', 'big')
+  return true
+}
+window.onContributionsDue = () => contributionsPrompt(true) // the reminder notification was tapped
 
 // ---- returns: XIRR (yours, each stock's) against the same money in the Nifty 50 ----
 const pctOrDash = (r) => r == null ? '—' : `<span class="${pctClass(r)}">${pctText(r * 100)}</span>`
@@ -308,6 +426,37 @@ function repTap(el) {
     case 'ssave': return saveSale()
     case 'sundo': return undoSale(v)
     case 'pick': return pickHolding(v)
+    case 'nwadd': rp.del = null; return assetSheet(null)
+    case 'nwedit': rp.del = null; return assetSheet(v)
+    case 'nakind': readAssetForm(); rp.form.kind = v; rp.form.cls = null; return renderAssetSheet()
+    case 'nacls': readAssetForm(); rp.form.cls = v; return renderAssetSheet()
+    case 'naliq': readAssetForm(); rp.form.liquid = v === '1'; return renderAssetSheet()
+    case 'napf': readAssetForm(); rp.form.pf = v; return renderAssetSheet()
+    case 'nasave': return saveAsset()
+    case 'nasip': readAssetForm(); rp.form.sipOn = v === '1'; return renderAssetSheet()
+    case 'naonce': return onceSheet(rp.form.id)
+    case 'nooksave': {
+      const amt = parseNum($('noamt').value), d = $('nod').value
+      if (!(amt > 0) || !d) return toast('Type the amount and date')
+      return addTo(v, amt, d, false).then((ok) => { if (ok) { toast('Added'); assetSheet(v); rerender() } })
+    }
+    case 'naundo': {
+      const [d, amt, sip] = v.split('|'), i = (rp.form.adds || []).findIndex((x) => x.d === d && x.amt === +amt && x.sip === (sip === '1'))
+      if (i < 0) return
+      const adds = rp.form.adds.filter((_, j) => j !== i)
+      savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = adds; return renderAssetSheet()
+    }
+    case 'sipdone': case 'sipskip': case 'sipall': {
+      const due = dueContributions(pf.assets, todayIST()).filter(({ a }) => k === 'sipall' || a.id === v)
+      return (async () => {
+        for (const { a } of due) await addTo(a.id, k === 'sipskip' ? 0 : parseNum($(`sipamt-${a.id}`)?.value) || 0, todayIST(), true)
+        toast(k === 'sipskip' ? 'Skipped this month' : 'Saved')
+        if (!contributionsPrompt(true)) { closeSheet(); rerender() }
+      })()
+    }
+    case 'nadel':
+      if (rp.del !== rp.form.id) { rp.del = rp.form.id; return renderAssetSheet() }
+      rp.del = null; savePortfolio({ ...pf, assets: pf.assets.filter((x) => x.id !== rp.form.id) }); closeSheet(); return rerender()
     case 'div': return divSheet(v)
     case 'act': return actionSheet(v)
     case 'akind': readActionForm(); rp.form.kind = v; return renderActionSheet()

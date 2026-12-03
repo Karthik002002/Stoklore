@@ -431,6 +431,15 @@ final class Portfolio {
     }
     static String trim(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
+    /** A monthly contribution is due on `today` (YYYY-MM-DD): its day has come this month (day 31 in a 30-day
+     *  month = the 30th), the month is not before the one it was set up in, and this month isn't done or skipped
+     *  yet. Mirrors lib.js dueContributions. */
+    static boolean sipDue(String today, int day, String from, boolean handledThisMonth) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        String month = today.substring(0, 7);
+        return !handledThisMonth && month.compareTo(from) >= 0 && d.getDayOfMonth() >= Math.min(day, d.lengthOfMonth());
+    }
+
     /** "Hide amounts": rupee figures in a message become ₹ •••• (percentages and the rest stay). */
     static final String MASK = "₹ ••••";
     static String mask(String s, boolean hide) { return hide && s != null ? s.replaceAll("[−+-]?₹\\s?[0-9][0-9,]*(\\.[0-9]+)?", MASK) : s; }

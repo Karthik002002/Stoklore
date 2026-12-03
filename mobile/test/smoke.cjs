@@ -60,6 +60,38 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'networth') { // net worth on a seeded portfolio: add, totals, card, delete, import diff
+    files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, et: '8345' }, { sym: 'INFY', qty: 5, avg: 1400 }],
+      assets: [{ id: 'n1', kind: 'loan', name: 'Car loan', value: 200000, d: '2026-11-01' }], imported: Date.now() - 40 * 864e5 }); w.eval('hd.pf = null')
+    await go('#/reports/networth', 9000)
+    click('[data-r="nwadd"]'); await sleep(100); click('[data-r="nakind:epf"]'); await sleep(50)
+    $('#naname').value = 'My EPF'; $('#naval').value = '300000'; $('#nad').value = '2026-04-01'; $('#narate').value = '8.25'; click('[data-r="nasave"]'); await sleep(600)
+    const saved = JSON.parse(files['portfolio.json']).assets
+    const n = w.eval('JSON.stringify(netWorthNow())'), nw = JSON.parse(n)
+    step('net worth: EPF added, grows, loan subtracts', saved.length === 2 && saved[1].kind === 'epf' && saved[1].rate === 8.25 && nw.owed === 200000 && nw.other > 300000 && Math.abs(nw.total - (nw.holdings + nw.other - 200000)) < 1 && /Net worth/.test($('#view').textContent),
+      `total ${Math.round(nw.total)} = holdings ${Math.round(nw.holdings)} + other ${Math.round(nw.other)} - owed ${nw.owed} · split ${nw.split.map((x) => x.cls).join(',')}`)
+    await go('#/holdings', 3000)
+    step('Holdings shows the net worth card and the re-import nudge', /Net worth/.test($('#view').textContent) && /re-import your CAS/.test($('#view').textContent))
+    click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 12 3000\nINFY 5 1400\nHDFCBANK 3 1600'; click('[data-h="pasted"]'); await sleep(9000)
+    step('import review shows what changed', /1 new/.test($('#view').textContent) && /1 changed/.test($('#view').textContent) && /TCS 10 → 12/.test($('#view').textContent), $('#view .panel .t2')?.textContent.replace(/\s+/g, ' ').trim())
+    click('[data-h="rcancel"]'); await sleep(200)
+    await go('#/reports/networth', 1500)
+    click(`[data-r="nwedit:${saved[1].id}"]`); await sleep(100); click('[data-r="nadel"]'); await sleep(50); click('[data-r="nadel"]'); await sleep(300)
+    step('net worth: delete', JSON.parse(files['portfolio.json']).assets.length === 1)
+    // monthly contribution: set up with day 1 (so it's due today), the reminder route opens the prompt, done adds it
+    click('[data-r="nwadd"]'); await sleep(100); click('[data-r="nakind:ppf"]'); await sleep(50)
+    $('#naval').value = '100000'; $('#nad').value = '2026-01-01'; $('#narate').value = '7.1'; click('[data-r="nasip:1"]'); await sleep(50)
+    $('#nasamt').value = '5000'; $('#nasday').value = '1'; click('[data-r="nasave"]'); await sleep(600)
+    const ppfA = JSON.parse(files['portfolio.json']).assets.find((a) => a.kind === 'ppf'), before = w.eval(`assetValue(portfolio().assets.find(a => a.kind === 'ppf'), todayIST(), null)`)
+    await go('#/reports/networth/due', 1500)
+    const prompted = /Monthly savings due/.test($('#sheet').textContent) && !!$(`#sipamt-${ppfA.id}`)
+    $(`#sipamt-${ppfA.id}`).value = '6000'; click(`[data-r="sipdone:${ppfA.id}"]`); await sleep(800)
+    const ppfB = JSON.parse(files['portfolio.json']).assets.find((a) => a.kind === 'ppf'), after = w.eval(`assetValue(portfolio().assets.find(a => a.kind === 'ppf'), todayIST(), null)`)
+    step('monthly contribution: due prompt from the reminder, changed amount saved, value up', ppfA.sip.amt === 5000 && ppfA.sip.day === 1 && prompted
+      && ppfB.adds.length === 1 && ppfB.adds[0].amt === 6000 && ppfB.adds[0].sip && Math.round(after - before) === 6000 && w.eval('dueContributions(portfolio().assets, todayIST()).length') === 0,
+      `${Math.round(before)} -> ${Math.round(after)}`)
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'hide') { // "Hide amounts" on a seeded portfolio: Holdings, the card, Reports
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, date: '2024-06-03', et: '8345' }] }); w.eval('hd.pf = null')
     await go('#/holdings', 8000)

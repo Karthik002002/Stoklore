@@ -4,6 +4,13 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.5
+- **Net worth: everything in one honest number.**
+  - Add what isn't in your demat: bank, FD, EPF, PPF, NPS, gold, property, cash, other, and loans and credit cards (which subtract).
+  - FDs, EPF and PPF grow by their rate from the date you enter them; FDs stop at maturity. Gold moves with the gold ETF's price, so you enter it once. Other items stay as entered, with an "update?" mark after 4 months.
+  - It shows your live holdings and those items together: the total, loans, the liquid amount, and the split across equity, debt, gold, cash and real estate. Mutual funds count as debt or gold when their name says so.
+  - It's a card on top of Holdings and the first tab in Reports. Nothing is linked and nothing leaves the phone.
+  - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
+- **Re-importing a statement shows what changed:** new holdings, changed quantities, and ones the file no longer has, before you save. Holdings reminds you to re-import when the last import is over a month old.
 - **Reports** (Holdings → Reports): returns, tax, dividends, and splits & bonuses, for one portfolio or all.
 - **Returns:** your yearly return (XIRR) counted from when each rupee went in and came out. It's set against the same money put into the Nifty 50 on the same days, with ₹ in, ₹ out and worth now, and broken down per stock. Holdings without a buy date are listed as left out.
 - **Sell and buy more:** record a sale from a holding's card. The gain is worked out from your oldest shares first, and a sale can be undone. Buying more of a stock keeps each buy separately, so later tax and returns are exact.

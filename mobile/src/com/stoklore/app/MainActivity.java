@@ -288,6 +288,7 @@ public class MainActivity extends Activity {
     private static String routeOf(Intent i) {
         String r = i == null ? null : i.getStringExtra("route");
         if ("holdings".equals(r) || "markets".equals(r) || "sectors".equals(r)) return "#/" + r;
+        if ("networth".equals(r)) return "#/reports/networth/due"; // the savings reminder: opens the confirm prompt
         if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
         return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }

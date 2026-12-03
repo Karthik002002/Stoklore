@@ -30,7 +30,7 @@ function boot(tab) {
     const iv = setInterval(() => {
       const lifted = dom.window.document.getElementById('intro')?.classList.contains('done'), ms = Date.now() - t0
       if (!lifted && ms < 9000) return
-      clearInterval(iv); dom.window.close()
+      clearInterval(iv) // the window stays open: background loads (filings, prices) still finish into it
       const ok = lifted && ms < LIMIT && !errors.length
       console.log(`${ok ? 'PASS' : 'FAIL'}  start on ${tab}: intro lifted after ${ms} ms${errors.length ? ' · ' + errors.join(' | ') : ''}`)
       done(ok)

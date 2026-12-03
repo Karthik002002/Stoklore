@@ -67,7 +67,22 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   table, `Name (SYMBOL)`, ETFs matched to their fund by name) — fixtures in `test/fixtures`; a
   "No holdings found" panel shows what the file contained; a crash is recorded and shown on the next
   launch, which runs in safe mode (no background job).
-  v3.5: **Reports** (Holdings → Reports, `assets/reports.js`).
+  v3.5: **Net worth**: live holdings plus manual items, minus loans. The items cover bank, FD, EPF, PPF, NPS, gold,
+  property, cash, other, loans and cards, kept in `portfolio.json` `assets`.
+  - FD, EPF and PPF compound yearly by their rate from their date; FDs stop at maturity.
+  - Gold is pegged to the gold ETF's close at entry (`ref`).
+  - The view gives an asset-class split, and mutual funds are classed by name (`holdingClass`). It includes the liquid total, and
+    "update?" marks a stale balance after 120 days (`netWorth`, `assetValue` in `lib.js`).
+  - A Holdings card and the first Reports tab.
+  - Monthly contributions (`sip: { amt, day, from }`) and one-time ones (`adds`). Each amount after the balance date
+    compounds from its own day, and gold keeps its own reference price (`dueContributions`).
+  - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
+    (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
+    lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
+
+  The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
+  (`imported`).
+  **Reports** (Holdings → Reports, `assets/reports.js`).
   - **Returns:** XIRR from the dated buys, sales and dividends, against the same rupees in the Nifty 50 on the
     same days (Moneycontrol daily closes), plus a per-stock XIRR.
   - **Tax:**

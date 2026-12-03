@@ -209,7 +209,7 @@ assert.equal(L.heldFor('2026-11-01', Date.parse('2026-11-26T12:00:00+05:30')).lo
 const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '8345' }, { sym: 'bad sym!', qty: 1 }, { sym: 'X', qty: -1 }, { sym: 'Y', qty: 1, avg: 'x' }],
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
-assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
+assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
 // portfolios: main always there, unknown / bad ids fold into main, same stock in two portfolios kept apart
 const mp = L.cleanPortfolio({ portfolios: [{ id: 'fam', name: 'Family' }, { id: 'BAD ID', name: 'x' }, { id: 'main', name: 'Mine' }],
   holdings: [{ sym: 'TCS', qty: 1, pf: 'fam' }, { sym: 'TCS', qty: 2 }, { sym: 'INFY', qty: 3, pf: 'gone' }],
@@ -387,4 +387,39 @@ assert.deepEqual(L.dhanRows({ errorCode: 'DH-901' }), []); assert.deepEqual(L.dh
 assert.equal(L.cleanPortfolio({ hide: true }).hide, true); assert.equal(L.cleanPortfolio({ hide: 'yes' }).hide, false)
 assert.equal(L.maskMsg('Holdings ₹1,07,900 — below your ₹1,08,000 (−1.2%)', true), 'Holdings ₹ •••• — below your ₹ •••• (−1.2%)')
 assert.equal(L.maskMsg('Down −₹5,000.50', true), 'Down ₹ ••••'); assert.equal(L.maskMsg('₹5', false), '₹5')
+// v3.6 net worth: items grow by their rate (stopping at maturity), gold follows the ETF, loans subtract
+const fd = { kind: 'fd', value: 100000, d: '2025-12-03', rate: 7, maturity: '2026-06-03' }
+assert.ok(Math.abs(L.assetValue(fd, '2026-12-03') - 100000 * Math.pow(1.07, 182 / 365)) < 1, 'FD stops at maturity')
+assert.equal(Math.round(L.assetValue({ ...fd, maturity: null }, '2026-12-03')), 107000, 'a year at 7%')
+assert.equal(L.assetValue({ kind: 'property', value: 5e6, d: '2020-01-01', rate: 9 }, '2026-12-03'), 5e6, 'property does not grow by a rate')
+assert.equal(L.assetValue({ kind: 'gold', value: 100000, ref: 50 }, '2026-12-03', 60), 120000); assert.equal(L.assetValue({ kind: 'gold', value: 100000, ref: null }, '2026-12-03', 60), 100000)
+assert.deepEqual(['GOLDBEES', 'MF1|HDFC Liquid Fund - Direct', 'MF2|ICICI Pru Gilt Fund', 'TCS|Tata Consultancy', 'X|Parag Parikh Flexi Cap'].map((x) => { const [sym, name] = x.split('|'); return L.holdingClass({ sym, name }) }),
+  ['gold', 'debt', 'debt', 'equity', 'equity'])
+assert.equal(L.holdingClass({ sym: 'TCS', cls: 'other' }), 'other', 'own choice wins')
+const nwt = L.netWorth([{ sym: 'TCS', value: 500000 }, { sym: 'GOLDBEES', value: 50000 }, { sym: 'X', value: null }],
+  [{ kind: 'epf', value: 300000, d: '2026-04-01', rate: 8.25 }, { kind: 'loan', value: 200000, d: '2026-11-01' }, { kind: 'bank', value: 80000, d: '2026-01-01', liquid: true }, { kind: 'gold', value: 100000, ref: 50, d: '2026-01-01' }], '2026-12-03', 60)
+assert.equal(Math.round(nwt.total), Math.round(550000 + 300000 * Math.pow(1.0825, 246 / 365) + 80000 + 120000 - 200000))
+assert.deepEqual([nwt.owed, nwt.liquid, nwt.split.map((x) => x.cls).join()], [200000, 80000, 'equity,debt,gold,cash'], 'loans out of the split')
+assert.deepEqual(nwt.items.map((i) => i.stale), [false, false, true, false], 'a bank balance untouched for 120+ days is stale; growing items and gold never')
+// an import against what's already there
+assert.deepEqual(L.importDiff([{ sym: 'A', qty: 1 }, { sym: 'B', qty: 2 }, { sym: 'C', qty: 3 }], [{ sym: 'A', qty: 1 }, { sym: 'B', qty: 5 }, { sym: 'D', qty: 1 }, { sym: null, qty: 9 }]),
+  { added: ['D'], changed: [{ sym: 'B', from: 2, to: 5 }], gone: ['C'], same: 1 })
+const cpa = L.cleanPortfolio({ assets: [{ kind: 'fd', value: 1000, rate: 7, d: '2026-01-01' }, { kind: 'yacht', value: 1 }, { kind: 'loan', value: -5 }, { kind: 'epf', value: 5, rate: 90 }], imported: 123,
+  holdings: [{ sym: 'TCS', qty: 1, cls: 'debt' }, { sym: 'INFY', qty: 1, cls: 'crypto' }] })
+assert.deepEqual([cpa.assets.length, cpa.assets[1].rate, cpa.imported, cpa.holdings[0].cls, cpa.holdings[1].cls], [2, null, 123, 'debt', undefined])
+// contributions: each grows from its own day; ones before the balance date are already in it; due once a month
+const ppf = { kind: 'ppf', value: 100000, d: '2026-01-01', rate: 7.1, sip: { amt: 5000, day: 5, from: '2026-01' },
+  adds: [{ d: '2025-12-05', amt: 5000, sip: true }, { d: '2026-02-05', amt: 5000, sip: true }, { d: '2026-03-05', amt: 0, sip: true }, { d: '2026-06-10', amt: 20000 }] }
+const gr = (amt, from) => amt * Math.pow(1.071, (Date.parse('2026-12-03') - Date.parse(from)) / 864e5 / 365)
+assert.ok(Math.abs(L.assetValue(ppf, '2026-12-03') - (gr(100000, '2026-01-01') + gr(5000, '2026-02-05') + gr(20000, '2026-06-10'))) < 0.01, 'balance + later adds, each compounding')
+assert.equal(L.assetValue({ kind: 'nps', value: 1000, d: '2026-01-01', adds: [{ d: '2026-02-01', amt: 500 }, { d: '2027-01-01', amt: 500 }] }, '2026-12-03'), 1500, 'no rate: plain sum, future adds out')
+assert.equal(L.assetValue({ kind: 'gold', value: 1000, ref: 50, adds: [{ d: '2026-05-01', amt: 1000, ref: 40 }] }, '2026-12-03', 60), 1200 + 1500, 'gold: each amount at its own price')
+const due = (today, a) => L.dueContributions([a], today).length
+assert.equal(due('2026-12-04', ppf), 0, 'before the day'); assert.equal(due('2026-12-05', ppf), 1, 'on the day'); assert.equal(due('2026-03-20', ppf), 0, 'skipped this month')
+assert.equal(due('2026-02-20', ppf), 0, 'done this month (sip entry)'); assert.equal(due('2026-06-20', ppf), 1, 'a one-time add does not count as the month\'s')
+assert.equal(due('2025-12-20', ppf), 0, 'before it was set up')
+assert.equal(due('2026-02-28', { ...ppf, sip: { amt: 1, day: 31, from: '2026-01' }, adds: [] }), 1, 'day 31 in February = the 28th')
+assert.equal(due('2026-12-20', { kind: 'loan', value: 1, sip: { amt: 1, day: 1, from: '2026-01' } }), 0, 'loans: no contributions')
+const cps = L.cleanPortfolio({ assets: [{ kind: 'ppf', value: 1, sip: { amt: 500, day: 5, from: '2026-01' }, adds: [{ d: '2026-01-05', amt: 500, sip: true }, { d: 'x', amt: 1 }] }, { kind: 'epf', value: 1, sip: { amt: 0, day: 5, from: '2026-01' } }] })
+assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].sip], [{ amt: 500, day: 5, from: '2026-01' }, 1, null])
 console.log('mobile/check.mjs: all passed')

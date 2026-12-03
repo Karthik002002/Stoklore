@@ -1347,6 +1347,7 @@ async function loadHoldings(force) {
   if (!pf.holdings.length && !pf.watch.length) return
   spin(true)
   await priceHoldings(force)
+  if (pf.assets.some((a) => a.kind === 'gold' && a.ref)) rp.gold = await goldPrice(force) // the net worth card's gold
   spin(false)
   if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings()
   if (pf.alerts.length) window.Native?.checkAlerts?.() // a crossing seen on screen notifies now, not at the next job run
@@ -1485,6 +1486,7 @@ function renderHoldings() {
   const notify = pf.notify, perm = window.Native ? Native.notifyState() : 'off', astate = st.alerts || {}
   view.innerHTML = `${multi ? pfBar() : ''}${!mine.length ? `<div class="panel" style="margin-top:10px;padding:14px"><div class="t1">Nothing in ${esc(pfName(hd.sel))} yet</div>
       <div class="links fl" style="margin-top:10px"><button class="go primary" data-h="add">Add a stock</button><button class="go" data-h="upload">Upload CSV / Excel</button><button class="go" data-h="paste">Paste rows</button><button class="go" data-h="cas">Import CAS PDF</button></div></div>` : ''}
+    ${mine.length ? netWorthCard() : ''}
     <div class="panel hsum"${mine.length ? '' : ' hidden'}>
       <div class="fk">${multi ? `${esc(selPf() === 'all' ? 'All portfolios' : pfName(hd.sel))} · ` : ''}Current value${t?.missing ? ` · ${t.missing} without a price` : ''}</div>
       <div class="fbig">${t ? inr(t.value) : '…'}</div>
@@ -1519,6 +1521,7 @@ function renderHoldings() {
     <div class="btnrow" style="padding-top:8px"><button class="btn" data-h="now">Send one now</button><button class="btn" data-h="battery">Run on time</button></div>
     <div class="note">Android checks every 15 minutes at best and can run late when the phone is idle; "Run on time" opens battery settings - set Stoklore to Unrestricted. Alerts are a nudge to look, not a stop-loss.</div>
     <div class="sec">Manage</div>
+    ${pf.imported && Date.now() - pf.imported > 35 * 864e5 ? `<div class="note" style="padding-top:0">Last import ${ago(pf.imported)}: re-import your CAS (or broker file) to pick up new buys, sales and bonus shares - the review shows exactly what changed.</div>` : ''}
     <div class="btnrow"><button class="btn" data-h="upload">Upload CSV / Excel</button><button class="btn" data-h="paste">Paste rows</button></div>
     <div class="btnrow"><button class="btn" data-h="cas">Import CAS PDF</button><button class="btn" data-r="broker">Sync from Dhan</button></div>
     <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="clear">${hd.del === 'all' ? 'Tap again: delete' : selPf() === 'all' ? 'Delete all' : `Delete all in ${esc(pfName(hd.sel))}`}</button></div>`
@@ -1798,6 +1801,15 @@ function renderReview() {
     <div class="note" style="padding-bottom:6px">✓ matched · <span class="acc">?</span> best guess - tap to check · <span class="down">✕</span> tap to pick the stock${rv.skipped ? ` · ${rv.skipped} lines skipped (no name or quantity)` : ''}</div>
     ${portfolio().portfolios.length > 1 ? `<div class="fxh" style="padding:0 10px">Into portfolio</div><div class="chips">${portfolio().portfolios.map((p) => `<button data-h="rpf:${esc(p.id)}" class="${rv.pf === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}
     ${inPortfolio(portfolio().holdings, rv.pf).length ? `<div class="btnrow"><div class="seg full"><button data-h="rmode:add" class="${rv.mode === 'add' ? 'on' : ''}">Add to ${esc(pfName(rv.pf))}</button><button data-h="rmode:replace" class="${rv.mode === 'replace' ? 'on' : ''}">Replace ${esc(pfName(rv.pf))}</button></div></div>` : ''}
+    ${(() => { // what this import changes, so a monthly CAS re-import shows the news, not a wall of rows
+      const cur = inPortfolio(portfolio().holdings, rv.pf)
+      if (!cur.length || waiting) return ''
+      const d = importDiff(cur, rv.rows.filter((r) => r.sym && r.status !== 'drop'))
+      const list = (xs) => xs.slice(0, 6).map(esc).join(', ') + (xs.length > 6 ? ` +${xs.length - 6}` : '')
+      return `<div class="panel" style="padding:10px;margin:0 0 8px"><div class="t1">Against ${esc(pfName(rv.pf))} now</div><div class="t2" style="white-space:normal">
+        ${d.added.length ? `<b class="up">${d.added.length} new</b>: ${list(d.added)}<br>` : ''}${d.changed.length ? `<b class="acc">${d.changed.length} changed</b>: ${d.changed.slice(0, 6).map((c) => `${esc(c.sym)} ${qtyText(c.from)} → ${qtyText(c.to)}`).join(', ')}<br>` : ''}
+        ${d.gone.length ? `<b class="down">${d.gone.length} not in this file</b>: ${list(d.gone)}${rv.mode === 'replace' ? ' - Replace removes them' : ' - Add keeps them'}<br>` : ''}${d.same} unchanged</div></div>`
+    })()}
     <div class="panel">${rv.rows.map((r) => `<button class="li" data-h="rrow:${r.i}"${r.status === 'drop' ? ' style="opacity:.45"' : ''}>${icon[r.status]}
       <div class="grow"><div class="t1">${esc(r.name)} <span class="mute" style="font-weight:400">${qtyText(r.qty)} × ${r.avg != null ? inr(r.avg, 2) : '—'}</span></div>
       <div class="t2">${r.sym ? `${esc(r.sym)} · ${esc(r.label || '')}` : r.status === 'wait' ? 'matching…' : 'no match - tap to pick'}</div></div>
@@ -1822,7 +1834,7 @@ function saveReview() {
   // replacing: a holding whose quantity didn't change keeps its buys, date and Screener id
   const kept = rv.mode === 'add' ? rows : rows.map((r) => { const o = pf.holdings.find((h) => h.id === r.id); return o && Math.abs(o.qty - r.qty) < 1e-6 ? { ...r, lots: o.lots, date: r.date || o.date, scr: o.scr, avg: r.avg ?? o.avg } : r })
   const list = mergeHoldings(rv.mode === 'add' ? [...pf.holdings, ...rows] : [...pf.holdings.filter((h) => h.pf !== rv.pf), ...kept])
-  if (!savePortfolio({ ...pf, holdings: list, alerts: rv.mode === 'add' ? pf.alerts : pf.alerts.filter((a) => !a.sym || list.some((h) => h.sym === a.sym)) })) return
+  if (!savePortfolio({ ...pf, imported: Date.now(), holdings: list, alerts: rv.mode === 'add' ? pf.alerts : pf.alerts.filter((a) => !a.sym || list.some((h) => h.sym === a.sym)) })) return
   hd.review = null; toast(`Saved ${rows.length} rows · ${list.length} holdings`); renderHoldings(); loadHoldings()
 }
 
@@ -2533,6 +2545,7 @@ route()
 try {
   if (portfolio().updates && Date.now() - +store.get('update.checked', '0') > 12 * 3600e3) setTimeout(() => { if (!sheetOn()) checkUpdate(false) }, 5000)
   setTimeout(() => { if (!sheetOn()) offerRestore() }, 1500)
+  setTimeout(() => contributionsPrompt(false), 2500) // monthly savings due: once a day, when nothing else is open
   if (store.get('backup.day', '') !== todayIST()) autoBackup(4000) // at least one a day, settings included
 } catch {}
 // the last crash (MainActivity records it): shown once, so it can be screenshotted and fixed

@@ -244,6 +244,12 @@ public class PortfolioCheck {
             ok(st3[0] == 100 + n - 2 && st3[1] == 50 + (n - 1 - 365) && st3[2] == 10, "stats: " + Arrays.toString(st3));
         }
 
+        // monthly contributions due (same rule as lib.js dueContributions)
+        ok(!Portfolio.sipDue("2026-12-04", 5, "2026-01", false) && Portfolio.sipDue("2026-12-05", 5, "2026-01", false), "sip: due from its day");
+        ok(!Portfolio.sipDue("2026-12-20", 5, "2026-01", true), "sip: done / skipped this month");
+        ok(!Portfolio.sipDue("2025-12-20", 5, "2026-01", false), "sip: not before it was set up");
+        ok(Portfolio.sipDue("2026-02-28", 31, "2026-01", false) && !Portfolio.sipDue("2026-02-27", 31, "2026-01", false), "sip: day 31 in February is the 28th");
+
         // hide amounts: rupees masked in notifications and widgets, percentages kept
         eq(Portfolio.mask("Holdings ₹1,07,900 — below your ₹1,08,000", true), "Holdings ₹ •••• — below your ₹ ••••", "mask: levels");
         eq(Portfolio.mask("Down −₹5,000.50 today (−1.2%)", true), "Down ₹ •••• today (−1.2%)", "mask: signed, % kept");

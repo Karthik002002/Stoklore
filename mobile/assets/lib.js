@@ -735,7 +735,8 @@ function cleanPortfolio(o) {
   const pfOf = (v) => pfs.some((x) => x.id === v) ? v : 'main'
   const holdings = (Array.isArray(o?.holdings) ? o.holdings : []).filter((h) => h && SYM_RE.test(h.sym) && ok(h.qty) && h.qty > 0 && (h.avg == null || (ok(h.avg) && h.avg >= 0)))
     .slice(0, 500).map((h) => { const pf = pfOf(h.pf), lots = cleanLots(h.lots)
-      const base = { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date) }
+      const base = { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date),
+        ...(ASSET_CLASSES.some(([c]) => c === h.cls) ? { cls: h.cls } : {}) }
       return lots ? withLots(base, lots) : base })
   const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 100)
     .map((w) => ({ sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }) })).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
@@ -759,7 +760,18 @@ function cleanPortfolio(o) {
   // upcoming events (filings' dates) for the job's day-before reminder
   const events = (Array.isArray(o?.events) ? o.events : []).filter((x) => x && SYM_RE.test(x.sym) && date(x.d) && typeof x.kind === 'string').slice(0, 100)
     .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
-  return { v: 1, hide: o?.hide === true, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  // net worth items (everything beyond holdings), 100 at most
+  const assets = (Array.isArray(o?.assets) ? o.assets : []).filter((a) => a && ASSET_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value >= 0).slice(0, 100)
+    .map((a) => ({ id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: a.kind, name: str(a.name, 40)?.trim() || kindOf(a.kind)[1], value: a.value, d: date(a.d) || null,
+      rate: ok(a.rate) && a.rate > 0 && a.rate < 50 ? a.rate : null, maturity: date(a.maturity) || null, ref: ok(a.ref) && a.ref > 0 ? a.ref : null,
+      cls: ASSET_CLASSES.some(([c]) => c === a.cls) ? a.cls : null, liquid: a.liquid === true,
+      // a monthly contribution (amount, day of the month, first month) and what went in: monthly ones (sip: true,
+      // amt 0 = that month skipped) and one-time additions; 600 at most (50 years of months)
+      sip: a.sip && ok(a.sip.amt) && a.sip.amt > 0 && Number.isInteger(a.sip.day) && a.sip.day >= 1 && a.sip.day <= 31 && /^\d{4}-\d{2}$/.test(a.sip.from || '')
+        ? { amt: a.sip.amt, day: a.sip.day, from: a.sip.from } : null,
+      adds: (Array.isArray(a.adds) ? a.adds : []).filter((x) => x && date(x.d) && ok(x.amt) && x.amt >= 0).slice(-600)
+        .map((x) => ({ d: x.d, amt: x.amt, sip: x.sip === true, ...(ok(x.ref) && x.ref > 0 ? { ref: x.ref } : {}) })) }))
+  return { v: 1, hide: o?.hide === true, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -1225,4 +1237,80 @@ function dhanRows(j) {
   }).filter((r) => r.name && r.qty > 0)
 }
 
-if (typeof module !== 'undefined') module.exports = { MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+// ---- net worth: holdings (live) + everything else you own or owe (v3.6) ----
+// The same item kinds and asset classes as the web app's /finance page. Kept on the phone; no linking.
+// [id, label, default class, liability, grows by its rate]
+const ASSET_KINDS = [
+  ['bank', 'Bank / savings', 'cash', false, false], ['fd', 'Fixed deposit', 'debt', false, true], ['epf', 'EPF', 'debt', false, true],
+  ['ppf', 'PPF', 'debt', false, true], ['nps', 'NPS', 'equity', false, false], ['gold', 'Gold (jewellery, coins, SGB)', 'gold', false, false],
+  ['property', 'Property', 'realestate', false, false], ['cash', 'Cash', 'cash', false, false], ['other', 'Other', 'other', false, true],
+  ['loan', 'Loan', 'debt', true, false], ['card', 'Credit card', 'cash', true, false],
+]
+const ASSET_CLASSES = [['equity', 'Equity'], ['debt', 'Debt'], ['gold', 'Gold'], ['cash', 'Cash'], ['realestate', 'Real estate'], ['other', 'Other']]
+const kindOf = (k) => ASSET_KINDS.find(([x]) => x === k) || ASSET_KINDS.find(([x]) => x === 'other')
+/** An item's value today: the balance as entered on its date, plus every contribution made after that date
+ *  (a.adds: monthly ones confirmed, one-time ones), each grown yearly by the rate from its own day (stopping at
+ *  maturity) when the item earns one; gold amounts move with a gold ETF's price since they went in
+ *  (goldNow / ref). Never below 0. */
+function assetValue(a, today, goldNow) {
+  const grow = (amt, from) => {
+    if (kindOf(a.kind)[4] && a.rate > 0 && from) {
+      const end = a.maturity && a.maturity < today ? a.maturity : today
+      return amt * Math.pow(1 + a.rate / 100, Math.max(0, (dayMs(end) - dayMs(from)) / DAY / 365))
+    }
+    return amt
+  }
+  const gold = (amt, ref) => a.kind === 'gold' && ref > 0 && goldNow > 0 ? amt * goldNow / ref : amt
+  let v = gold(grow(a.value, a.d), a.ref)
+  for (const x of a.adds || []) if (x.amt > 0 && x.d <= today && (!a.d || x.d > a.d)) v += gold(grow(x.amt, x.d), x.ref)
+  return Math.max(0, v)
+}
+/** Contributions due by `today` (YYYY-MM-DD): items with a monthly amount whose day has come this month
+ *  (day 31 in a 30-day month = the 30th), from the month it was set up, not yet done or skipped this month
+ *  (a.adds holds one entry per handled month; amt 0 = skipped). [{ a, month, amt }]. */
+function dueContributions(assets, today) {
+  const month = today.slice(0, 7), y = +today.slice(0, 4), m = +today.slice(5, 7), dom = +today.slice(8, 10)
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return assets.filter((a) => a.sip && !kindOf(a.kind)[3] && month >= a.sip.from && dom >= Math.min(a.sip.day, last)
+    && !(a.adds || []).some((x) => x.sip && x.d.slice(0, 7) === month)).map((a) => ({ a, month, amt: a.sip.amt }))
+}
+// Gold ETFs and debt-like funds by name; everything else a holding is counts as equity.
+const GOLD_NAME = /\bgold\b|GOLDBEES|GOLDIETF|SILVER/i
+const DEBT_NAME = /\b(liquid|overnight|money market|gilt|debt|bond|corporate bond|banking (and|&) psu|short duration|ultra short|low duration|credit risk|floater|arbitrage|1d rate|treasury|sdl|g-sec|psu bond)\b|LIQUIDBEES|LIQUIDCASE/i
+/** The asset class of a holding: its own choice, else gold / debt by its name, else equity. */
+const holdingClass = (h) => h.cls || (GOLD_NAME.test(`${h.sym} ${h.name || ''}`) ? 'gold' : DEBT_NAME.test(`${h.sym} ${h.name || ''}`) ? 'debt' : 'equity')
+/** Everything together. rows: valued holdings (valuePortfolio rows, value null = unpriced). Returns the
+ *  total (assets - liabilities), its parts, the split by class (liabilities left out of the split), the
+ *  liquid total and items not updated for `staleDays`. */
+function netWorth(rows, assets, today, goldNow, staleDays = 120) {
+  const byClass = Object.fromEntries(ASSET_CLASSES.map(([c]) => [c, 0]))
+  let holdings = 0, other = 0, owed = 0, liquid = 0
+  for (const r of rows) if (r.value != null) { holdings += r.value; byClass[holdingClass(r)] += r.value; if (holdingClass(r) === 'cash') liquid += r.value }
+  const items = assets.map((a) => {
+    const k = kindOf(a.kind), now = assetValue(a, today, goldNow)
+    if (k[3]) owed += now
+    else { other += now; byClass[a.cls || k[2]] = (byClass[a.cls || k[2]] || 0) + now; if (a.liquid) liquid += now }
+    const age = a.d ? Math.floor((dayMs(today) - dayMs(a.d)) / DAY) : null
+    return { ...a, now, liability: k[3], grows: k[4] && a.rate > 0, stale: !k[4] || !(a.rate > 0) ? age != null && age > staleDays && a.kind !== 'gold' : false, age }
+  })
+  const gross = holdings + other
+  return { total: gross - owed, gross, holdings, other, owed, liquid, items,
+    split: ASSET_CLASSES.map(([c, label]) => ({ cls: c, label, value: byClass[c] || 0, pct: gross ? ((byClass[c] || 0) / gross) * 100 : 0 })).filter((x) => x.value > 0) }
+}
+/** What an import changes against the holdings already in that portfolio: new ones, quantity changes,
+ *  ones the file no longer has, unchanged. rows: [{ sym, qty }] (matched import rows). */
+function importDiff(current, rows) {
+  const by = new Map(current.map((h) => [h.sym, h])), seen = new Set(), out = { added: [], changed: [], gone: [], same: 0 }
+  for (const r of rows) {
+    if (!r.sym || seen.has(r.sym)) continue
+    seen.add(r.sym)
+    const h = by.get(r.sym)
+    if (!h) out.added.push(r.sym)
+    else if (Math.abs(h.qty - r.qty) > 1e-6) out.changed.push({ sym: r.sym, from: h.qty, to: r.qty })
+    else out.same++
+  }
+  for (const h of current) if (!seen.has(h.sym)) out.gone.push(h.sym)
+  return out
+}
+
+if (typeof module !== 'undefined') module.exports = { ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

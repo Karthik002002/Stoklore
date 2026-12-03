@@ -54,7 +54,7 @@ public class PortfolioJob extends JobService {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         JSONObject pf = read(c, PORTFOLIO);
         boolean has = len(pf, "holdings") > 0 || len(pf, "watch") > 0;
-        boolean want = (has && (!"off".equals(pf.optString("notify", "hourly")) || len(pf, "alerts") > 0 || pf.optBoolean("filings", true)))
+        boolean want = len(pf, "assets") > 0 || (has && (!"off".equals(pf.optString("notify", "hourly")) || len(pf, "alerts") > 0 || pf.optBoolean("filings", true)))
             || pf.optBoolean("updates", true); // the daily update check runs for everyone who leaves it on
         if (!want) { js.cancel(JOB_ID); return; }
         if (js.getPendingJob(JOB_ID) != null) return;
@@ -87,6 +87,9 @@ public class PortfolioJob extends JobService {
         }
         if (!now && pf.optBoolean("filings", true) && min >= 18 * 60 && min <= 22 * 60) {
             try { reminders(c, pf, t.toLocalDate().plusDays(1).toString()); } catch (Exception ignored) { /* next pass */ }
+        }
+        if (!now && min >= 9 * 60 && min <= 21 * 60) { // any day: savings don't wait for trading days
+            try { savings(c, pf, today); } catch (Exception ignored) { /* next pass */ }
         }
         if (!now && dow <= 5 && min >= 9 * 60 + 15 && min <= 15 * 60 + 45
             && (Widgets.has(c, IndicesWidget.class) || Widgets.has(c, SectorsWidget.class))) {
@@ -394,6 +397,37 @@ public class PortfolioJob extends JobService {
         }
     }
 
+    /** Monthly contributions due today on net-worth items (portfolio.json assets[].sip): one notification
+     *  listing them, each reminded once a month; a tap opens the app's confirm prompt. */
+    static void savings(Context c, JSONObject pf, String today) throws Exception {
+        JSONArray as = pf.optJSONArray("assets");
+        if (as == null) return;
+        String month = today.substring(0, 7);
+        List<String> lines = new ArrayList<>();
+        synchronized (LOCK) {
+            JSONObject st = read(c, STATE), done = obj(st, "sipNotified");
+            for (int i = 0; i < as.length(); i++) {
+                JSONObject a = as.getJSONObject(i), sip = a.optJSONObject("sip");
+                if (sip == null || "loan".equals(a.optString("kind")) || "card".equals(a.optString("kind"))) continue;
+                boolean handled = false;
+                JSONArray adds = a.optJSONArray("adds");
+                for (int j = 0; adds != null && j < adds.length(); j++) {
+                    JSONObject x = adds.getJSONObject(j);
+                    handled |= x.optBoolean("sip") && x.optString("d").startsWith(month);
+                }
+                String key = a.optString("id") + "|" + month;
+                if (!Portfolio.sipDue(today, sip.optInt("day", 1), sip.optString("from", month), handled) || done.has(key)) continue;
+                lines.add(a.optString("name") + " " + Portfolio.inr(sip.optDouble("amt")));
+                done.put(key, true);
+            }
+            if (lines.isEmpty()) return;
+            st.put("sipNotified", done);
+            write(c, STATE, st.toString());
+        }
+        post(c, "savings", 5, "Monthly savings due: " + String.join(", ", lines), "Tap to confirm what went in (or skip this month).",
+            new Intent(c, MainActivity.class).putExtra("route", "networth").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
     /** The evening before an event the app found in your stocks' filings (portfolio.json "events": a board
      *  meeting, record date, AGM...): one notification listing tomorrow's, each event reminded once. */
     static void reminders(Context c, JSONObject pf, String tomorrow) throws Exception {
@@ -533,11 +567,11 @@ public class PortfolioJob extends JobService {
         title = Widgets.mask(title, hide); text = Widgets.mask(text, hide);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(channel) == null) {
-            boolean alerts = "alerts".equals(channel), filings = "filings".equals(channel), updates = "updates".equals(channel);
-            NotificationChannel ch = new NotificationChannel(channel, alerts ? "Holding alerts" : filings ? "Filings & results" : updates ? "App updates" : "Holdings updates",
+            boolean alerts = "alerts".equals(channel), filings = "filings".equals(channel), updates = "updates".equals(channel), savings = "savings".equals(channel);
+            NotificationChannel ch = new NotificationChannel(channel, alerts ? "Holding alerts" : filings ? "Filings & results" : updates ? "App updates" : savings ? "Savings reminders" : "Holdings updates",
                 alerts ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
             ch.setDescription(alerts ? "Your price and portfolio alerts" : filings ? "Results, board meetings, dividends and other filings for stocks you hold or watch"
-                : updates ? "A new version of Stoklore is out" : "Open, hourly and close summaries of your holdings");
+                : updates ? "A new version of Stoklore is out" : savings ? "Monthly contributions to PPF, NPS, EPF and other savings, on their day" : "Open, hourly and close summaries of your holdings");
             nm.createNotificationChannel(ch);
         }
         PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

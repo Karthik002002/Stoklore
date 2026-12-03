@@ -176,8 +176,11 @@ assert.deepEqual(L.withLots({ sym: 'A' }, [{ d: '2024-03-01', q: 4, p: 10 }, { d
 assert.deepEqual(L.withLots({ sym: 'A' }, [{ d: null, q: 4, p: null }, { d: null, q: 0, p: 1 }]), { sym: 'A', qty: 4, avg: null, date: null, lots: null })
 // splits and bonuses: more shares, same money in
 assert.equal(L.actionFactor('bonus', 1, 1), 2); assert.equal(L.actionFactor('bonus', 1, 2), 1.5); assert.equal(L.actionFactor('split', 5, 1), 5); assert.equal(L.actionFactor('split', 0, 1), null); assert.equal(L.actionFactor('x', 1, 1), null)
-const two = L.applyAction({ sym: 'T', qty: 15, avg: 3200, lots: [{ d: '2024-01-10', q: 10, p: 3000 }, { d: '2025-02-01', q: 5, p: 3600 }] }, 'bonus', 1, 1)
-assert.deepEqual([two.qty, two.avg, two.lots.map((l) => [l.q, l.p])], [30, 1600, [[20, 1500], [10, 1800]]], 'each lot doubles, price halves, dates stay')
+const two = L.applyAction({ sym: 'T', qty: 15, avg: 3200, lots: [{ d: '2024-01-10', q: 10, p: 3000 }, { d: '2025-02-01', q: 5, p: 3600 }] }, 'bonus', 1, 1, '2025-09-01')
+assert.deepEqual([two.qty, two.avg, two.lots.map((l) => [l.d, l.q, l.p, !!l.bonus])], [30, 1600, [['2024-01-10', 10, 3000, false], ['2025-02-01', 5, 3600, false], ['2025-09-01', 15, 0, true]]],
+  'bonus: a zero-cost lot dated the allotment - same quantity and average as brokers show, right for tax')
+const spl = L.applyAction({ sym: 'T', qty: 15, avg: 3200, lots: [{ d: '2024-01-10', q: 10, p: 3000 }, { d: '2025-02-01', q: 5, p: 3600 }] }, 'split', 5, 1, '2025-09-01')
+assert.deepEqual(spl.lots.map((l) => [l.d, l.q, l.p]), [['2024-01-10', 50, 600], ['2025-02-01', 25, 720]], 'split: each lot keeps its date, price divides')
 assert.equal(L.applyAction({ sym: 'T', qty: 3, avg: 90 }, 'split', 1, 1), null, '1:1 changes nothing')
 // filings -> numbers
 assert.deepEqual(L.parseAction('Recommended Bonus Issue in the ratio of 1:1'), { kind: 'bonus', a: 1, b: 1 })
@@ -209,7 +212,7 @@ assert.equal(L.heldFor('2026-11-01', Date.parse('2026-11-26T12:00:00+05:30')).lo
 const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '8345' }, { sym: 'bad sym!', qty: 1 }, { sym: 'X', qty: -1 }, { sym: 'Y', qty: 1, avg: 'x' }],
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
-assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
+assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, fmv: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true })
 // portfolios: main always there, unknown / bad ids fold into main, same stock in two portfolios kept apart
 const mp = L.cleanPortfolio({ portfolios: [{ id: 'fam', name: 'Family' }, { id: 'BAD ID', name: 'x' }, { id: 'main', name: 'Mine' }],
   holdings: [{ sym: 'TCS', qty: 1, pf: 'fam' }, { sym: 'TCS', qty: 2 }, { sym: 'INFY', qty: 3, pf: 'gone' }],
@@ -422,4 +425,24 @@ assert.equal(due('2026-02-28', { ...ppf, sip: { amt: 1, day: 31, from: '2026-01'
 assert.equal(due('2026-12-20', { kind: 'loan', value: 1, sip: { amt: 1, day: 1, from: '2026-01' } }), 0, 'loans: no contributions')
 const cps = L.cleanPortfolio({ assets: [{ kind: 'ppf', value: 1, sip: { amt: 500, day: 5, from: '2026-01' }, adds: [{ d: '2026-01-05', amt: 500, sip: true }, { d: 'x', amt: 1 }] }, { kind: 'epf', value: 1, sip: { amt: 0, day: 5, from: '2026-01' } }] })
 assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].sip], [{ amt: 500, day: 5, from: '2026-01' }, 1, null])
+// tax filing: grandfathering, bonus at zero cost, equity only, Schedule 112A
+assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 300, true, 250), 250, 'pre-2018 long term: the 31 Jan 2018 value when higher')
+assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 200, true, 250), 200, 'FMV capped at the sale price (no loss made up)')
+assert.equal(L.taxCost({ d: '2017-06-01', p: 300 }, 400, true, 250), 300, 'actual cost when higher')
+assert.equal(L.taxCost({ d: '2018-02-01', p: 100 }, 400, true, 250), 100, 'bought on 1 Feb 2018: no grandfathering')
+assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 400, true, null), 100, 'no FMV known: actual cost')
+assert.deepEqual(['TCS|Tata Consultancy', 'MF1|HDFC Liquid Fund', 'GOLDBEES|Nippon Gold ETF'].map((x) => { const [sym, name] = x.split('|'); return L.equityTaxed({ sym, name }) }), [true, false, false])
+const gfH = L.withLots({ sym: 'TCS', name: 'Tata Consultancy', isin: 'INE467B01029', pf: 'main' }, [{ d: '2017-05-02', q: 10, p: 1200 }, { d: '2025-09-01', q: 10, p: 0, bonus: true }])
+const gfS = L.sellHolding(gfH, 15, 3000, '2025-11-10').sale
+assert.deepEqual(gfS.buys.map((b) => [b.q, b.p, !!b.bonus]), [[10, 1200, false], [5, 0, true]], 'FIFO: the 2017 lot first, then bonus shares')
+const gfR = L.realised([gfS], 2025, { TCS: 2700 })
+assert.deepEqual(gfR.map((r) => [r.long, r.cost, r.gain, r.grandfathered]), [[true, 2700, 3000, true], [false, 0, 15000, false]], 'grandfathered 2017 lot; bonus shares short term at zero cost')
+assert.equal(L.realised([gfS], 2025, {})[0].needsFmv, true, 'flags a pre-2018 lot with no 31 Jan 2018 value')
+const sch = L.schedule112A(gfR, 2025)
+const ltLine = sch.csv.split('\n').find((l) => l.startsWith('On or before'))
+assert.equal(ltLine, 'On or before 31st January 2018,INE467B01029,Tata Consultancy,10,3000.00,30000.00,27000.00,12000.00,27000.00,2700.00,27000.00,0.00,27000.00,3000.00,2025-11-10,2017-05-02')
+assert.ok(/SECTION 111A[\s\S]*\n15000\.00,0\.00,15000\.00\n/.test(sch.csv), '111A totals: the bonus shares sold'); assert.deepEqual([sch.rows, sch.missingIsin, sch.needsFmv], [1, 0, 0])
+const debtS = L.sellHolding({ sym: 'MF9', name: 'XYZ Liquid Fund', kind: 'mf', qty: 10, avg: 10, date: '2024-01-01', pf: 'main' }, 10, 12, '2025-08-01').sale
+assert.equal(L.schedule112A(L.realised([debtS], 2025), 2025).rows, 0, 'debt funds stay out of 112A')
+assert.deepEqual(L.cleanPortfolio({ fmv: { TCS: 2700, 'bad sym!': 5, INFY: -1 } }).fmv, { TCS: 2700 })
 console.log('mobile/check.mjs: all passed')

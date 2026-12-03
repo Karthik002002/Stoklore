@@ -82,6 +82,13 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
 
   The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
   (`imported`).
+  **Tax filing**: `schedule112A` writes the ITR's Schedule 112A rows (the form's columns) plus the 111A totals as a
+  CSV. `realised` and `openLots` apply grandfathering (`taxCost`: the higher of the cost and the 31 Jan 2018 value,
+  capped at the sale price, for long-term buys before 1 Feb 2018). The `fmv` per symbol is fetched from Moneycontrol
+  daily bars (the day's high, which the feed adjusts for later splits and bonuses, and the app warns about this) or
+  from mfapi NAVs, or typed in. A bonus is a zero-cost lot dated the allotment (`applyAction`), while a split still
+  scales the lots. `equityTaxed` keeps debt and gold funds out of the equity numbers. The holding card has a **Buys**
+  editor.
   **Reports** (Holdings → Reports, `assets/reports.js`).
   - **Returns:** XIRR from the dated buys, sales and dividends, against the same rupees in the Nifty 50 on the
     same days (Moneycontrol daily closes), plus a per-stock XIRR.

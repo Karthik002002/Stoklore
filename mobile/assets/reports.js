@@ -18,6 +18,7 @@ async function loadReports(force) {
   spin(true)
   try { await priceHoldings(force) } catch {}
   rp.gold = await goldPrice(force)
+  if (rp.tab === 'tax') await fetchFmv()
   if (rp.tab === 'returns') {
     const first = returnsData().flows[0]?.d
     if (first) {
@@ -184,26 +185,97 @@ function returnsHtml() {
 // ---- tax: realised gains this financial year, the estimate, what's open, ideas ----
 function taxHtml() {
   const pf = portfolio(), cur = fyOf(todayIST()), fy = rp.fy ?? cur
-  const rows = realised(mine(pf.sells), fy), sum = (f) => rows.filter(f).reduce((t, x) => t + (x.gain || 0), 0)
-  const st = sum((x) => !x.long), lt = sum((x) => x.long), t = taxOn(st, lt)
-  const lots = openLots(mine(pf.holdings), priceOf, todayIST()), ust = lots.filter((l) => !l.long).reduce((a, l) => a + l.gain, 0), ult = lots.filter((l) => l.long).reduce((a, l) => a + l.gain, 0)
+  const all = realised(mine(pf.sells), fy, pf.fmv), rows = all.filter((x) => x.equity), other = all.filter((x) => !x.equity && x.gain != null)
+  const sum = (f) => rows.filter(f).reduce((t, x) => t + (x.gain || 0), 0)
+  const st = sum((x) => !x.long), lt = sum((x) => x.long), t = taxOn(st, lt), needFmv = fmvNeeded().length
+  const lots = openLots(mine(pf.holdings), priceOf, todayIST(), pf.fmv).filter((l) => l.equity), ust = lots.filter((l) => !l.long).reduce((a, l) => a + l.gain, 0), ult = lots.filter((l) => l.long).reduce((a, l) => a + l.gain, 0)
   const hv = harvest(lots, t), years = [cur, cur - 1, cur - 2].filter((y) => y === cur || pf.sells.some((x) => fyOf(x.d) === y))
   const lotLine = (l, extra) => `<button class="li" data-h="hold:${esc(l.id)}"><div class="grow"><div class="t1">${esc(l.sym)} · ${qtyText(l.q)} @ ${inr(l.p, 2)}</div><div class="t2">${l.d ? `bought ${dayText(l.d)}` : 'buy date unknown'}${extra ? ` · ${extra}` : ''}</div></div><div class="r b ${pctClass(l.gain)}">${sinr(l.gain)}</div></button>`
   return `<div class="chips">${years.map((y) => `<button data-r="fy:${y}" class="${y === fy ? 'on' : ''}">${fyLabel(y)}</button>`).join('')}</div>
     <div class="panel hsum"><div class="fk">Estimated tax on sales · ${fyLabel(fy)}</div><div class="fbig">${inr(t.tax)}</div>
     <div class="kv">${kvHtml([['Short-term gains', `<span class="${pctClass(st)}">${sinr(st)}</span>`], ['Long-term gains', `<span class="${pctClass(lt)}">${sinr(lt)}</span>`],
       ['Long-term tax-free left', inr(t.exemptLeft)], ['Loss to carry forward', inr(t.carry)]])}</div></div>
-    <div class="btnrow"><button class="btn primary" data-r="pick:sell">Record a sale</button></div>
+    <div class="btnrow"><button class="btn primary" data-r="pick:sell">Record a sale</button><button class="btn" data-r="taxcsv:${fy}">Export for ITR</button></div>
+    ${needFmv ? `<div class="note" style="padding-top:0"><b>${needFmv} bought before Feb 2018</b> without a 31 Jan 2018 value - their long-term gains count in full until it's in. <button class="pill" data-r="fmv">add values</button></div>`
+      : Object.keys(pf.fmv).length ? '<div class="note" style="padding-top:0">Pre-Feb-2018 buys are grandfathered at their 31 Jan 2018 value. <button class="pill" data-r="fmv">check values</button></div>' : ''}
+    ${other.length ? `<div class="note" style="padding-top:0">Not in this estimate: ${other.length} sale lot${other.length > 1 ? 's' : ''} of debt or gold funds / ETFs (gain ${sinr(other.reduce((a, r) => a + r.gain, 0))}) - debt funds bought since April 2023 are taxed at your slab rate, gold has its own rules.</div>` : ''}
     ${fy === cur ? `<div class="sec">If you sold everything today</div><div class="panel"><div class="kv" style="padding:10px">${kvHtml([['Short term (≤ 12 months)', `<span class="${pctClass(ust)}">${sinr(ust)}</span>`], ['Long term', `<span class="${pctClass(ult)}">${sinr(ult)}</span>`]])}</div></div>
     ${hv.losses.length ? `<div class="sec">Losses you could book<span class="act mute">offset gains</span></div><div class="panel">${hv.losses.map((l) => lotLine(l, l.long ? 'long-term loss' : 'short-term loss: offsets either kind')).join('')}</div>` : ''}
     ${hv.ltGains.length && t.exemptLeft > 0 ? `<div class="sec">Tax-free room left<span class="act mute">${inr(t.exemptLeft)}</span></div><div class="note" style="padding-top:0">Long-term gains up to ${inr(t.exemptLeft)} more are tax-free this year. Selling and buying back books them and raises your cost; your long-term lots hold ${sinr(hv.ltGain)}.</div><div class="panel">${hv.ltGains.map((l) => lotLine(l, 'long term')).join('')}</div>` : ''}
     ${hv.soon.length ? `<div class="sec">Long term soon<span class="act mute">20% → 12.5%</span></div><div class="panel">${hv.soon.map((l) => lotLine(l, `long term in ${l.toLong} day${l.toLong === 1 ? '' : 's'}`)).join('')}</div>` : ''}` : ''}
     <div class="sec">Sales · ${fyLabel(fy)}</div><div class="panel">${rows.length ? mine(pf.sells).filter((x) => fyOf(x.d) === fy).sort((a, b) => b.d.localeCompare(a.d)).map((x) => {
-      const g = realised([x], fy).reduce((a, r) => a + (r.gain || 0), 0)
+      const g = realised([x], fy, pf.fmv).reduce((a, r) => a + (r.gain || 0), 0)
       return `<div class="li"><div class="grow"><div class="t1">${esc(x.kind === 'mf' ? x.name : x.sym)} · ${qtyText(x.q)} @ ${inr(x.p, 2)}</div><div class="t2">${dayText(x.d)}${x.buys.some((b) => !b.d) ? ' · a buy date unknown: counted short term' : ''}</div></div>
         <div class="r"><div class="b ${pctClass(g)}">${sinr(g)}</div><button class="pill" data-r="sundo:${esc(x.id)}">${rp.del === x.id ? 'tap again' : 'undo'}</button></div></div>`
     }).join('') : '<div class="state" style="padding:16px">No sales recorded this year. Sell from a holding\'s card (or "Record a sale") and the gain is worked out from your oldest shares first, as the tax rules do.</div>'}</div>
-    <div class="note">Estimate for listed shares and equity funds at the Budget 2024 rates (short term 20%, long term 12.5% above ₹1.25 lakh a year), before cess and surcharge. Debt funds, F&amp;O and intraday aren't covered; after a bonus the app spreads the cost over all shares like brokers do, while for tax the bonus shares cost nothing. Not tax advice - check with your CA before acting.</div>`
+    <div class="note">"Export for ITR" saves the year's Schedule 112A rows (long-term, one per sale lot, the form's columns in order, grandfathered where it applies) and the section 111A short-term totals as a CSV - check each figure, and add brokerage / STT from your contract notes. Estimate for listed shares and equity funds at the Budget 2024 rates (short term 20%, long term 12.5% above ₹1.25 lakh a year), before cess and surcharge. Debt funds, F&amp;O and intraday aren't covered; bonus shares count at ₹0 from their allotment date (the average still matches your broker's). Not tax advice - check with your CA before acting.</div>`
+}
+
+// ---- grandfathering: the 31 Jan 2018 value of every stock / fund with a buy before 1 Feb 2018 ----
+/** Symbols that have (or had, in a sale) a buy before 1 Feb 2018 and no 31 Jan 2018 value yet. */
+function fmvNeeded() {
+  const pf = portfolio(), need = new Map()
+  for (const h of pf.holdings) if (equityTaxed(h) && lotsOf(h).some((l) => l.d && l.d < GF_DATE)) need.set(h.sym, h)
+  for (const x of pf.sells) if (equityTaxed(x) && x.buys.some((b) => b.d && b.d < GF_DATE)) need.set(x.sym, x)
+  return [...need.values()].filter((h) => !(pf.fmv[h.sym] > 0))
+}
+/** Fills portfolio.fmv: a stock's highest price on 31 Jan 2018 (Moneycontrol daily bars), a fund's NAV that day
+ *  (mfapi). Anything not found stays for the user to type. */
+async function fetchFmv() {
+  const need = fmvNeeded()
+  if (!need.length) return
+  const found = {}, from = Date.UTC(2018, 0, 29) / 1000, to = Date.UTC(2018, 1, 3) / 1000
+  await Promise.all(need.map((h) => queued(async () => {
+    try {
+      if (h.kind === 'mf' && h.code) {
+        const j = await getJson(`https://api.mfapi.in/mf/${encodeURIComponent(h.code)}`)
+        const nav = (j.data || []).find((x) => x.date === '31-01-2018')
+        if (nav && +nav.nav > 0) found[h.sym] = +nav.nav
+      } else {
+        const j = await getJson(`https://priceapi.moneycontrol.com/techCharts/indianMarket/stock/history?symbol=${encodeURIComponent(h.sym)}&resolution=1D&from=${from}&to=${to}&countback=6&currencyCode=INR`)
+        const i = (j?.t || []).findIndex((t) => new Date((t + 19800) * 1000).toISOString().slice(0, 10) === '2018-01-31')
+        if (i >= 0 && j.h[i] > 0) found[h.sym] = j.h[i]
+      }
+    } catch {}
+  })))
+  if (Object.keys(found).length) savePortfolio({ ...portfolio(), fmv: { ...portfolio().fmv, ...found } })
+}
+function fmvSheet() {
+  const need = fmvNeeded(), pf = portfolio()
+  const known = Object.entries(pf.fmv).filter(([sym]) => pf.holdings.some((h) => h.sym === sym) || pf.sells.some((x) => x.sym === sym))
+  $('sheet').innerHTML = `<h3>31 Jan 2018 values</h3><div class="mute" style="font-size:11px">Shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018: their cost is the higher of what you paid and that day's value (a share's highest price, a fund's NAV). Fetched where possible; type the rest (from the NSE / BSE archive or your fund's statement).<br><br><b>Check fetched share values</b>: the price feed adjusts old prices for later splits and bonuses. That matches holdings imported in today's share terms; if a stock issued a bonus after January 2018 and you recorded it here as separate ₹0 shares, use the actual 31 Jan 2018 price instead (your broker's tax P&amp;L lists it). Fund NAVs are never adjusted.</div>
+    <div class="panel" style="margin:8px 0">${[...need.map((h) => [h.sym, null]), ...known].map(([sym, v]) => `<div class="li"><div class="grow"><div class="t1">${esc(sym)}</div><div class="t2">${v ? 'fetched or saved' : 'not found - type it'}</div></div>
+      <input class="in" id="fmv-${esc(sym)}" inputmode="decimal" style="max-width:120px" placeholder="₹ on 31 Jan 2018" value="${v ?? ''}"></div>`).join('') || '<div class="state" style="padding:12px">Nothing bought before 1 Feb 2018.</div>'}</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-r="fmvsave">Save</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+/** The ITR export: Schedule 112A rows + the 111A totals for the financial year on screen, as a CSV file. */
+function exportTax(fy) {
+  const pf = portfolio(), r = schedule112A(realised(mine(pf.sells), fy, pf.fmv), fy)
+  const name = `stoklore-capital-gains-${fyLabel(fy).replace(/\s+/g, '-')}.csv`
+  if (!window.Native) return toast('Export works inside the app')
+  Native.exportFile(name, r.csv)
+  if (r.needsFmv || r.missingIsin) toast(`${r.rows} long-term rows - ${r.needsFmv ? `${r.needsFmv} need a 31 Jan 2018 value` : ''}${r.needsFmv && r.missingIsin ? ', ' : ''}${r.missingIsin ? `${r.missingIsin} without an ISIN` : ''}: check before filing`)
+}
+
+// ---- a holding's buys, editable: dates and prices (shares moved in from another demat keep their real buy date) ----
+function lotsSheet(id) {
+  const h = portfolio().holdings.find((x) => x.id === id)
+  if (!h) return
+  rp.form = { id, lots: lotsOf(h).map((l) => ({ ...l })) }
+  renderLotsSheet(); $('sheet').classList.add('on', 'big')
+}
+function readLots() {
+  rp.form.lots.forEach((l, i) => { l.d = $(`ld-${i}`)?.value || null; l.q = parseNum($(`lq-${i}`)?.value); l.p = $(`lp-${i}`)?.value.trim() === '' ? null : parseNum($(`lp-${i}`)?.value) })
+}
+function renderLotsSheet() {
+  const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id)
+  $('sheet').innerHTML = `<h3>${esc(h.sym)}: buys</h3><div class="mute" style="font-size:11px">Each buy's date, quantity and price - tax and returns work from these. Shares moved in from another demat: use the original buy date. Bonus shares cost ₹0.</div>
+    <div class="panel" style="margin:8px 0">${f.lots.map((l, i) => `<div class="li" style="gap:4px"><input class="in" id="ld-${i}" type="date" value="${l.d || ''}" style="flex:1.4">
+      <input class="in" id="lq-${i}" inputmode="decimal" value="${l.q ?? ''}" placeholder="qty" style="flex:1"><input class="in" id="lp-${i}" inputmode="decimal" value="${l.p ?? ''}" placeholder="₹" style="flex:1">
+      ${l.bonus ? '<span class="pill">bonus</span>' : ''}<button class="pill" data-r="lotdel:${i}">×</button></div>`).join('')}</div>
+    <div class="btnrow" style="padding-top:0"><button class="btn" data-r="lotadd">+ Another buy</button></div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-r="lotsave">Save</button></div>`
 }
 
 // ---- recording a sale ----
@@ -296,7 +368,7 @@ function actionSheet(id, pre = {}) {
   renderActionSheet(); $('sheet').classList.add('on', 'big')
 }
 function renderActionSheet() {
-  const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = applyAction(h, f.kind, f.a, f.b)
+  const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = applyAction(h, f.kind, f.a, f.b, f.d)
   $('sheet').innerHTML = `<h3>${esc(h.sym)}: split or bonus</h3><div class="mute">Now ${qtyText(h.qty)} × ${h.avg != null ? inr(h.avg, 2) : '—'}</div>
     <div class="fxh">What happened</div><div class="seg full"><button data-r="akind:bonus" class="${f.kind === 'bonus' ? 'on' : ''}">Bonus</button><button data-r="akind:split" class="${f.kind === 'split' ? 'on' : ''}">Split</button></div>
     <div class="fxh">${f.kind === 'bonus' ? 'Free shares for every shares held (e.g. 1 : 1)' : 'Every N shares become M (e.g. ₹10 → ₹2 face value: 1 → 5)'}</div>
@@ -310,7 +382,7 @@ function renderActionSheet() {
 function readActionForm() { const f = rp.form; f.a = parseNum($('raa')?.value); f.b = parseNum($('rab')?.value); f.d = $('rad')?.value || f.d }
 function saveAction() {
   readActionForm()
-  const f = rp.form, pf = portfolio(), h = pf.holdings.find((x) => x.id === f.id), after = h && applyAction(h, f.kind, f.a, f.b)
+  const f = rp.form, pf = portfolio(), h = pf.holdings.find((x) => x.id === f.id), after = h && applyAction(h, f.kind, f.a, f.b, f.d)
   if (!after) return toast('Type a ratio that changes the share count')
   const x = { id: `c${Date.now().toString(36)}`, pf: h.pf, sym: h.sym, kind: f.kind, a: f.a, b: f.b, d: f.d, prev: { qty: h.qty, avg: h.avg, date: h.date, lots: h.lots || null } }
   if (!savePortfolio({ ...pf, holdings: pf.holdings.map((y) => y.id === h.id ? after : y), actions: [...pf.actions, x] })) return
@@ -426,6 +498,25 @@ function repTap(el) {
     case 'ssave': return saveSale()
     case 'sundo': return undoSale(v)
     case 'pick': return pickHolding(v)
+    case 'taxcsv': return exportTax(+v)
+    case 'fmv': return fmvSheet()
+    case 'fmvsave': {
+      const fmv = { ...pf.fmv }
+      for (const el of document.querySelectorAll('[id^="fmv-"]')) { const v2 = parseNum(el.value); const sym = el.id.slice(4); if (v2 > 0) fmv[sym] = v2; else delete fmv[sym] }
+      savePortfolio({ ...pf, fmv }); closeSheet(); return renderReports()
+    }
+    case 'lots': return lotsSheet(v)
+    case 'lotadd': readLots(); rp.form.lots.push({ d: todayIST(), q: null, p: null }); return renderLotsSheet()
+    case 'lotdel': readLots(); rp.form.lots.splice(+v, 1); return renderLotsSheet()
+    case 'lotsave': {
+      readLots()
+      const lots = rp.form.lots.filter((l) => l.q > 0)
+      if (!lots.length) return toast('Keep at least one buy (or delete the holding)')
+      if (lots.some((l) => l.p != null && !(l.p >= 0))) return toast('Prices must be numbers')
+      const h = pf.holdings.find((x) => x.id === rp.form.id)
+      if (!savePortfolio({ ...pf, holdings: pf.holdings.map((x) => x.id === h.id ? withLots(h, lots) : x) })) return
+      closeSheet(); toast(`${h.sym}: buys saved`); hd.val = null; return rerender()
+    }
     case 'nwadd': rp.del = null; return assetSheet(null)
     case 'nwedit': rp.del = null; return assetSheet(v)
     case 'nakind': readAssetForm(); rp.form.kind = v; rp.form.cls = null; return renderAssetSheet()
@@ -490,7 +581,7 @@ document.addEventListener('input', (e) => {
   const t = e.target
   if ((t.id === 'raa' || t.id === 'rab') && rp.form) {
     readActionForm()
-    const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = h && applyAction(h, f.kind, f.a, f.b), box = $('rapre')
+    const f = rp.form, h = portfolio().holdings.find((x) => x.id === f.id), after = h && applyAction(h, f.kind, f.a, f.b, f.d), box = $('rapre')
     if (box) box.innerHTML = after ? `After: <b>${qtyText(after.qty)} × ${after.avg != null ? inr(after.avg, 2) : '—'}</b> - same money in, ${fmt(actionFactor(f.kind, f.a, f.b), 3)}× the shares.` : 'Type the ratio to see the result.'
   }
   if (['sq', 'sp', 'sd'].includes(t.id) && rp.form) sellPreview()

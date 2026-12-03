@@ -60,6 +60,23 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'tax') { // ITR export: grandfathering fetched live, bonus at zero cost, the buys editor
+    files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', name: 'Tata Consultancy Services', isin: 'INE467B01029', et: '8345', qty: 30, avg: 1000,
+      lots: [{ d: '2017-05-02', q: 20, p: 1200 }, { d: '2024-06-03', q: 10, p: 3800 }] }],
+      sells: [{ id: 's1', sym: 'TCS', name: 'Tata Consultancy Services', isin: 'INE467B01029', d: w.eval('todayIST()'), q: 5, p: 3200, buys: [{ d: '2017-05-02', q: 5, p: 1200 }] }] }); w.eval('hd.pf = null')
+    await go('#/reports/tax', 15000)
+    const fmv = JSON.parse(files['portfolio.json']).fmv || {}
+    step('grandfathering: 31 Jan 2018 value fetched for a 2017 buy', fmv.TCS > 1000 && fmv.TCS < 4000, `TCS 31 Jan 2018 = ${fmv.TCS}`)
+    click(`[data-r="taxcsv:${w.eval('fyOf(todayIST())')}"]`); await sleep(300)
+    const lt = (exported || '').split('\n').find((l) => l.startsWith('On or before'))
+    step('ITR export: Schedule 112A row, grandfathered cost', /SCHEDULE 112A/.test(exported || '') && !!lt && lt.includes('INE467B01029') && (!fmv.TCS || lt.includes((5 * Math.max(1200, Math.min(fmv.TCS, 3200))).toFixed(2))), lt)
+    w.eval(`actionSheet('hTCS', { kind: 'bonus', a: 1, b: 1, d: '2026-11-20' })`); await sleep(100); click('[data-r="asave"]'); await sleep(300)
+    const tcs = JSON.parse(files['portfolio.json']).holdings[0]
+    step('bonus: a zero-cost lot, same average as halving', tcs.qty === 60 && Math.abs(tcs.avg - (20 * 1200 + 10 * 3800) / 60) < 1e-9 && tcs.lots.at(-1).p === 0 && tcs.lots.at(-1).bonus && tcs.lots.at(-1).d === '2026-11-20', JSON.stringify(tcs.lots))
+    w.eval(`lotsSheet('hTCS')`); await sleep(100); $('#ld-1').value = '2019-03-01'; click('[data-r="lotsave"]'); await sleep(300)
+    step('buys editor: a lot\'s date changed (transfer from another demat)', JSON.parse(files['portfolio.json']).holdings[0].lots[1].d === '2019-03-01')
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'networth') { // net worth on a seeded portfolio: add, totals, card, delete, import diff
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 10, avg: 3000, et: '8345' }, { sym: 'INFY', qty: 5, avg: 1400 }],
       assets: [{ id: 'n1', kind: 'loan', name: 'Car loan', value: 200000, d: '2026-11-01' }], imported: Date.now() - 40 * 864e5 }); w.eval('hd.pf = null')

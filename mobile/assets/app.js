@@ -1592,6 +1592,7 @@ function holdSheet(id) {
       : `<button class="go primary" style="grid-column:span 2" data-push="stock/${encodeURIComponent(r.sym)}">Chart &amp; research<span>NSE:${esc(r.sym)}</span></button>`}
     <button class="go" data-r="sell:${esc(r.id)}">Sell<span>record a sale, see the tax</span></button><button class="go" data-h="buy:${esc(r.id)}">Buy more<span>kept as its own buy</span></button>
     ${r.kind === 'mf' ? '' : `<button class="go" data-r="div:${esc(r.id)}">Dividend<span>log one received</span></button><button class="go" data-r="act:${esc(r.id)}">Split / bonus<span>adjust the shares</span></button>`}
+    <button class="go" data-r="lots:${esc(r.id)}">Buys<span>dates and prices, one by one</span></button>
     <button class="go" data-h="edit:${esc(r.id)}">Edit<span>quantity, price, date</span></button><button class="go" data-h="del:${esc(r.id)}" id="hdel">Delete<span>from this phone</span></button></div>`
   $('sheet').classList.add('on')
 }

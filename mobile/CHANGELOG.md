@@ -10,6 +10,12 @@ Not every build is released: builds go to the phone; a release is a deliberate `
   - It shows your live holdings and those items together: the total, loans, the liquid amount, and the split across equity, debt, gold, cash and real estate. Mutual funds count as debt or gold when their name says so.
   - It's a card on top of Holdings and the first tab in Reports. Nothing is linked and nothing leaves the phone.
   - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
+- **Capital gains ready for your ITR** (Reports → Tax → Export for ITR):
+  - **The export:** a CSV with the year's Schedule 112A rows (long-term, one per sale lot, in the form's column order) and the section 111A short-term totals.
+  - **Grandfathering:** shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018. That day's value is fetched (share price, fund NAV); you can correct or type it.
+  - **Bonus shares now cost ₹0 from their allotment date,** as the tax rules say. Quantity and average price stay what your broker shows.
+  - **Equity only:** debt and gold funds / ETFs are kept out of the equity estimate and listed separately (slab rate or their own rules).
+  - **Buys on a holding's card:** edit each buy's date, quantity and price, for example the original date of shares moved from another demat.
 - **Re-importing a statement shows what changed:** new holdings, changed quantities, and ones the file no longer has, before you save. Holdings reminds you to re-import when the last import is over a month old.
 - **Reports** (Holdings → Reports): returns, tax, dividends, and splits & bonuses, for one portfolio or all.
 - **Returns:** your yearly return (XIRR) counted from when each rupee went in and came out. It's set against the same money put into the Nifty 50 on the same days, with ₹ in, ₹ out and worth now, and broken down per stock. Holdings without a buy date are listed as left out.

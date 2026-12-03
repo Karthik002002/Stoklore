@@ -715,7 +715,7 @@ const SYM_RE = /^[A-Z0-9&.\-]{1,20}$/
 function cleanLots(v) {
   const ok = (n) => typeof n === 'number' && Number.isFinite(n)
   const lots = (Array.isArray(v) ? v : []).filter((l) => l && ok(l.q) && l.q > 0 && (l.p == null || (ok(l.p) && l.p >= 0))).slice(0, 200)
-    .map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null }))
+    .map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null, ...(l.bonus ? { bonus: true } : {}) }))
   return lots.length > 1 ? lots : null
 }
 /** portfolio.json from an import or the device file -> only well-formed holdings and alerts. */
@@ -756,7 +756,7 @@ function cleanPortfolio(o) {
     .map((x) => ({ id: str(x.id, 40) || `d${x.d}${x.sym}`, pf: pfx(x.pf), sym: x.sym, d: x.d, amt: x.amt, dps: ok(x.dps) && x.dps > 0 ? x.dps : null }))
   const sells = (Array.isArray(o?.sells) ? o.sells : []).filter((x) => x && SYM_RE.test(x.sym) && ok(x.q) && x.q > 0 && ok(x.p) && x.p >= 0 && date(x.d)).slice(-2000)
     .map((x) => ({ id: str(x.id, 40) || `s${x.d}${x.sym}`, pf: pfx(x.pf), sym: x.sym, name: str(x.name) || x.sym, ...extra(x), d: x.d, q: x.q, p: x.p,
-      buys: (Array.isArray(x.buys) ? x.buys : []).filter((l) => l && ok(l.q) && l.q > 0 && (l.p == null || (ok(l.p) && l.p >= 0))).slice(0, 200).map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null })) }))
+      buys: (Array.isArray(x.buys) ? x.buys : []).filter((l) => l && ok(l.q) && l.q > 0 && (l.p == null || (ok(l.p) && l.p >= 0))).slice(0, 200).map((l) => ({ d: normDate(l.d), q: l.q, p: l.p ?? null, ...(l.bonus ? { bonus: true } : {}) })) }))
   // upcoming events (filings' dates) for the job's day-before reminder
   const events = (Array.isArray(o?.events) ? o.events : []).filter((x) => x && SYM_RE.test(x.sym) && date(x.d) && typeof x.kind === 'string').slice(0, 100)
     .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
@@ -771,7 +771,9 @@ function cleanPortfolio(o) {
         ? { amt: a.sip.amt, day: a.sip.day, from: a.sip.from } : null,
       adds: (Array.isArray(a.adds) ? a.adds : []).filter((x) => x && date(x.d) && ok(x.amt) && x.amt >= 0).slice(-600)
         .map((x) => ({ d: x.d, amt: x.amt, sip: x.sip === true, ...(ok(x.ref) && x.ref > 0 ? { ref: x.ref } : {}) })) }))
-  return { v: 1, hide: o?.hide === true, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  // 31 Jan 2018 values (grandfathering), fetched or typed, per symbol
+  const fmv = Object.fromEntries(Object.entries(o?.fmv && typeof o.fmv === 'object' ? o.fmv : {}).filter(([k, v]) => SYM_RE.test(k) && ok(v) && v > 0).slice(0, 500))
+  return { v: 1, hide: o?.hide === true, fmv, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -1028,11 +1030,17 @@ function withLots(h, lots) {
 }
 /** Split (every b shares become a) or bonus (a free shares for every b held): what the share count multiplies by. */
 const actionFactor = (kind, a, b) => a > 0 && b > 0 && (kind === 'split' || kind === 'bonus') ? (kind === 'bonus' ? (a + b) / b : a / b) : null
-/** The holding after a split / bonus: more shares, the same money in, so each lot's price divides by the factor
- *  (what brokers show). Fractional shares are left for the user to round - companies pay fractions in cash. */
-function applyAction(h, kind, a, b) {
+/** The holding after a split / bonus on day `d`: more shares, the same money in. A split divides each lot's
+ *  price (the shares keep their buy dates, as the tax rules do). A bonus adds a new lot at zero cost dated the
+ *  allotment - the average and P&L come out exactly as brokers show them, and for tax the bonus shares cost
+ *  nothing and count from their own date. Fractional shares are left for the user to round. */
+function applyAction(h, kind, a, b, d) {
   const f = actionFactor(kind, a, b)
   if (!f || f === 1) return null
+  if (kind === 'bonus') {
+    const lots = lotsOf(h), held = lots.reduce((t, l) => t + l.q, 0)
+    return withLots(h, [...lots, { d: d || null, q: +(held * a / b).toFixed(6), p: lots.every((l) => l.p != null) ? 0 : null, bonus: true }])
+  }
   return withLots(h, lotsOf(h).map((l) => ({ ...l, q: +(l.q * f).toFixed(6), p: l.p == null ? null : l.p / f })))
 }
 const RUPEE = '(?:rs\\.?|₹|inr|re\\.?)\\s*'
@@ -1086,7 +1094,7 @@ function sellHolding(h, q, p, d) {
   for (const l of lots) {
     if (left <= 1e-9) break
     const take = Math.min(l.q, left)
-    buys.push({ d: l.d, q: +take.toFixed(6), p: l.p }); l.q = +(l.q - take).toFixed(6); left -= take
+    buys.push({ d: l.d, q: +take.toFixed(6), p: l.p, ...(l.bonus ? { bonus: true } : {}) }); l.q = +(l.q - take).toFixed(6); left -= take
   }
   const rest = withLots(h, lots)
   return { holding: rest.qty > 1e-9 ? rest : null, sale: { pf: h.pf || 'main', sym: h.sym, name: h.name, et: h.et, kind: h.kind || 'stock', code: h.code, isin: h.isin, scr: h.scr, d, q, p, buys } }
@@ -1150,13 +1158,54 @@ const TAX = { st: 0.20, lt: 0.125, exempt: 125000 }
 const isLong = (buy, sell) => buy ? dayMs(sell) - dayMs(buy) > 365 * DAY : false
 /** Realised gains in financial year `fy`: each sale split into the buys it used. Undated buys count as short
  *  term (the dearer guess) and are flagged. */
-function realised(sells, fy) {
+// Grandfathering (section 112A): a long-term share or equity fund unit bought before 1 Feb 2018 costs the
+// higher of what was paid and its fair market value on 31 Jan 2018 (the day's highest price; a fund's NAV),
+// that value capped at the sale price - gains up to 31 Jan 2018 stay untaxed.
+const GF_DATE = '2018-02-01'
+/** The cost a lot counts at for tax: grandfathered when it qualifies and `fmv` (31 Jan 2018 value) is known. */
+function taxCost(buy, sale, long, fmv) {
+  if (!long || !buy.d || buy.d >= GF_DATE || !(fmv > 0)) return buy.p
+  return Math.max(buy.p, Math.min(fmv, sale))
+}
+/** Taxed as listed equity (sections 111A / 112A): stocks, equity ETFs and equity funds. Debt funds (slab rate
+ *  since April 2023) and gold / silver (their own rules) are kept out of the equity numbers. */
+const equityTaxed = (x) => holdingClass(x) === 'equity'
+/** Realised gains in financial year `fy`: each sale split into the buys it used, grandfathered with
+ *  fmv[sym] where it applies. Undated buys count as short term (the dearer guess) and are flagged;
+ *  pre-2018 long-term buys without a 31 Jan 2018 value are flagged needsFmv. */
+function realised(sells, fy, fmv = {}) {
   const rows = []
   for (const x of sells) if (fyOf(x.d) === fy) for (const b of x.buys) {
-    if (b.p == null) { rows.push({ sym: x.sym, d: x.d, q: b.q, gain: null, long: false, undated: !b.d }); continue }
-    rows.push({ sym: x.sym, d: x.d, q: b.q, buy: b.d, gain: b.q * (x.p - b.p), long: isLong(b.d, x.d), undated: !b.d })
+    const base = { sym: x.sym, name: x.name, isin: x.isin, kind: x.kind, d: x.d, q: b.q, sale: x.p, buy: b.d, bonus: !!b.bonus, equity: equityTaxed(x), undated: !b.d }
+    if (b.p == null) { rows.push({ ...base, gain: null, long: false }); continue }
+    const long = isLong(b.d, x.d), cost = taxCost(b, x.p, long, fmv[x.sym])
+    rows.push({ ...base, paid: b.p, cost, long, gain: b.q * (x.p - cost), grandfathered: cost !== b.p,
+      needsFmv: long && !!b.d && b.d < GF_DATE && !(fmv[x.sym] > 0) && x.p > b.p })
   }
   return rows
+}
+const csvCell = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v)
+const r2 = (v) => v == null ? '' : (Math.round(v * 100) / 100).toFixed(2)
+/** The ITR's Schedule 112A (long-term gains on listed equity, one row per sale lot, the form's columns in its
+ *  order) followed by the short-term (section 111A) totals, as CSV. fy's rows from realised(). */
+function schedule112A(rows, fy) {
+  const lt = rows.filter((r) => r.equity && r.long && r.gain != null), st = rows.filter((r) => r.equity && !r.long && r.gain != null)
+  const head = ['Share/unit acquired', 'ISIN', 'Name', 'No. of shares/units', 'Sale price per share/unit', 'Full value of consideration',
+    'Cost of acquisition without indexation', 'Cost of acquisition', 'If long term acquired before 01.02.2018: lower of full value of consideration and total FMV',
+    'Fair market value per share/unit as on 31.01.2018', 'Total fair market value as on 31.01.2018', 'Expenditure wholly in connection with transfer',
+    'Total deductions', 'Balance', 'Sale date', 'Buy date']
+  const lines = [`Stoklore capital gains - ${fyLabel(fy)} - listed equity shares and equity-oriented funds`, '', 'SCHEDULE 112A (long term)', head.map(csvCell).join(',')]
+  for (const r of lt) {
+    const pre = r.buy && r.buy < GF_DATE, full = r.q * r.sale, paid = r.q * r.paid, fmvU = pre && r.grandfathered ? r.cost : null
+    const lower = pre && fmvU != null ? Math.min(full, r.q * fmvU) : null, cost = r.q * r.cost
+    lines.push([pre ? 'On or before 31st January 2018' : 'After 31st January 2018', r.isin || '', r.name || r.sym, r.q, r2(r.sale), r2(full), r2(cost), r2(paid),
+      lower == null ? '' : r2(lower), fmvU == null ? '' : r2(fmvU), fmvU == null ? '' : r2(r.q * fmvU), r2(0), r2(cost), r2(full - cost), r.d, r.buy || ''].map(csvCell).join(','))
+  }
+  const sum = (xs, f) => xs.reduce((t, r) => t + f(r), 0)
+  lines.push('', 'SECTION 111A (short term) - totals for Schedule CG', ['Full value of consideration', 'Cost of acquisition', 'Gain'].map(csvCell).join(','),
+    [r2(sum(st, (r) => r.q * r.sale)), r2(sum(st, (r) => r.q * r.cost)), r2(sum(st, (r) => r.gain))].join(','),
+    '', 'Not included: debt and gold funds / ETFs (slab rate or their own rules), sales with an unknown buy price. Brokerage and STT are left at 0 - add them from your contract notes. 31 Jan 2018 share values come from a price feed adjusted for later splits / bonuses - compare with your broker\'s tax P&L. Check every figure before filing.')
+  return { csv: lines.join('\n'), rows: lt.length, missingIsin: lt.filter((r) => !r.isin).length, needsFmv: lt.filter((r) => r.needsFmv).length }
 }
 /** Tax on a year's net short- and long-term gains: losses first set off within their kind, then a short-term
  *  loss against long-term gains (never the other way), then the ₹1.25 lakh long-term exemption. */
@@ -1167,7 +1216,7 @@ function taxOn(st, lt) {
   return { st: s, lt: ltNet, carry: l < 0 ? -l : 0, exemptUsed, exemptLeft: TAX.exempt - exemptUsed, ltTaxable, tax: s * TAX.st + ltTaxable * TAX.lt }
 }
 /** Every open buy at today's price: gain, long / short term, and days until it turns long term. */
-function openLots(holdings, priceOf, today) {
+function openLots(holdings, priceOf, today, fmv = {}) {
   const out = []
   for (const h of holdings) {
     const px = priceOf(h)?.price
@@ -1175,7 +1224,8 @@ function openLots(holdings, priceOf, today) {
     for (const l of lotsOf(h)) {
       if (l.p == null) continue
       const long = isLong(l.d, today), toLong = l.d && !long ? Math.ceil((dayMs(l.d) + 366 * DAY - dayMs(today)) / DAY) : null
-      out.push({ id: h.id, sym: h.sym, d: l.d, q: l.q, p: l.p, price: px, gain: l.q * (px - l.p), long, toLong })
+      const cost = taxCost(l, px, long, fmv[h.sym])
+      out.push({ id: h.id, sym: h.sym, d: l.d, q: l.q, p: l.p, price: px, gain: l.q * (px - cost), long, toLong, equity: equityTaxed(h), bonus: !!l.bonus })
     }
   }
   return out
@@ -1313,4 +1363,4 @@ function importDiff(current, rows) {
   return out
 }
 
-if (typeof module !== 'undefined') module.exports = { ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

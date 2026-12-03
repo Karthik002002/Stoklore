@@ -3,6 +3,7 @@
 Everything about the `mobile/` app: what was asked, what was built, how it works, what is left.
 State as of 2026-12-01, app version **3.5** (versionCode 3050000), on branch `feat/mobile-roadmap`. It is not released yet.
 3.5 added:
+- The ITR capital-gains export (Schedule 112A + 111A CSV, grandfathering, bonus shares at ₹0, a buys editor).
 - Net worth (manual assets with accrual, gold pegged to an ETF, loans, the asset-class split) and the CAS re-import diff.
 - Reports: returns (XIRR vs the Nifty 50), tax (FIFO sells, the estimate, harvesting ideas), dividends, and splits & bonuses.
 - Holding lots, with sell and buy-more.

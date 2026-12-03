@@ -672,7 +672,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             exportText = text;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, fileName);
+                .setType(fileName.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, fileName);
             try { startActivityForResult(i, REQ_EXPORT); } catch (ActivityNotFoundException e) { exported(false); }
         });
     }

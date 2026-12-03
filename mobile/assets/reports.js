@@ -212,39 +212,52 @@ function taxHtml() {
 }
 
 // ---- grandfathering: the 31 Jan 2018 value of every stock / fund with a buy before 1 Feb 2018 ----
-/** Symbols that have (or had, in a sale) a buy before 1 Feb 2018 and no 31 Jan 2018 value yet. */
-function fmvNeeded() {
+/** Stocks / funds that have (or had, in a sale) a buy before 1 Feb 2018. */
+function fmvCandidates() {
   const pf = portfolio(), need = new Map()
   for (const h of pf.holdings) if (equityTaxed(h) && lotsOf(h).some((l) => l.d && l.d < GF_DATE)) need.set(h.sym, h)
   for (const x of pf.sells) if (equityTaxed(x) && x.buys.some((b) => b.d && b.d < GF_DATE)) need.set(x.sym, x)
-  return [...need.values()].filter((h) => !(pf.fmv[h.sym] > 0))
+  return [...need.values()]
 }
-/** Fills portfolio.fmv: a stock's highest price on 31 Jan 2018 (Moneycontrol daily bars), a fund's NAV that day
- *  (mfapi). Anything not found stays for the user to type. */
+const fmvNeeded = () => fmvCandidates().filter((h) => !(portfolio().fmv[h.sym] > 0))
+/** The bundled 31 Jan 2018 table (assets/fmv2018.js, ~60 KB), loaded the first time it's needed. */
+let fmvTable = null
+const loadFmvTable = () => fmvTable || (fmvTable = new Promise((resolve) => {
+  if (window.FMV2018) return resolve(window.FMV2018)
+  const el = document.createElement('script'); el.src = 'fmv2018.js'
+  el.onload = () => resolve(window.FMV2018 || {}); el.onerror = () => resolve({})
+  document.head.appendChild(el)
+}))
+/** Fills portfolio.fmv. A share with an ISIN takes the exchange's real high from the bundled table (it replaces
+ *  an earlier feed value, never one the user typed); a fund takes that day's NAV (mfapi); anything else falls
+ *  back to the price feed's high, which is adjusted for later splits / bonuses (marked, the user can fix it). */
 async function fetchFmv() {
-  const need = fmvNeeded()
-  if (!need.length) return
-  const found = {}, from = Date.UTC(2018, 0, 29) / 1000, to = Date.UTC(2018, 1, 3) / 1000
+  const cands = fmvCandidates()
+  if (!cands.length) return
+  const pf0 = portfolio(), table = await loadFmvTable(), found = {}, src = {}
+  for (const h of cands) if (h.kind !== 'mf' && h.isin && table[h.isin] > 0 && pf0.fmvSrc[h.sym] !== 'typed' && pf0.fmv[h.sym] !== table[h.isin]) { found[h.sym] = table[h.isin]; src[h.sym] = 'bse' }
+  const need = cands.filter((h) => !(pf0.fmv[h.sym] > 0) && !found[h.sym])
+  const from = Date.UTC(2018, 0, 29) / 1000, to = Date.UTC(2018, 1, 3) / 1000
   await Promise.all(need.map((h) => queued(async () => {
     try {
       if (h.kind === 'mf' && h.code) {
         const j = await getJson(`https://api.mfapi.in/mf/${encodeURIComponent(h.code)}`)
         const nav = (j.data || []).find((x) => x.date === '31-01-2018')
-        if (nav && +nav.nav > 0) found[h.sym] = +nav.nav
+        if (nav && +nav.nav > 0) { found[h.sym] = +nav.nav; src[h.sym] = 'bse' } // a NAV is never adjusted
       } else {
         const j = await getJson(`https://priceapi.moneycontrol.com/techCharts/indianMarket/stock/history?symbol=${encodeURIComponent(h.sym)}&resolution=1D&from=${from}&to=${to}&countback=6&currencyCode=INR`)
         const i = (j?.t || []).findIndex((t) => new Date((t + 19800) * 1000).toISOString().slice(0, 10) === '2018-01-31')
-        if (i >= 0 && j.h[i] > 0) found[h.sym] = j.h[i]
+        if (i >= 0 && j.h[i] > 0) { found[h.sym] = j.h[i]; src[h.sym] = 'feed' }
       }
     } catch {}
   })))
-  if (Object.keys(found).length) savePortfolio({ ...portfolio(), fmv: { ...portfolio().fmv, ...found } })
+  if (Object.keys(found).length) savePortfolio({ ...portfolio(), fmv: { ...portfolio().fmv, ...found }, fmvSrc: { ...portfolio().fmvSrc, ...src } })
 }
 function fmvSheet() {
   const need = fmvNeeded(), pf = portfolio()
   const known = Object.entries(pf.fmv).filter(([sym]) => pf.holdings.some((h) => h.sym === sym) || pf.sells.some((x) => x.sym === sym))
-  $('sheet').innerHTML = `<h3>31 Jan 2018 values</h3><div class="mute" style="font-size:11px">Shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018: their cost is the higher of what you paid and that day's value (a share's highest price, a fund's NAV). Fetched where possible; type the rest (from the NSE / BSE archive or your fund's statement).<br><br><b>Check fetched share values</b>: the price feed adjusts old prices for later splits and bonuses. That matches holdings imported in today's share terms; if a stock issued a bonus after January 2018 and you recorded it here as separate ₹0 shares, use the actual 31 Jan 2018 price instead (your broker's tax P&amp;L lists it). Fund NAVs are never adjusted.</div>
-    <div class="panel" style="margin:8px 0">${[...need.map((h) => [h.sym, null]), ...known].map(([sym, v]) => `<div class="li"><div class="grow"><div class="t1">${esc(sym)}</div><div class="t2">${v ? 'fetched or saved' : 'not found - type it'}</div></div>
+  $('sheet').innerHTML = `<h3>31 Jan 2018 values</h3><div class="mute" style="font-size:11px">Shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018: their cost is the higher of what you paid and that day's value (a share's highest price, a fund's NAV). Fetched where possible; type the rest (from the NSE / BSE archive or your fund's statement).<br><br>Shares with an ISIN (imported from a CAS or broker file) use the exchange's real high that day, bundled in the app (BSE bhavcopy, 31 Jan 2018). Without an ISIN the price feed is used: it is <b>adjusted for later splits and bonuses</b>, so check those against your broker's tax P&amp;L.</div>
+    <div class="panel" style="margin:8px 0">${[...need.map((h) => [h.sym, null]), ...known].map(([sym, v]) => `<div class="li"><div class="grow"><div class="t1">${esc(sym)}</div><div class="t2">${!v ? 'not found - type it' : { bse: 'exchange price that day', feed: '<span class="acc">price feed - check (adjusted for later splits / bonuses)</span>', typed: 'typed by you' }[pf.fmvSrc[sym]] || 'saved'}</div></div>
       <input class="in" id="fmv-${esc(sym)}" inputmode="decimal" style="max-width:120px" placeholder="₹ on 31 Jan 2018" value="${v ?? ''}"></div>`).join('') || '<div class="state" style="padding:12px">Nothing bought before 1 Feb 2018.</div>'}</div>
     <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-r="fmvsave">Save</button></div>`
   $('sheet').classList.add('on', 'big')
@@ -501,9 +514,12 @@ function repTap(el) {
     case 'taxcsv': return exportTax(+v)
     case 'fmv': return fmvSheet()
     case 'fmvsave': {
-      const fmv = { ...pf.fmv }
-      for (const el of document.querySelectorAll('[id^="fmv-"]')) { const v2 = parseNum(el.value); const sym = el.id.slice(4); if (v2 > 0) fmv[sym] = v2; else delete fmv[sym] }
-      savePortfolio({ ...pf, fmv }); closeSheet(); return renderReports()
+      const fmv = { ...pf.fmv }, fmvSrc = { ...pf.fmvSrc }
+      for (const el of document.querySelectorAll('[id^="fmv-"]')) {
+        const v2 = parseNum(el.value), sym = el.id.slice(4)
+        if (v2 > 0) { if (v2 !== fmv[sym]) fmvSrc[sym] = 'typed'; fmv[sym] = v2 } else { delete fmv[sym]; delete fmvSrc[sym] }
+      }
+      savePortfolio({ ...pf, fmv, fmvSrc }); closeSheet(); return renderReports()
     }
     case 'lots': return lotsSheet(v)
     case 'lotadd': readLots(); rp.form.lots.push({ d: todayIST(), q: null, p: null }); return renderLotsSheet()

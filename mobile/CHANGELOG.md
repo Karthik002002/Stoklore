@@ -12,7 +12,7 @@ Not every build is released: builds go to the phone; a release is a deliberate `
   - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
 - **Capital gains ready for your ITR** (Reports → Tax → Export for ITR):
   - **The export:** a CSV with the year's Schedule 112A rows (long-term, one per sale lot, in the form's column order) and the section 111A short-term totals.
-  - **Grandfathering:** shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018. That day's value is fetched (share price, fund NAV); you can correct or type it.
+  - **Grandfathering:** shares and equity funds bought before 1 Feb 2018 are taxed only on gains after 31 Jan 2018. The app bundles that day's real exchange prices for about 3,000 shares (by ISIN); funds use that day's NAV. Shares without an ISIN fall back to a price feed, and the app warns when it does. Any value can be corrected or typed.
   - **Bonus shares now cost ₹0 from their allotment date,** as the tax rules say. Quantity and average price stay what your broker shows.
   - **Equity only:** debt and gold funds / ETFs are kept out of the equity estimate and listed separately (slab rate or their own rules).
   - **Buys on a holding's card:** edit each buy's date, quantity and price, for example the original date of shares moved from another demat.

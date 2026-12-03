@@ -84,9 +84,11 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   (`imported`).
   **Tax filing**: `schedule112A` writes the ITR's Schedule 112A rows (the form's columns) plus the 111A totals as a
   CSV. `realised` and `openLots` apply grandfathering (`taxCost`: the higher of the cost and the 31 Jan 2018 value,
-  capped at the sale price, for long-term buys before 1 Feb 2018). The `fmv` per symbol is fetched from Moneycontrol
-  daily bars (the day's high, which the feed adjusts for later splits and bonuses, and the app warns about this) or
-  from mfapi NAVs, or typed in. A bonus is a zero-cost lot dated the allotment (`applyAction`), while a split still
+  capped at the sale price, for long-term buys before 1 Feb 2018). The `fmv` per symbol comes first from
+  `assets/fmv2018.js`, BSE's bhavcopy of 31 Jan 2018 (2,984 ordinary shares by ISIN, real highs, built by
+  `tools/make_fmv2018.py`). It was checked against the price feed: the ratio is 1 where nothing happened after Jan
+  2018, and exactly the later split / bonus factor elsewhere (`ONLY=fmv2018` in the smoke test). Funds use mfapi
+  NAVs. Shares without an ISIN fall back to the feed's adjusted high, and a typed value always wins (`fmvSrc`). A bonus is a zero-cost lot dated the allotment (`applyAction`), while a split still
   scales the lots. `equityTaxed` keeps debt and gold funds out of the equity numbers. The holding card has a **Buys**
   editor.
   **Reports** (Holdings → Reports, `assets/reports.js`).

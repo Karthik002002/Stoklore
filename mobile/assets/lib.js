@@ -773,7 +773,9 @@ function cleanPortfolio(o) {
         .map((x) => ({ d: x.d, amt: x.amt, sip: x.sip === true, ...(ok(x.ref) && x.ref > 0 ? { ref: x.ref } : {}) })) }))
   // 31 Jan 2018 values (grandfathering), fetched or typed, per symbol
   const fmv = Object.fromEntries(Object.entries(o?.fmv && typeof o.fmv === 'object' ? o.fmv : {}).filter(([k, v]) => SYM_RE.test(k) && ok(v) && v > 0).slice(0, 500))
-  return { v: 1, hide: o?.hide === true, fmv, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  // where each value came from: 'bse' (the bundled 31 Jan 2018 table), 'feed' (price feed, split / bonus adjusted), 'typed'
+  const fmvSrc = Object.fromEntries(Object.entries(o?.fmvSrc && typeof o.fmvSrc === 'object' ? o.fmvSrc : {}).filter(([k, v]) => k in fmv && ['bse', 'feed', 'typed'].includes(v)))
+  return { v: 1, hide: o?.hide === true, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only
@@ -1204,7 +1206,7 @@ function schedule112A(rows, fy) {
   const sum = (xs, f) => xs.reduce((t, r) => t + f(r), 0)
   lines.push('', 'SECTION 111A (short term) - totals for Schedule CG', ['Full value of consideration', 'Cost of acquisition', 'Gain'].map(csvCell).join(','),
     [r2(sum(st, (r) => r.q * r.sale)), r2(sum(st, (r) => r.q * r.cost)), r2(sum(st, (r) => r.gain))].join(','),
-    '', 'Not included: debt and gold funds / ETFs (slab rate or their own rules), sales with an unknown buy price. Brokerage and STT are left at 0 - add them from your contract notes. 31 Jan 2018 share values come from a price feed adjusted for later splits / bonuses - compare with your broker\'s tax P&L. Check every figure before filing.')
+    '', 'Not included: debt and gold funds / ETFs (slab rate or their own rules), sales with an unknown buy price. Brokerage and STT are left at 0 - add them from your contract notes. 31 Jan 2018 values: BSE\'s real high that day for shares with an ISIN; otherwise a price feed adjusted for later splits / bonuses - compare with your broker\'s tax P&L. Check every figure before filing.')
   return { csv: lines.join('\n'), rows: lt.length, missingIsin: lt.filter((r) => !r.isin).length, needsFmv: lt.filter((r) => r.needsFmv).length }
 }
 /** Tax on a year's net short- and long-term gains: losses first set off within their kind, then a short-term

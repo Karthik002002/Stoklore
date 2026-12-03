@@ -60,6 +60,20 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'fmv2018') { // the bundled 31 Jan 2018 table against the live price feed's (adjusted) high that day
+    w.eval(`(() => { const s = document.createElement('script'); s.src = 'fmv2018.js'; document.head.appendChild(s) })()`); await sleep(1500)
+    // [symbol, ISIN, the factor later splits / bonuses put between the real price and the adjusted feed]
+    const known = [['SBIN', 'INE062A01020', 1, 'none since'], ['HINDUNILVR', 'INE030A01027', 1, 'none since'], ['RELIANCE', 'INE002A01018', 2, 'bonus 1:1 Oct 2024'],
+      ['TCS', 'INE467B01029', 2, 'bonus 1:1 Jun 2018'], ['INFY', 'INE009A01021', 2, 'bonus 1:1 Sep 2018'], ['ITC', 'INE154A01025', 1, 'its 1:2 bonus was Jul 2016, before'], ['HDFCBANK', 'INE040A01026', 4, 'split 2:1 Sep 2019 + bonus 1:1 Aug 2025']]
+    const from = Date.UTC(2018, 0, 29) / 1000, to = Date.UTC(2018, 1, 3) / 1000
+    for (const [sym, isin, factor, why] of known) {
+      const j = await w.eval(`getJson('https://priceapi.moneycontrol.com/techCharts/indianMarket/stock/history?symbol=${sym}&resolution=1D&from=${from}&to=${to}&countback=6&currencyCode=INR')`)
+      const i = j.t.findIndex((t) => new Date((t + 19800) * 1000).toISOString().slice(0, 10) === '2018-01-31'), feed = j.h[i], table = w.FMV2018[isin]
+      const ratio = table / feed
+      step(`31 Jan 2018 ${sym}: table / feed = ${factor} (${why})`, Math.abs(ratio / factor - 1) < 0.02, `table ${table} · feed ${feed} · ratio ${ratio.toFixed(3)}`)
+    }
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'tax') { // ITR export: grandfathering fetched live, bonus at zero cost, the buys editor
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', name: 'Tata Consultancy Services', isin: 'INE467B01029', et: '8345', qty: 30, avg: 1000,
       lots: [{ d: '2017-05-02', q: 20, p: 1200 }, { d: '2024-06-03', q: 10, p: 3800 }] }],

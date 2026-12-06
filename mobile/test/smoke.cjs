@@ -1,13 +1,22 @@
 // Headless run of the real app (assets/index.html + lib.js + app.js) against the live ET / Moneycontrol feeds,
 // with a JS stand-in for the Java bridge: boots the Feed, imports holdings by paste (symbol matching, an ETF,
 // an ISIN), saves, values them live, adds alerts, exports and re-imports a backup, then opens every screen.
-// Needs jsdom, kept out of the repo:  npm i --prefix /tmp/stoklore-smoke jsdom@24.1.3
+// Needs jsdom (24-26), kept out of the repo:  npm i --prefix /tmp/stoklore-smoke jsdom@24.1.3
+// All suites in parallel (~45 s): mobile/test/run-all.sh. Waits end once the app is idle; GETs cached for the day.
 //   NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/smoke.cjs mobile/assets
 // Canvas, IntersectionObserver and fonts are stubbed, so it checks behaviour and script errors, not looks.
 const { JSDOM, VirtualConsole, ResourceLoader } = require('jsdom')
 const path = require('path')
 const ASSETS = process.argv[2]
-const errors = [], files = {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const errors = [], files = {}, nap = (ms) => new Promise((r) => setTimeout(r, ms))
+// Waits end early once the app is idle: no request in flight and no short timer (debounce, toast, backup) pending
+// for 120 ms. `ms` stays the cap, so a step never waits longer than before. busy() is set once the page exists.
+let busy = () => false
+const sleep = async (ms) => {
+  if (ms < 300) return nap(ms)
+  const end = Date.now() + ms
+  for (let quiet = 0; Date.now() < end && quiet < 120;) { await nap(20); quiet = busy() ? 0 : quiet + 20 }
+}
 let exported = null, folder = '', folderFiles = {} // the auto-backup folder stand-in
 // served from a made-up https origin so localStorage works (jsdom gives file: pages none)
 const fs = require('fs'), ORIGIN = 'https://app.local/'
@@ -15,11 +24,27 @@ class Local extends ResourceLoader { fetch(url) { return url.startsWith(ORIGIN) 
 const vc = new VirtualConsole()
 vc.on('jsdomError', (e) => { if (!/Could not load (link|img)|offline:|Not implemented: (HTMLCanvasElement|window.scrollTo)/.test(e.message)) errors.push('jsdomError: ' + e.message + (e.detail ? ' ' + (e.detail.stack || e.detail) : '')) })
 vc.on('error', (e) => errors.push('console.error: ' + e))
+// Live responses are kept for the day in /tmp (SMOKE_FRESH=1 skips it): a second run the same day needs no network.
+const crypto = require('crypto'), CACHE = '/tmp/stoklore-smoke/cache/' + new Date().toISOString().slice(0, 10)
+async function cachedGet(url, opt) {
+  const f = path.join(CACHE, crypto.createHash('sha1').update(url).digest('hex'))
+  if (!process.env.SMOKE_FRESH) try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch {}
+  const r = await fetch(url, opt), out = { status: r.status, body: r.status === 200 ? await r.text() : '' }
+  if (r.status === 200) try { fs.mkdirSync(CACHE, { recursive: true }); fs.writeFileSync(f, JSON.stringify(out)) } catch {}
+  return out
+}
 const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36'
 ;(async () => {
   const dom = await JSDOM.fromFile(path.join(ASSETS, 'index.html'), { url: ORIGIN + 'index.html',
     runScripts: 'dangerously', resources: new Local(), pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
+      // idle tracking for sleep(): requests in flight + timeouts of 1 s or less not yet fired (toasts and the 3 s backup debounce don't hold a step)
+      let inflight = 0
+      const timers = new Set(), st = w.setTimeout.bind(w), ct = w.clearTimeout.bind(w)
+      w.setTimeout = (fn, ms, ...a) => { const id = st((...x) => { timers.delete(id); if (typeof fn === 'function') fn(...x) }, ms, ...a); if ((ms || 0) <= 1000) timers.add(id); return id }
+      w.clearTimeout = (id) => { timers.delete(id); ct(id) }
+      busy = () => inflight > 0 || timers.size > 0
+      w.__req = (d) => { inflight += d }
       w.IntersectionObserver = class { observe() {} disconnect() {} }
       try { w.localStorage.setItem('update.checked', String(Date.now())) } catch {} // no update card over the other steps
       w.ReadableStream = require('stream/web').ReadableStream // pdf.js streams text; WebView has it, jsdom doesn't
@@ -34,8 +59,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
       w.Native = {
         get(id, url) {
           const site = url.includes('moneycontrol') ? 'https://www.moneycontrol.com' : 'https://economictimes.indiatimes.com'
-          fetch(url, { headers: { Accept: 'application/json, text/javascript, */*; q=0.01', Origin: site, Referer: site + '/', 'User-Agent': UA } })
-            .then(async (r) => w.onNative(id, r.status, r.status === 200 ? await r.text() : ''), (e) => w.onNative(id, 0, String(e)))
+          w.__req(1)
+          cachedGet(url, { headers: { Accept: 'application/json, text/javascript, */*; q=0.01', Origin: site, Referer: site + '/', 'User-Agent': UA } })
+            .then(({ status, body }) => w.onNative(id, status, body), (e) => w.onNative(id, 0, String(e))).finally(() => w.__req(-1))
         },
         open() {}, openDhan() {}, setBars() {}, setTextZoom() {}, version: () => '2.0',
         readFile: (n) => files[n] || '{}',
@@ -57,6 +83,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const w = dom.window, d = w.document, $ = (s) => d.querySelector(s)
   const click = (s) => { const el = typeof s === 'string' ? $(s) : s; if (!el) throw new Error('no element ' + s); el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })) }
   const go = async (h, ms = 2500) => { w.location.hash = h; await sleep(ms) }
+  // polls a condition (every 50 ms, up to ms): for flows the idle check can't see end to end
+  const until = async (fn, ms) => { const end = Date.now() + ms; while (Date.now() < end) { try { if (fn()) return } catch {} await nap(50) } }
+  const matched = () => w.eval("!!hd.review && hd.review.rows.length > 0 && hd.review.rows.every((r) => r.status !== 'wait')")
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
@@ -86,17 +115,29 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     click('[data-p="mode:crash"]'); await sleep(300); click('[data-p="crash:covid2020"]'); await sleep(300)
     step('Simple and Crash test modes', simple && /2020 crash/.test(txt()) && /FY2020/.test(txt()) && w.eval('portfolio().plan.crash') === 'covid2020')
     click('[data-p="mode:bands"]'); await sleep(300)
-    click('[data-p="goaladd"]'); await sleep(100); $('#pgname').value = 'House'; $('#pgamt').value = '3000000'; $('#pgyear').value = String(new Date().getFullYear() + 6); click('[data-p="goalsave"]'); await sleep(500)
-    click('[data-p="targetadd"]'); await sleep(100); $('#pgamt').value = '20000000'; $('#pgyear').value = String(new Date().getFullYear() + 15); click('[data-p="targetsave"]'); await sleep(800)
+    click('[data-p="goaladd"]'); await sleep(100); $('#pgname').value = 'House'; $('#pgamt').value = '3000000'; $('#pgdate').value = `${new Date().getFullYear() + 6}-06-30`; click('[data-p="goalsave"]'); await sleep(500)
+    click('[data-p="targetadd"]'); await sleep(100); $('#pgamt').value = '20000000'; $('#pgdate').value = `${new Date().getFullYear() + 15}-12-31`; click('[data-p="targetsave"]'); await sleep(800)
     step('a goal (spent) and a target with a chance and the SIP needed', /House/.test(txt()) && /\d+%/.test(txt()) && /Needs about ₹[\d,]+ a month/.test(txt()), (txt().match(/Goals.{0,200}/) || [''])[0])
     click('[data-p="fi"]'); await sleep(100); $('#pfim').value = '80000'; click('[data-p="fimult:30"]'); click('[data-p="fisave"]'); await sleep(500)
     click('[data-p="retire"]'); await sleep(100); $('#prty').value = String(new Date().getFullYear() + 20); $('#prtm').value = '100000'; click('[data-p="retsave"]'); await sleep(800)
     const plan = w.eval('JSON.stringify(portfolio().plan)')
-    step('FI and retirement saved; years stretch past retirement', /"fi":\{"monthly":80000,"multiple":30\}/.test(plan) && /"retire":\{"year":20,"monthly":100000\}/.test(plan) && JSON.parse(plan).years >= 45 && /Financial independence/.test(txt()) && /Retirement/.test(txt()), plan.slice(0, 200))
+    step('FI and retirement saved; years stretch past retirement', /"fi":\{"monthly":80000,"multiple":30\}/.test(plan) && /"retire":\{"on":"\d{4}-12-31","by":\d{4},"year":20,"monthly":100000\}/.test(plan) && JSON.parse(plan).years >= 45 && /Financial independence/.test(txt()) && /Retirement/.test(txt()), plan.slice(0, 200))
     const sipIn = $('[data-pf="sip"]'); sipIn.value = '25000'; sipIn.dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(1500)
     step('typing an input saves and redraws', w.eval('portfolio().plan.sip') === 25000 && JSON.parse(files['portfolio.json']).plan.sip === 25000)
     click('[data-h="hide:nw"]'); await sleep(800)
     step('net worth hide switch covers the projection', /₹ ••••/.test($('.hsum').textContent) && !/₹\d/.test($('.hsum').textContent))
+    click('[data-h="hide:nw"]'); await sleep(300)
+    await go('#/holdings/goals', 3000)
+    step('Goals view: target, FI and the goal as cards with progress and milestones', w.eval('hd.view') === 'goals' && /Reach ₹/.test(txt()) && /Financial independence/.test(txt()) && /House/.test(txt()) && /25/.test(txt()) && /chance|On track|Falls short/.test(txt()), txt().slice(0, 300))
+    click('[data-p="gedit:0"]'); await sleep(200); click('[data-p="gfrom:n1"]'); click('[data-p="goalsave"]'); await sleep(1500)
+    const g0 = JSON.parse(files['portfolio.json']).plan.goals[0]
+    step('a goal paid from PPF: earmark saved, card says so, year kept as a calendar year', g0.from.join() === 'n1' && g0.by === new Date().getFullYear() + 6 && /Paid from PPF/.test(txt()), JSON.stringify(g0))
+    click('[data-p="goaladd"]'); await sleep(200)
+    step('an earmarked item is taken for other goals', !!d.querySelector('#sheet button[disabled]') && /PPF → House/.test($('#sheet').textContent))
+    click('[data-h="close"]'); await sleep(100)
+    // a soft deadline: a goal 30 days out and far from its amount warns on its card, and still saves and shows
+    w.eval(`setPlan({ goals: [...portfolio().plan.goals, { name: 'Trip', amount: 99000000, on: new Date(Date.now() + 19800e3 + 30 * 864e5).toISOString().slice(0, 10) }] })`); await sleep(500)
+    step('soft deadline: a near date warns on the card, nothing blocked', /Trip/.test(txt()) && /⚠ (29|30|31) days left/.test(txt()) && /30 Jun/.test(txt()), (txt().match(/Trip.{0,200}/) || [''])[0])
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   if (process.env.ONLY === 'privacy') { // What leaves this phone, Network activity, Erase everything
@@ -190,7 +231,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
       `total ${Math.round(nw.total)} = holdings ${Math.round(nw.holdings)} + other ${Math.round(nw.other)} - owed ${nw.owed} · split ${nw.split.map((x) => x.cls).join(',')}`)
     await go('#/holdings', 3000)
     const seg = [...d.querySelectorAll('[data-h^="hview:"]')].map((b) => b.textContent).join('|')
-    step('Holdings: Portfolio / Net worth buttons and the re-import nudge', seg === 'Portfolio|Net worth' && /re-import your CAS/.test($('#view').textContent), seg)
+    step('Wealth: Portfolio / Net worth / Goals buttons and the re-import nudge', seg === 'Portfolio|Net worth|Goals' && /Re-import/.test($('#view').textContent), seg)
     click('[data-h="hview:nw"]'); await sleep(200)
     const nwView = /Everything else you own or owe/.test($('#view').textContent) && /Car loan/.test($('#view').textContent) && !$('[data-h^="hold:"]')
     click('[data-h="hview:pf"]'); await sleep(200)
@@ -207,7 +248,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     const savedH = JSON.parse(files['portfolio.json'])
     step('hide amounts: Portfolio and Net worth each have their own switch', pfHidden && nwStillShown && nwHidden && pfBack && savedH.hide === false && savedH.hideNw === true, `${pfHidden} ${nwStillShown} ${nwHidden} ${pfBack}`)
     click('[data-h="hview:nw"]'); await sleep(100); click('[data-h="hide:nw"]'); await sleep(200); click('[data-h="hview:pf"]'); await sleep(200)
-    click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 12 3000\nINFY 5 1400\nHDFCBANK 3 1600'; click('[data-h="pasted"]'); await sleep(9000)
+    await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 12 3000\nINFY 5 1400\nHDFCBANK 3 1600'; click('[data-h="pasted"]'); await until(matched, 15000); await sleep(300)
     step('import review shows what changed', /1 new/.test($('#view').textContent) && /1 changed/.test($('#view').textContent) && /TCS 10 → 12/.test($('#view').textContent), $('#view .panel .t2')?.textContent.replace(/\s+/g, ' ').trim())
     click('[data-h="rcancel"]'); await sleep(200)
     await go('#/reports/networth', 1500)
@@ -272,7 +313,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   await go('#/feed', 300)
   // Dhan's holdings exports (test/fixtures, personal lines replaced), shared to the app; ONLY=dhan runs just this
   const dhan = async (file, expect) => {
-    w.onSharedFile(file, fs.readFileSync(path.join(ASSETS, '..', 'test', 'fixtures', file)).toString('base64'), null); await sleep(15000)
+    w.onSharedFile(file, fs.readFileSync(path.join(ASSETS, '..', 'test', 'fixtures', file)).toString('base64'), null); await until(matched, 21000); await sleep(300)
     const got = w.eval('hd.review ? hd.review.rows.map(r => r.name + "=" + (r.sym || "-") + ":" + r.status + ":" + r.qty + "@" + r.avg).join(" | ") : "no review"')
     step(`Dhan export ${file}`, expect.every((re) => re.test(got)) && !/Investment/.test(got), got)
     w.eval('hd.review = null'); await go('#/feed', 300)
@@ -280,23 +321,23 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   await dhan('dhan-eq.csv', [/KRBL=KRBL:ok:3@400.4/, /Marico=MARICO:ok:1@874.35/, /Ginni Filaments=GINNIFILA:ok:22@44.45/])
   await dhan('dhan-etf.csv', [/\(NIFTYBEES\)=NIFTYBEES:ok:163@274.07/, /Liquid ETF=MF153725:ok:5@1058.58/])
   // .xlsx (Zerodha Console shape, two sheets) and an HTML table saved as .xls, shared to the app
-  w.onSharedFile('holdings.xlsx', fs.readFileSync(path.join(ASSETS, '..', 'test', 'fixtures', 'holdings-sample.xlsx')).toString('base64'), null); await sleep(15000)
+  w.onSharedFile('holdings.xlsx', fs.readFileSync(path.join(ASSETS, '..', 'test', 'fixtures', 'holdings-sample.xlsx')).toString('base64'), null); await until(matched, 21000); await sleep(300)
   const xl = w.eval('hd.review ? hd.review.rows.map(r => r.name + "=" + (r.sym || "-") + ":" + r.status + ":" + r.qty + "@" + r.avg).join(" | ") : "no review"')
   step('Excel workbook: every sheet imported', /TCS=TCS:ok:10@3450.5/.test(xl) && /NIFTYBEES=NIFTYBEES:ok:100@250/.test(xl) && /Parag Parikh[^|]*=MF\d+:ok:1234.567@72.9/.test(xl), xl)
   w.eval('hd.review = null'); await go('#/feed', 300)
-  w.onSharedFile('export.xls', Buffer.from('<html><table><tr><th>Stock Symbol</th><th>Qty</th><th>Average Cost Price</th></tr><tr><td>INFY</td><td>2</td><td>1,400.00</td></tr></table></html>').toString('base64'), null); await sleep(9000)
+  w.onSharedFile('export.xls', Buffer.from('<html><table><tr><th>Stock Symbol</th><th>Qty</th><th>Average Cost Price</th></tr><tr><td>INFY</td><td>2</td><td>1,400.00</td></tr></table></html>').toString('base64'), null); await until(matched, 15000); await sleep(300)
   const hx = w.eval('hd.review ? hd.review.rows.map(r => r.name + "=" + (r.sym || "-") + ":" + r.status + ":" + r.qty + "@" + r.avg).join(" | ") : "no review"')
   step('HTML ".xls" export', /INFY=INFY:ok:2@1400/.test(hx), hx)
   w.eval('hd.review = null'); await go('#/feed', 300)
   if (process.env.ONLY === 'dhan') { console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0) }
   step('boot: Feed built from live ET data', $('#feed')?.children.length > 40, `${$('#feed')?.children.length} card slots, first: ${$('#feed .fk')?.textContent}`)
-  step('tabs', [...d.querySelectorAll('#tabs button')].map((b) => b.textContent).join(',') === 'Feed,Holdings,Markets,Sectors,Settings')
+  step('tabs', [...d.querySelectorAll('#tabs button')].map((b) => b.textContent).join(',') === 'Feed,Wealth,Markets,Sectors,Settings')
 
   await go('#/holdings', 800)
   step('holdings: empty state', /Your holdings, live/.test($('#view').textContent))
-  click('[data-h="paste"]'); await sleep(100)
+  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100)
   $('#hpaste').value = 'TCS 10 3450\nTata Motors, 20, 712.40\nNIFTYBEES 100 250\nINE009A01021 5 1400\nHDFC Bank 7\n'
-  click('[data-h="pasted"]'); await sleep(7000)
+  click('[data-h="pasted"]'); await until(matched, 13000); await sleep(300)
   const rv = w.eval('hd.review.rows.map(r => r.name + "=" + (r.sym || "-") + ":" + r.status).join(" | ")')
   step('import review matched rows', /TCS=TCS:ok/.test(rv) && /HDFC Bank=HDFCBANK/.test(rv) && /INE009A01021=-:pick/.test(rv), rv)
   click('[data-h="rsave"]'); await sleep(9000)
@@ -306,27 +347,29 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('valued live', JSON.parse(tot)?.priced >= 3, tot)
   step('holdings screen rendered', /Current value/.test($('#view').textContent) && d.querySelectorAll('[data-h^="hold:"]').length === JSON.parse(files['portfolio.json']).holdings.length)
 
-  click('[data-h="alert"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100)
   const suggested = $('#aval')?.value
   click('[data-h="asave"]'); await sleep(100)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="amode:up"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:sday"]'); await sleep(100); click('[data-h="amode:exit"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="amode:up"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:sday"]'); await sleep(100); click('[data-h="amode:exit"]'); await sleep(100)
   const zone = [$('#aval')?.value, $('#aval2')?.value]
   click('[data-h="asave"]'); await sleep(100)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:trail"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:trail"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
   const al = JSON.parse(files['portfolio.json']).alerts
   step('alerts saved', al.length === 4 && al[0].kind === 'value' && al[0].mode === 'below' && al[1].kind === 'price' && al[1].mode === 'up' && al[1].sym
     && al[2].kind === 'sday' && al[2].mode === 'exit' && al[2].value < al[2].value2 && al[3].kind === 'trail',
     `suggested ${suggested}, zone ${zone}; ${al.map((a) => a.kind + '/' + (a.mode || '') + ':' + (a.sym || '') + ':' + a.value + (a.value2 != null ? '..' + a.value2 : '')).join(', ')}`)
-  step('alert lines read', /crosses above ₹/.test($('#view').textContent) && /today leaves/.test($('#view').textContent), [...d.querySelectorAll('.t1')].map((x) => x.textContent).filter((x) => /above|below|leaves|Protect/.test(x)).join(' | '))
-  click('[data-h="notify:2h"]'); await sleep(100)
-  step('notify setting saved', JSON.parse(files['portfolio.json']).notify === '2h')
+  click('[data-h="alerts"]'); await sleep(100)
+  step('alert lines read', /crosses above ₹/.test($('#sheet').textContent) && /today leaves/.test($('#sheet').textContent), [...d.querySelectorAll('#sheet .t1')].map((x) => x.textContent).filter((x) => /above|below|leaves|Protect/.test(x)).join(' | '))
+  click('[data-h="close"]'); await go('#/settings', 1500); click('[data-h="notify:2h"]'); await sleep(100)
+  step('notify setting saved (Settings → Notifications)', JSON.parse(files['portfolio.json']).notify === '2h')
+  await go('#/holdings', 3000)
 
   click(d.querySelector('[data-h^="hold:"]')); await sleep(200)
   step('holding card opens', $('#sheet').classList.contains('on') && /Chart/.test($('#sheet').textContent))
   w.eval('closeSheet()')
 
-  click('[data-h="export"]'); await sleep(200)
+  await go('#/settings', 800); click('[data-h="export"]'); await sleep(200)
   const bk = JSON.parse(exported || '{}')
   step('backup export', bk.app === 'stoklore' && bk.portfolio.holdings.length === 4 && bk.portfolio.alerts.length === 4, Object.keys(bk.settings || {}).join(','))
   files['portfolio.json'] = '{}'; w.eval('hd.pf = null')
@@ -400,15 +443,16 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
 
   // v3.7: 52-week / volume alerts, Dhan sync (stand-in API), upcoming events
   await go('#/holdings', 1500)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:hi52"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:volx"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:hi52"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:volx"]'); await sleep(100); click('[data-h="asave"]'); await sleep(100)
   const ma = JSON.parse(files['portfolio.json']).alerts.filter((a) => ['hi52', 'volx'].includes(a.kind))
-  step('52-week high and volume spike alerts', ma.length === 2 && ma[0].sym === null && ma[1].value === 3 && /new 52-week high/.test($('#view').textContent), ma.map((a) => `${a.kind}:${a.sym}:${a.value}`).join(' '))
-  click('[data-r="broker"]'); await sleep(100)
+  click('[data-h="alerts"]'); await sleep(100)
+  step('52-week high and volume spike alerts', ma.length === 2 && ma[0].sym === null && ma[1].value === 3 && /new 52-week high/.test($('#sheet').textContent), ma.map((a) => `${a.kind}:${a.sym}:${a.value}`).join(' '))
+  w.eval('closeSheet()'); await go('#/settings', 800); click('[data-r="broker"]'); await sleep(100)
   $('#bktok').value = 'expired-token-xxxxxxxxxxxx'; w.__toasts = []; w.eval("{ const t0 = toast; toast = (m) => { (window.__toasts = window.__toasts || []).push(m); t0(m) } }")
   click('[data-r="bksave"]'); await sleep(300)
   const refused = (w.__toasts || []).some((m) => /expired/.test(m))
-  w.Native.setBroker('good-token-xxxxxxxxxxxxxxxx'); click('[data-r="broker"]'); await sleep(100); click('[data-r="bksync"]'); await sleep(6000)
+  w.Native.setBroker('good-token-xxxxxxxxxxxxxxxx'); await go('#/settings', 800); click('[data-r="broker"]'); await sleep(100); click('[data-r="bksync"]'); await sleep(6000)
   const dr = w.eval('hd.review ? hd.review.from + ":" + hd.review.mode + ":" + hd.review.rows.map(r => r.sym + "=" + r.status + ":" + r.qty).join(",") : "no review"')
   step('Dhan sync: expired token explained, holdings into the review (replace)', refused && /^Dhan:replace:/.test(dr) && /TCS=ok:10/.test(dr) && /INFY=ok:4/.test(dr), dr)
   click('[data-h="rcancel"]'); await sleep(200)
@@ -448,7 +492,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('[data-act="beat-menu"]'); await sleep(100); click('[data-beat="15"]'); await sleep(100)
   w.marketOpen = () => true
   await go('#/markets', 3000)
-  const at0 = w.eval('current.at'); await sleep(16500)
+  const at0 = w.eval('current.at'); await until(() => w.eval('current.at') > at0, 16500)
   step('auto-refresh every 15s', w.localStorage.getItem('refresh.every') === '15' && w.eval('current.at') > at0, `${(w.eval('current.at') - at0) / 1000}s later`)
   w.marketOpen = () => false; const at1 = w.eval('current.at'); await sleep(16000)
   step('15s beat sleeps while the market is shut', w.eval('current.at') === at1)
@@ -504,17 +548,19 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('#hres [data-h^="pickmf:"]'); await sleep(200)
   step('add: picking a fund asks for units', /Units/.test($('#sheet').textContent) && /Average NAV/.test($('#sheet').textContent))
   w.eval('closeSheet()')
-  click('[data-h="paste"]'); await sleep(100)
+  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100)
   step('paste box uses the theme text colour', w.getComputedStyle($('#hpaste')).color !== 'rgb(0, 0, 0)' && w.getComputedStyle($('#hpaste')).color !== '', w.getComputedStyle($('#hpaste')).color)
   w.eval('closeSheet()')
-  await go('#/stock/INFY', 3000)
-  click('[data-act="watch"]'); await sleep(200)
+  await go('#/stock/INFY', 3000); await until(() => $('[data-act="watch"]'), 8000)
+  click('[data-act="watch"]'); await sleep(200); click('[data-w="toggle:main"]'); await sleep(200); w.eval('closeSheet()')
   step('watchlist: star adds the stock', JSON.parse(files['portfolio.json']).watch.some((x) => x.sym === 'INFY') && $('#wbtn').classList.contains('on'))
   await go('#/holdings', 12000)
-  step('watchlist shown on Holdings', /Watchlist/.test($('#view').textContent) && !!d.querySelector('[data-h="unwatch:INFY"]'))
+  step('Wealth: three views, settings moved off', ['pf', 'nw', 'goals'].every((k) => d.querySelector(`[data-h="hview:${k}"]`)) && !d.querySelector('[data-h="nudge:goal"]') && !d.querySelector('[data-h="unwatch:INFY"]'))
+  await go('#/markets', 3000); await until(() => /Filings & events/.test($('#view').textContent) && w.eval('hdF.list !== null'), 12000)
   const pf2 = JSON.parse(files['portfolio.json'])
-  step('filings: Screener ids resolved and listed', pf2.holdings.some((h) => h.scr) && /Filings & events/.test($('#view').textContent) && w.eval('hdF.list !== null'), `${pf2.holdings.filter((h) => h.scr).length} ids · ${w.eval('hdF.list && hdF.list.length')} filings`)
-  click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="asym:INFY"]'); await sleep(100)
+  step('filings: Screener ids resolved and listed on Markets', pf2.holdings.some((h) => h.scr) && /Filings & events/.test($('#view').textContent) && w.eval('hdF.list !== null'), `${pf2.holdings.filter((h) => h.scr).length} ids · ${w.eval('hdF.list && hdF.list.length')} filings`)
+  await go('#/holdings', 1500)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click('[data-h="akind:price"]'); await sleep(100); click('[data-h="asym:INFY"]'); await sleep(100)
   click('[data-h="asave"]'); await sleep(200)
   step('price alert on a watched stock', JSON.parse(files['portfolio.json']).alerts.some((a) => a.sym === 'INFY'))
   // portfolios: a second one, a stock in both kept apart, views and a portfolio-only alert
@@ -523,14 +569,14 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const fam = JSON.parse(files['portfolio.json']).portfolios.find((x) => x.name === 'Family')
   step('portfolio added and selected', !!fam && w.eval('hd.sel') === fam.id, JSON.stringify(fam))
   w.eval('closeSheet()')
-  click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 3 3000'; click('[data-h="pasted"]'); await sleep(6000)
+  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 3 3000'; click('[data-h="pasted"]'); await until(matched, 12000); await sleep(300)
   click('[data-h="rsave"]'); await sleep(4000)
   const hs = JSON.parse(files['portfolio.json']).holdings.filter((h) => h.sym === 'TCS')
   step('same stock in two portfolios kept apart', hs.length === 2 && hs.some((h) => h.pf === fam.id && h.qty === 3) && hs.some((h) => h.pf === 'main' && h.qty === 10), hs.map((h) => `${h.pf}:${h.qty}`).join(' '))
   step('portfolio view shows only its holdings', d.querySelectorAll('[data-h^="hold:"]').length === 1 && /Family/.test($('.pfbar').textContent))
   click('[data-h="pfsel:all"]'); await sleep(200)
   step('All adds them up', d.querySelectorAll('[data-h^="hold:"]').length === JSON.parse(files['portfolio.json']).holdings.length)
-  click('[data-h="alert"]'); await sleep(100); click(`[data-h="apf:${fam.id}"]`); await sleep(100); click('[data-h="asave"]'); await sleep(200)
+  click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click(`[data-h="apf:${fam.id}"]`); await sleep(100); click('[data-h="asave"]'); await sleep(200)
   step('alert on one portfolio', JSON.parse(files['portfolio.json']).alerts.some((x) => x.pf === fam.id && x.kind === 'value'))
 
   await go('#/settings', 800)

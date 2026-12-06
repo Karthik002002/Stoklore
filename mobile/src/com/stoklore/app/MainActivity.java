@@ -137,7 +137,12 @@ public class MainActivity extends Activity {
         });
         sharedUri = incomingFile(getIntent());
         updateTap = isUpdateTap(getIntent());
-        setContentView(web);
+        frame = new android.widget.FrameLayout(this);
+        frame.setBackgroundColor(0xff101316);
+        frame.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(frame);
+        edgeToEdge();
+        backCallback();
         if (lockOn()) { locked = true; web.setVisibility(View.INVISIBLE); hideFromRecents(true); }
         web.loadUrl("file:///android_asset/index.html" + routeOf(getIntent()));
         if (!safeMode) { // keeps the background job in step after an update; never allowed to stop the app opening
@@ -382,18 +387,56 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Status / navigation bar colours follow the page's theme (#rrggbb), light icons on a light bar. */
+    // ---- edge to edge (required from Android 15 / target API 35; done the same way on every version) ----
+    private android.widget.FrameLayout frame;
+
+    /** The app draws behind the status and navigation bars; the frame holding the WebView is padded by them,
+     *  by a display cutout and by the on-screen keyboard (which no longer resizes the window by itself), and
+     *  its colour (setBars) is what shows behind the bars. */
+    @SuppressWarnings("deprecation")
+    private void edgeToEdge() {
+        android.view.Window w = getWindow();
+        w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) { w.setNavigationBarContrastEnforced(false); w.setStatusBarContrastEnforced(false); }
+        if (Build.VERSION.SDK_INT >= 28) w.getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        else w.getDecorView().setSystemUiVisibility(w.getDecorView().getSystemUiVisibility()
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets k = insets.getInsets(android.view.WindowInsets.Type.ime());
+                l = i.left; t = i.top; r = i.right; b = Math.max(i.bottom, k.bottom);
+            } else {
+                l = insets.getSystemWindowInsetLeft(); t = insets.getSystemWindowInsetTop(); r = insets.getSystemWindowInsetRight(); b = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, b);
+            return insets;
+        });
+        frame.requestApplyInsets();
+    }
+
+    /** The colour behind the status / navigation bars follows the page's theme (#rrggbb); dark icons on a light
+     *  bar. (Since Android 15 the bars are always transparent, so the colour is the frame's.) */
     @JavascriptInterface
+    @SuppressWarnings("deprecation")
     public void setBars(final String bar, final boolean light) {
         runOnUiThread(() -> {
             try {
                 int c = android.graphics.Color.parseColor(bar);
-                getWindow().setStatusBarColor(c);
-                getWindow().setNavigationBarColor(c);
-                int f = getWindow().getDecorView().getSystemUiVisibility();
-                int both = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                getWindow().getDecorView().setSystemUiVisibility(light ? f | both : f & ~both);
+                frame.setBackgroundColor(c);
                 web.setBackgroundColor(c);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.view.WindowInsetsController wc = getWindow().getInsetsController();
+                    int both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (wc != null) wc.setSystemBarsAppearance(light ? both : 0, both);
+                } else {
+                    int f = getWindow().getDecorView().getSystemUiVisibility();
+                    int both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+                    getWindow().getDecorView().setSystemUiVisibility(light ? f | both : f & ~both);
+                }
             } catch (IllegalArgumentException ignored) {
                 // not a colour: keep the bars as they are
             }
@@ -777,11 +820,24 @@ public class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.onNotifyState && window.onNotifyState()", null);
     }
 
-    @Override
-    public void onBackPressed() {
-        // back closes a card, then goes back a screen; the page answers "true" when it handled it
+    /** Back closes a card, then goes back a screen; the page answers "true" when it handled it. Otherwise the
+     *  app goes to the background (what the system does for a launcher activity on Android 12+). */
+    private void back() {
         web.evaluateJavascript("window.onBack && window.onBack()", v -> {
-            if (!"true".equals(v)) super.onBackPressed();
+            if ("true".equals(v)) return;
+            if (Build.VERSION.SDK_INT >= 31) moveTaskToBack(true); else finish();
         });
     }
+
+    /** Android 13+ (and every version once the app targets API 36): back arrives through this callback -
+     *  onBackPressed is no longer called. */
+    private void backCallback() {
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    }
+
+    /** Android 8 - 12. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { back(); }
 }

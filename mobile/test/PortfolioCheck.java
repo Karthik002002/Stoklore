@@ -244,6 +244,40 @@ public class PortfolioCheck {
             ok(st3[0] == 100 + n - 2 && st3[1] == 50 + (n - 1 - 365) && st3[2] == 10, "stats: " + Arrays.toString(st3));
         }
 
+        // network log: host, time, status, source only; newest kept; JSON for the privacy screen
+        eq(Http.logLine(5, "a.com\tx", 200, "app"), "5\ta.comx\t200\tapp", "log line: no tabs smuggled in");
+        java.util.List<String> lg = new java.util.ArrayList<>();
+        for (int i = 0; i < 10; i++) lg.add(Http.logLine(i, "h" + i, 200, "background"));
+        eq(String.join(",", Http.trim(lg, 3)), Http.logLine(7, "h7", 200, "background") + "," + Http.logLine(8, "h8", 200, "background") + "," + Http.logLine(9, "h9", 200, "background"), "keeps the newest");
+        eq(Http.logJson(java.util.Arrays.asList(Http.logLine(1, "x.in", -1, "app"), "garbage", "1\ty\tabc\tapp")), "[{\"t\":1,\"host\":\"x.in\",\"status\":-1,\"src\":\"app\"}]", "log JSON, bad lines dropped");
+        ok(!Http.HOSTS.contains("dhan.co") && Http.HOSTS.contains("api.dhan.co"), "allowlist: only hosts the app fetches");
+
+        // monthly contributions due (same rule as lib.js dueContributions)
+        ok(!Portfolio.sipDue("2026-12-04", 5, "2026-01", false) && Portfolio.sipDue("2026-12-05", 5, "2026-01", false), "sip: due from its day");
+        ok(!Portfolio.sipDue("2026-12-20", 5, "2026-01", true), "sip: done / skipped this month");
+        ok(!Portfolio.sipDue("2025-12-20", 5, "2026-01", false), "sip: not before it was set up");
+        ok(Portfolio.sipDue("2026-02-28", 31, "2026-01", false) && !Portfolio.sipDue("2026-02-27", 31, "2026-01", false), "sip: day 31 in February is the 28th");
+
+        // check-ins: milestones, the daily / weekly cap, time away, the March window, the weekly recap
+        eq(Portfolio.milestone(260, 1000, 0), 25, "milestone: first quarter");
+        eq(Portfolio.milestone(600, 1000, 25), 50, "milestone: the highest reached");
+        eq(Portfolio.milestone(600, 1000, 50), 0, "milestone: sent already");
+        eq(Portfolio.milestone(1000, 1000, 75), 100, "milestone: reached");
+        eq(Portfolio.milestone(Double.NaN, 1000, 0) + Portfolio.milestone(500, 0, 0), 0, "milestone: unknown net worth / no goal");
+        ok(!Portfolio.nudgeRoom(java.util.Arrays.asList("2026-12-06"), "2026-12-06"), "nudge: one a day");
+        ok(!Portfolio.nudgeRoom(java.util.Arrays.asList("2026-12-01", "2026-12-03", "2026-12-05"), "2026-12-06"), "nudge: three a week");
+        ok(Portfolio.nudgeRoom(java.util.Arrays.asList("2026-11-29", "2026-12-03", "2026-12-05"), "2026-12-06"), "nudge: a week rolls");
+        eq(Portfolio.awayStep("2026-11-23", "2026-12-06"), 0, "away: 13 days");
+        eq(Portfolio.awayStep("2026-11-22", "2026-12-06"), 14, "away: 2 weeks");
+        eq(Portfolio.awayStep("2026-11-06", "2026-12-06"), 30, "away: a month");
+        eq(Portfolio.awayStep(null, "2026-12-06"), 0, "away: never opened");
+        ok(Portfolio.taxWindow("2027-03-10") && Portfolio.taxWindow("2027-03-25") && !Portfolio.taxWindow("2027-03-26") && !Portfolio.taxWindow("2027-02-15"), "tax window");
+        eq(Portfolio.prevMonth("2027-01"), "2026-12", "prev month over a year");
+        long D = 86400_000L, now0 = 100 * D;
+        ok(Portfolio.weekChange(new long[] { now0 - 3 * D, now0 }, new double[] { 1, 2 }, now0) == null, "week: under a week of history");
+        double[] wk = Portfolio.weekChange(new long[] { now0 - 9 * D, now0 - 8 * D, now0 - 2 * D, now0 }, new double[] { 90, 100, 105, 110 }, now0);
+        ok(wk != null && wk[0] == 100 && wk[1] == 110, "week: last snapshot a week back vs newest");
+
         // hide amounts: rupees masked in notifications and widgets, percentages kept
         eq(Portfolio.mask("Holdings ₹1,07,900 — below your ₹1,08,000", true), "Holdings ₹ •••• — below your ₹ ••••", "mask: levels");
         eq(Portfolio.mask("Down −₹5,000.50 today (−1.2%)", true), "Down ₹ •••• today (−1.2%)", "mask: signed, % kept");

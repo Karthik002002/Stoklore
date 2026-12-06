@@ -431,6 +431,60 @@ final class Portfolio {
     }
     static String trim(double v) { return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v); }
 
+    /** A monthly contribution is due on `today` (YYYY-MM-DD): its day has come this month (day 31 in a 30-day
+     *  month = the 30th), the month is not before the one it was set up in, and this month isn't done or skipped
+     *  yet. Mirrors lib.js dueContributions. */
+    static boolean sipDue(String today, int day, String from, boolean handledThisMonth) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        String month = today.substring(0, 7);
+        return !handledThisMonth && month.compareTo(from) >= 0 && d.getDayOfMonth() >= Math.min(day, d.lengthOfMonth());
+    }
+
+    // ---- check-ins (PortfolioJob.nudges): the rules, kept here so the desktop check covers them ----
+
+    /** The highest of 25 / 50 / 75 / 100% of `goal` that `nw` has reached, if above `done` (the last one sent), else 0. */
+    static int milestone(double nw, double goal, int done) {
+        if (!(goal > 0) || Double.isNaN(nw)) return 0;
+        int best = 0;
+        for (int l = 25; l <= 100; l += 25) if (nw >= goal * l / 100) best = l;
+        return best > done ? best : 0;
+    }
+
+    /** Room for a check-in today: none sent today, fewer than 3 in the last 7 days. days: dates sent (YYYY-MM-DD). */
+    static boolean nudgeRoom(List<String> days, String today) {
+        java.time.LocalDate t = java.time.LocalDate.parse(today);
+        int week = 0;
+        for (String d : days) {
+            if (d.equals(today)) return false;
+            if (!java.time.LocalDate.parse(d).isBefore(t.minusDays(6))) week++;
+        }
+        return week < 3;
+    }
+
+    /** Days since the app was opened, as a re-engagement step: 30 after a month, 14 after two weeks, else 0. */
+    static int awayStep(String opened, String today) {
+        if (opened == null || opened.isEmpty()) return 0;
+        long d = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(opened), java.time.LocalDate.parse(today));
+        return d >= 30 ? 30 : d >= 14 ? 14 : 0;
+    }
+
+    /** 10-25 March: time to book gains or losses before the financial year closes on 31 March. */
+    static boolean taxWindow(String today) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        return d.getMonthValue() == 3 && d.getDayOfMonth() >= 10 && d.getDayOfMonth() <= 25;
+    }
+
+    /** The month before YYYY-MM. */
+    static String prevMonth(String month) { return java.time.YearMonth.parse(month).minusMonths(1).toString(); }
+
+    /** Holdings value a week ago and now from the job's snapshots ({time ms, value} oldest first): the last
+     *  snapshot at least 7 days before `now` and the newest one. null when the history is shorter than a week. */
+    static double[] weekChange(long[] t, double[] v, long now) {
+        int from = -1;
+        for (int i = 0; i < t.length; i++) if (t[i] <= now - 7 * 86400_000L) from = i;
+        return from < 0 || from == t.length - 1 ? null : new double[] { v[from], v[t.length - 1] };
+    }
+
     /** "Hide amounts": rupee figures in a message become ₹ •••• (percentages and the rest stay). */
     static final String MASK = "₹ ••••";
     static String mask(String s, boolean hide) { return hide && s != null ? s.replaceAll("[−+-]?₹\\s?[0-9][0-9,]*(\\.[0-9]+)?", MASK) : s; }

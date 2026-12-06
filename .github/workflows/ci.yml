@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       live:
-        description: Also run the live-feed checks (mobile boot + smoke; ~15 min, can be flaky)
+        description: Also run the live-feed checks (mobile boot + smoke suites in parallel; ~1 min, can be flaky)
         type: boolean
         default: false
 
@@ -195,15 +195,11 @@ jobs:
   live:
     if: github.event_name == 'workflow_dispatch' && inputs.live
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm i --prefix /tmp/stoklore-smoke jsdom@24.1.3
-      - name: Cold start on every tab
-        run: NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/boot.cjs mobile/assets
-      - name: Smoke (the real app against live feeds)
-        run: |
-          NODE_PATH=/tmp/stoklore-smoke/node_modules node mobile/test/smoke.cjs mobile/assets | tee /tmp/smoke.txt
-          ! grep -q '^FAIL' /tmp/smoke.txt
+      - name: Cold start + every smoke suite, in parallel (the real app against live feeds)
+        run: NODE_PATH=/tmp/stoklore-smoke/node_modules mobile/test/run-all.sh

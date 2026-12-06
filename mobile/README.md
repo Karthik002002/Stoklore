@@ -21,7 +21,12 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   Losers only, Big moves 5%+, Headlines, Against the tide, Large caps, Small-cap movers) plus your own —
   "Save these choices as a template" in the filter, one tap to apply from the filter or Settings → Feed. Picked in `lib.js` (`feedPools`, `feedPage`) from the ET
   sector feed alone — no randomness, no tracking; design in [FEED_PLAN.md](FEED_PLAN.md).
-- **Holdings** (second tab) — your holdings, kept on the phone only (no login; an optional broker sync uses your own token). Add them by
+- **Wealth** (second tab, route `#/holdings`, `#/holdings/pf|nw|goals` for a view) — three views: **Portfolio**, **Net worth**
+  and **Goals** (below). Portfolio is what you look at daily: the summary (a 🔔 button opens the alerts sheet; a re-import
+  button after 35 days), movers, sectors, the holdings list, Reports and filings that need an action. The watchlist and
+  filings live on **Markets**; notification settings (holdings updates, filings, check-ins) and importing / deleting
+  holdings live in **Settings → Notifications / Data** (an import started there lands on Wealth for the review).
+  Your holdings, kept on the phone only (no login; an optional broker sync uses your own token). Add them by
   hand (search, quantity, average buy price, optional buy date), **upload a CSV** from any broker
   (columns found by name: Zerodha's `Instrument / Qty. / Avg. cost`, Groww's `Stock Name / Quantity /
   Average buy price`, …), or **paste rows** (`TCS 10 3450`). Every row is matched to an NSE symbol
@@ -57,7 +62,8 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - **Portfolios** (per-portfolio totals, `pfTotals`).
   - **Recent alerts**.
 
-  **Hide amounts** (`hide` in portfolio.json) switches the app, the widgets and the notifications to percentages
+  **Hide amounts** has two switches: `hide` (portfolio, plus widgets and notifications) and `hideNw` (the net worth view,
+  rendered under `withMask('nw', …)`). Each switches to percentages
   only: rupee figures become ₹ •••• (`Portfolio.mask` / `maskMsg`).
   v2.4–2.9: **multiple portfolios** (yours, family's, a strategy's: a switcher on Holdings with an
   **All** view, add / rename / delete under "+ / manage", imports and additions go into the chosen one,
@@ -67,7 +73,84 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   table, `Name (SYMBOL)`, ETFs matched to their fund by name) — fixtures in `test/fixtures`; a
   "No holdings found" panel shows what the file contained; a crash is recorded and shown on the next
   launch, which runs in safe mode (no background job).
-  v3.5: **Reports** (Holdings → Reports, `assets/reports.js`).
+  v3.5: **Net worth**: live holdings plus manual items, minus loans. The items cover bank, FD, EPF, PPF, NPS, gold,
+  property, cash, other, loans and cards, kept in `portfolio.json` `assets`.
+  - FD, EPF and PPF compound yearly by their rate from their date; FDs stop at maturity.
+  - Gold is pegged to the gold ETF's close at entry (`ref`).
+  - The view gives an asset-class split, and mutual funds are classed by name (`holdingClass`). It includes the liquid total, and
+    "update?" marks a stale balance after 120 days (`netWorth`, `assetValue` in `lib.js`).
+  - A **Portfolio | Net worth | Goals** switch at the top of Wealth (`holdings.view`), and the first Reports tab.
+  - Monthly contributions (`sip: { amt, day, from }`) and one-time ones (`adds`). Each amount after the balance date
+    compounds from its own day, and gold keeps its own reference price (`dueContributions`).
+  - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
+    (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
+    lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
+
+  **Check-ins** (Settings → Notifications → Check-ins, one switch each, `nudges` in portfolio.json): notifications
+  that bring you back, sent by the job between 10:00 and 20:30, **one a day and three a week at most**
+  (`Portfolio.nudgeRoom`). On days when more than one is due, the first in this list goes out. Each one opens the screen it's about, on the "Goals & check-ins" channel:
+  1. **Goal milestones** — net worth passes 25 / 50 / 75 / 100% of the Projection target or the FI number (`Portfolio.milestone`) → Projection.
+  2. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
+     month-end history, `nwHist`) → Net worth.
+  3. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
+  4. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
+  5. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
+  6. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
+
+  Net worth in a check-in = the job's live holdings value + `engage.rest` (everything else minus loans), which the page
+  writes on every save. Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide
+  switch, and holdings figures follow the portfolio one. Why it's capped and why each one has its own switch: generic daily
+  pushes drive opt-outs, while relevant, event-based ones with a deep link keep people
+  ([fintech push practice](https://www.plotline.so/blog/push-notification-best-practices-fintech-apps),
+  [an Indian broker's opt-outs](https://productgrowth.in/resources/playbooks/retention/event-based-push/),
+  [opt-out survey](https://www.braze.com/blog/opt-out-of-push-notifications-why-users-do-it/)).
+
+  The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
+  (`imported`).
+  **Goals** (Wealth → Goals, `goalsHtml` in `assets/projection.js`): one card per goal - the net worth target, financial
+  independence and every goal - with progress (today's value against the amount in today's money), 25 / 50 / 75 / 100%
+  ticks, the chance by its year and the extra monthly SIP that would get it there (`sipFor`). Tap a card to edit it.
+  Goals and the target have a **date** (`on`, a native date picker), a **soft deadline**: from 90 days before it, and after
+  it passes, an unfinished goal's card shows a warning ("⚠ 30 days left, 62% there" / "the date passed at 80% - keep going,
+  or move the date"); nothing is blocked or removed (`dueWarn`). `by` (its year) and `year` (whole years from now, what the
+  yearly engine counts in) follow from the date, so a goal doesn't drift; older plans' years become 31 Dec (`cleanPlan`). **Paid from** (`from`): a goal can be earmarked to net worth items and
+  portfolios (each item to one goal at most); its progress and chance then count only those (with their monthly
+  contributions), run as a target on that pot. Goals with nothing earmarked share everything that isn't earmarked; the
+  target and financial independence use the whole net worth. Check-in goal milestones open this view.
+
+  **Projection** (`assets/projection.js`, engine `projectPlan` in `lib.js`, `#/projection` from Net worth): yearly
+  steps from `projectionStart` (holdings by class, rate items apart, loans with rate and EMI).
+  - **Growth:** each class compounds at its expected return. In Range mode the yearly return is lognormal around the
+    expectation (seeded mulberry32, 2,000 paths, 10th / 50th / 90th percentiles; classes are independent - no
+    correlation). Crash test replays the real Nifty years (`CRASHES`).
+  - **Contributions:** they rise by the step-up and earn half the year's return in their first year. PPF is capped at
+    ₹1.5 lakh a year, with the excess going to debt.
+  - **Spending:** goals are spent from free money (PPF / EPF are locked for retirement). Retirement draws from everything
+    spendable, and property is never sold.
+  - **Outputs:** FI is judged on spendable money; `sipFor` bisects the SIP that reaches a target. The plan is saved in
+    `portfolio.json` `plan` (`cleanPlan`).
+  - `check.mjs` hand-checks each rule, including the lognormal median against theory.
+  **Privacy** (Settings → Privacy & widgets): **What leaves this phone** renders `NETWORK` in `lib.js` (host, purpose,
+  what the request carries, and how: fetched / loaded by the web view / only on a tap) plus `NEVER_SENT`. `check.mjs`
+  asserts that its fetched hosts equal `Http.HOSTS`, from which the unused `dhan.co` was dropped. **Network activity**
+  reads `netlog.tsv` (via `Native.netLog`). `Http.note` logs host, time, status and source for every request:
+  the screens, the job, and web-view loads through `shouldInterceptRequest`. It keeps the newest 400 and never
+  records a path or query. **Erase everything** (`Native.eraseAll`, with a second tap within 8 s) deletes the app's
+  files and prefs and cancels the job; the page clears its storage and reloads.
+  **Watchlists** (`assets/watchlists.js`): named lists live in `portfolio.json` `watchlists`, and each `watch` entry has
+  `lists` (a stock can be in several; old files land in the main list). Markets shows them at the top with chips
+  and live prices: ET's feed, plus Moneycontrol daily closes for ETFs (`priceWatch`). The stock page's ☆ and the
+  stock card's **Watchlist** button open the list picker; lists are created, renamed or deleted under "+ / manage".
+  **Tax filing**: `schedule112A` writes the ITR's Schedule 112A rows (the form's columns) plus the 111A totals as a
+  CSV. `realised` and `openLots` apply grandfathering (`taxCost`: the higher of the cost and the 31 Jan 2018 value,
+  capped at the sale price, for long-term buys before 1 Feb 2018). The `fmv` per symbol comes first from
+  `assets/fmv2018.js`, BSE's bhavcopy of 31 Jan 2018 (2,984 ordinary shares by ISIN, real highs, built by
+  `tools/make_fmv2018.py`). It was checked against the price feed: the ratio is 1 where nothing happened after Jan
+  2018, and exactly the later split / bonus factor elsewhere (`ONLY=fmv2018` in the smoke test). Funds use mfapi
+  NAVs. Shares without an ISIN fall back to the feed's adjusted high, and a typed value always wins (`fmvSrc`). A bonus is a zero-cost lot dated the allotment (`applyAction`), while a split still
+  scales the lots. `equityTaxed` keeps debt and gold funds out of the equity numbers. The holding card has a **Buys**
+  editor.
+  **Reports** (Holdings → Reports, `assets/reports.js`).
   - **Returns:** XIRR from the dated buys, sales and dividends, against the same rupees in the Nifty 50 on the
     same days (Moneycontrol daily closes), plus a per-stock XIRR.
   - **Tax:**
@@ -181,9 +264,27 @@ path, host allowlist), `PortfolioJob.java` (the 15-minute job: prices, alerts, n
 `portfolio.json` is the page's, `portfolio_state.json` the job's) and `Portfolio.java` (its maths and
 alert rules, no Android).
 
+**iOS:** [`../ios`](../ios/README.md) wraps these same `assets/` in a Swift shell with the same `Native` bridge.
+
+**Google Play** ([PLAY_STORE_PLAN.md](PLAY_STORE_PLAN.md), [PRIVACY.md](PRIVACY.md), [PLAY_DATA_SAFETY.md](PLAY_DATA_SAFETY.md)):
+- **Target and layout:** the app targets API 36. `MainActivity.edgeToEdge` pads the WebView's frame by the system bars,
+  the cutout and the keyboard, and the frame's colour shows behind the bars (`setBars`).
+- **Back:** goes through `OnBackInvokedCallback` on Android 13+, and `onBackPressed` below that.
+- **Play build:** `STORE=play ./build.sh` generates `Store.PLAY`, which means no update check, no APK download and no
+  GitHub contact (Play's no-self-update rule). It also builds `build/android/stoklore.aab`: a `--proto-format` link, the base
+  module, then bundletool (`brew install bundletool`, or `BUNDLETOOL=bundletool-all.jar`), signed with your upload key.
+  `./play-key.sh` makes the key once, at `~/.android/stoklore-upload.jks`, kept out of the repo.
+- **Upload:** use `RELEASE=1 STORE=play ./build.sh`. `check.mjs` fails if PRIVACY.md misses a host the app contacts.
+
 **Checks:** `node mobile/check.mjs` (lib.js), `mobile/test/check-java.sh` (Portfolio.java on a desktop
 JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header), and
-`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s; ~1 minute).
+`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s).
+`mobile/test/run-all.sh` runs boot and every smoke suite in parallel (~45 s; was 5-15 minutes): a wait ends as soon
+as the app is idle (no request in flight, no timer of 1 s or less pending) and live responses are cached for the day
+in /tmp, so a second run doesn't touch the network (`SMOKE_FRESH=1` refetches).
+**No sideways scrolling:** `html, body, #view` clip horizontal overflow (inner strips keep their own scroll), and
+check.mjs fails on any template that gives a side-margined element (`.panel`, `.chartbox`, `.tscroll`) full width
+(`.li`, `.in`, `.hin` or `width:100%`) - the cause of the Goals and Projection overflows.
 
 **Branding:** named Stoklore, with the website's logo (`frontend/public/favicon.svg`, copied to
 `assets/logo.svg`) on the sidebar's drifting purple → blue tile. The launcher icon is
@@ -193,7 +294,7 @@ JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs j
 (logo pops in, wordmark rises, loading bar) that lifts away once the first data arrives — at least
 1.3 s, at most 8 s.
 
-**Build:** `./build.sh` → `build/stoklore.apk`. SDK command-line tools only (aapt2 — which also
+**Build:** `./build.sh` → `build/android/stoklore.apk`. SDK command-line tools only (aapt2 — which also
 writes `R.java` — javac, d8, zipalign, apksigner; a compile error stops the build) — no Gradle, no Android Studio. Needs JDK 17 (`brew install openjdk@17`)
 and the SDK at `$ANDROID_HOME` (default `~/Library/Android/sdk`). Signed with `~/.android/debug.keystore`
 (created on first build). With a phone connected over USB, every build also copies the APK to the phone's
@@ -216,5 +317,5 @@ next release installs over them. To release: set the manifest to the new main ve
 (`## 3.3.1`), commit, push, run `./release.sh`.
 **Release:** `./release.sh` publishes the current version as a GitHub release (`mobile-v<versionName>`, the APK
 attached, notes from [CHANGELOG.md](CHANGELOG.md)); only when you run it - most builds aren't released.
-Install: `adb install -r build/stoklore.apk`, or send the APK
+Install: `adb install -r build/android/stoklore.apk`, or send the APK
 and open it on the phone (allow "install unknown apps").

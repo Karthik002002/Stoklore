@@ -118,7 +118,17 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        Http.logDir = getFilesDir();
+        Http.noGithub = Store.PLAY;
         web.setWebViewClient(new WebViewClient() {
+            /** Loads the web view makes by itself (Google Fonts): logged like every other request, never changed. */
+            @Override
+            public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, android.webkit.WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (u != null && ("https".equals(u.getScheme()) || "http".equals(u.getScheme()))) Http.note(u.getHost(), -2, "app");
+                return null;
+            }
+
             @Override
             public void onPageFinished(WebView view, String url) {
                 pageReady = true;
@@ -128,7 +138,12 @@ public class MainActivity extends Activity {
         });
         sharedUri = incomingFile(getIntent());
         updateTap = isUpdateTap(getIntent());
-        setContentView(web);
+        frame = new android.widget.FrameLayout(this);
+        frame.setBackgroundColor(0xff101316);
+        frame.addView(web, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        setContentView(frame);
+        edgeToEdge();
+        backCallback();
         if (lockOn()) { locked = true; web.setVisibility(View.INVISIBLE); hideFromRecents(true); }
         web.loadUrl("file:///android_asset/index.html" + routeOf(getIntent()));
         if (!safeMode) { // keeps the background job in step after an update; never allowed to stop the app opening
@@ -265,6 +280,7 @@ public class MainActivity extends Activity {
      *  never installs anything. Only this repo's release downloads. Returns "" or an error. */
     @JavascriptInterface
     public String downloadUpdate(String url, String name) {
+        if (Store.PLAY) return "updates come from Google Play"; // a Play build never installs anything itself
         if (url == null || !url.startsWith("https://github.com/Karthik002002/Stoklore/releases/download/") || !url.endsWith(".apk")) return "not this app's release download";
         String file = name != null && name.matches("[A-Za-z0-9._-]+\\.apk") ? name : "stoklore-update.apk";
         try {
@@ -288,6 +304,10 @@ public class MainActivity extends Activity {
     private static String routeOf(Intent i) {
         String r = i == null ? null : i.getStringExtra("route");
         if ("holdings".equals(r) || "markets".equals(r) || "sectors".equals(r)) return "#/" + r;
+        if ("networth".equals(r)) return "#/reports/networth/due"; // the savings reminder: opens the confirm prompt
+        if ("nw".equals(r)) return "#/holdings/nw"; // check-ins: Wealth → Net worth / Goals, Reports → Tax
+        if ("goals".equals(r)) return "#/holdings/goals";
+        if ("tax".equals(r)) return "#/reports/tax";
         if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
         return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }
@@ -296,6 +316,7 @@ public class MainActivity extends Activity {
     @JavascriptInterface
     public void get(final String id, final String url) {
         new Thread(() -> {
+            Http.SRC.set("app");
             Http.Res r = Http.get(url);
             final String js = "window.onNative(" + JSONObject.quote(id) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
@@ -324,6 +345,7 @@ public class MainActivity extends Activity {
         android.content.SharedPreferences p = getSharedPreferences(BROKER_PREFS, MODE_PRIVATE);
         final String token = p.getString("dhan", null), client = p.getString("client", "");
         new Thread(() -> {
+            Http.SRC.set("app");
             Http.Res r = token == null ? new Http.Res(0, "no token") : Http.get("https://api.dhan.co/v2/holdings",
                 client.isEmpty() ? new String[]{"access-token", token, "Content-Type", "application/json"}
                     : new String[]{"access-token", token, "client-id", client, "Content-Type", "application/json"});
@@ -370,18 +392,56 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Status / navigation bar colours follow the page's theme (#rrggbb), light icons on a light bar. */
+    // ---- edge to edge (required from Android 15 / target API 35; done the same way on every version) ----
+    private android.widget.FrameLayout frame;
+
+    /** The app draws behind the status and navigation bars; the frame holding the WebView is padded by them,
+     *  by a display cutout and by the on-screen keyboard (which no longer resizes the window by itself), and
+     *  its colour (setBars) is what shows behind the bars. */
+    @SuppressWarnings("deprecation")
+    private void edgeToEdge() {
+        android.view.Window w = getWindow();
+        w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+        w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT >= 29) { w.setNavigationBarContrastEnforced(false); w.setStatusBarContrastEnforced(false); }
+        if (Build.VERSION.SDK_INT >= 28) w.getAttributes().layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        if (Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+        else w.getDecorView().setSystemUiVisibility(w.getDecorView().getSystemUiVisibility()
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        frame.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                android.graphics.Insets k = insets.getInsets(android.view.WindowInsets.Type.ime());
+                l = i.left; t = i.top; r = i.right; b = Math.max(i.bottom, k.bottom);
+            } else {
+                l = insets.getSystemWindowInsetLeft(); t = insets.getSystemWindowInsetTop(); r = insets.getSystemWindowInsetRight(); b = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, t, r, b);
+            return insets;
+        });
+        frame.requestApplyInsets();
+    }
+
+    /** The colour behind the status / navigation bars follows the page's theme (#rrggbb); dark icons on a light
+     *  bar. (Since Android 15 the bars are always transparent, so the colour is the frame's.) */
     @JavascriptInterface
+    @SuppressWarnings("deprecation")
     public void setBars(final String bar, final boolean light) {
         runOnUiThread(() -> {
             try {
                 int c = android.graphics.Color.parseColor(bar);
-                getWindow().setStatusBarColor(c);
-                getWindow().setNavigationBarColor(c);
-                int f = getWindow().getDecorView().getSystemUiVisibility();
-                int both = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-                getWindow().getDecorView().setSystemUiVisibility(light ? f | both : f & ~both);
+                frame.setBackgroundColor(c);
                 web.setBackgroundColor(c);
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.view.WindowInsetsController wc = getWindow().getInsetsController();
+                    int both = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (wc != null) wc.setSystemBarsAppearance(light ? both : 0, both);
+                } else {
+                    int f = getWindow().getDecorView().getSystemUiVisibility();
+                    int both = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+                    getWindow().getDecorView().setSystemUiVisibility(light ? f | both : f & ~both);
+                }
             } catch (IllegalArgumentException ignored) {
                 // not a colour: keep the bars as they are
             }
@@ -602,6 +662,30 @@ public class MainActivity extends Activity {
         return t == null ? "" : t;
     }
 
+    /** "play" for the Google Play build (updates through Play only), "github" for the APK from GitHub. */
+    @JavascriptInterface
+    public String store() { return Store.PLAY ? "play" : "github"; }
+
+    /** Every request the app made lately (Settings > Privacy > Network activity): [{t, host, status, src}]. */
+    @JavascriptInterface
+    public String netLog() { return Http.readLog(); }
+
+    /** Erase everything this app keeps on the phone: holdings, history, the job's state, the network log, the
+     *  backup passphrase and folder link, the broker token and app settings. The backup folder's files are not
+     *  touched (they live outside the app). The page clears its own storage and reloads. */
+    @JavascriptInterface
+    public String eraseAll() {
+        try {
+            synchronized (PortfolioJob.LOCK) {
+                for (String n : new String[]{PortfolioJob.PORTFOLIO, PortfolioJob.STATE, "netlog.tsv"}) new java.io.File(getFilesDir(), n).delete();
+            }
+            for (String p : new String[]{"app", "ask", BACKUP_PREFS, BROKER_PREFS}) getSharedPreferences(p, MODE_PRIVATE).edit().clear().commit();
+            getSystemService(android.app.job.JobScheduler.class).cancelAll();
+            HoldingsWidget.update(this);
+            return "";
+        } catch (Exception e) { return e.getClass().getSimpleName(); }
+    }
+
     /** When the last auto-backup was written (ms), or 0. */
     @JavascriptInterface
     public long backupAt() { return getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).getLong("at", 0); }
@@ -671,7 +755,7 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> {
             exportText = text;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json").putExtra(Intent.EXTRA_TITLE, fileName);
+                .setType(fileName.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, fileName);
             try { startActivityForResult(i, REQ_EXPORT); } catch (ActivityNotFoundException e) { exported(false); }
         });
     }
@@ -745,11 +829,24 @@ public class MainActivity extends Activity {
         if (web != null) web.evaluateJavascript("window.onNotifyState && window.onNotifyState()", null);
     }
 
-    @Override
-    public void onBackPressed() {
-        // back closes a card, then goes back a screen; the page answers "true" when it handled it
+    /** Back closes a card, then goes back a screen; the page answers "true" when it handled it. Otherwise the
+     *  app goes to the background (what the system does for a launcher activity on Android 12+). */
+    private void back() {
         web.evaluateJavascript("window.onBack && window.onBack()", v -> {
-            if (!"true".equals(v)) super.onBackPressed();
+            if ("true".equals(v)) return;
+            if (Build.VERSION.SDK_INT >= 31) moveTaskToBack(true); else finish();
         });
     }
+
+    /** Android 13+ (and every version once the app targets API 36): back arrives through this callback -
+     *  onBackPressed is no longer called. */
+    private void backCallback() {
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    }
+
+    /** Android 8 - 12. */
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { back(); }
 }

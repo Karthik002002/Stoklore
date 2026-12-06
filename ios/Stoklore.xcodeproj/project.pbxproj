@@ -1,0 +1,115 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		56EA7EBC3BF279AFDEFEED45 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B765CB516B0575BD9B4346C /* AppDelegate.swift */; };
+		4830AC49C61CB86E39B38C9B /* Bridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74FE13D7B03117140B55AB61 /* Bridge.swift */; };
+		66E79ECAA1BFEEA94D495F4D /* Files.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3C677E0197467588D2A4704 /* Files.swift */; };
+		8B21B7EC7C97E2D687A914C5 /* Http.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39B38A95A9E38AFFC9FBD916 /* Http.swift */; };
+		8509A9F8EF43D65BFAAAE0D2 /* Seal.swift in Sources */ = {isa = PBXBuildFile; fileRef = C023A9335770E77D180F64AC /* Seal.swift */; };
+		CE4D601527982EA24DA48C23 /* WebViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0342ACE206524059B62CEF85 /* WebViewController.swift */; };
+		71D945914BD26EC6B7459375 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1ADFB079AE471FCAEA1423D6 /* Assets.xcassets */; };
+		590D66B28F4977A5C882999C /* assets in Resources */ = {isa = PBXBuildFile; fileRef = F56B70B34A9086104FF7B937 /* assets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		92E5F39A7213865ABA2CA37A /* Stoklore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stoklore.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		9B765CB516B0575BD9B4346C /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		74FE13D7B03117140B55AB61 /* Bridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
+		B3C677E0197467588D2A4704 /* Files.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Files.swift; sourceTree = "<group>"; };
+		39B38A95A9E38AFFC9FBD916 /* Http.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Http.swift; sourceTree = "<group>"; };
+		C023A9335770E77D180F64AC /* Seal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Seal.swift; sourceTree = "<group>"; };
+		0342ACE206524059B62CEF85 /* WebViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewController.swift; sourceTree = "<group>"; };
+		1ADFB079AE471FCAEA1423D6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		707A1B8AA6F495C9BF6658C2 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F56B70B34A9086104FF7B937 /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = assets; path = ../mobile/assets; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		4F6F5CC3FCCF73F75AE9CCF4 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		50A0C24BC240259233E3471D = {isa = PBXGroup; children = (
+				B76BC96A0CD381BF05E50540 /* Stoklore */,
+				F56B70B34A9086104FF7B937 /* assets */,
+				86024CAD1E83101D97359D73 /* Products */,
+			); sourceTree = "<group>"; };
+		B76BC96A0CD381BF05E50540 /* Stoklore */ = {isa = PBXGroup; children = (
+				9B765CB516B0575BD9B4346C /* AppDelegate.swift */,
+				74FE13D7B03117140B55AB61 /* Bridge.swift */,
+				B3C677E0197467588D2A4704 /* Files.swift */,
+				39B38A95A9E38AFFC9FBD916 /* Http.swift */,
+				C023A9335770E77D180F64AC /* Seal.swift */,
+				0342ACE206524059B62CEF85 /* WebViewController.swift */,
+				1ADFB079AE471FCAEA1423D6 /* Assets.xcassets */,
+				707A1B8AA6F495C9BF6658C2 /* Info.plist */,
+			); path = Stoklore; sourceTree = "<group>"; };
+		86024CAD1E83101D97359D73 /* Products */ = {isa = PBXGroup; children = (
+				92E5F39A7213865ABA2CA37A /* Stoklore.app */,
+			); name = Products; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		42AEFBAE01D2DFD981F7DA7D /* Stoklore */ = {isa = PBXNativeTarget; buildConfigurationList = 774F76102DDDD64854C84C85; buildPhases = (
+				F2AB5FB218DA8B84623F4557 /* Sources */,
+				4F6F5CC3FCCF73F75AE9CCF4 /* Frameworks */,
+				55B558C7EF820E6E00E5993B /* Resources */,
+			); buildRules = (
+			); dependencies = (
+			); name = Stoklore; productName = Stoklore; productReference = 92E5F39A7213865ABA2CA37A /* Stoklore.app */; productType = "com.apple.product-type.application"; };
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; }; buildConfigurationList = A109D0F4ED1639CE74CB5885; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (
+				en,
+				Base,
+			); mainGroup = 50A0C24BC240259233E3471D; productRefGroup = 86024CAD1E83101D97359D73 /* Products */; projectDirPath = ""; projectRoot = ""; targets = (
+				42AEFBAE01D2DFD981F7DA7D /* Stoklore */,
+			); };
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		55B558C7EF820E6E00E5993B /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
+				71D945914BD26EC6B7459375 /* Assets.xcassets in Resources */,
+				590D66B28F4977A5C882999C /* assets in Resources */,
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		F2AB5FB218DA8B84623F4557 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+				56EA7EBC3BF279AFDEFEED45 /* AppDelegate.swift in Sources */,
+				4830AC49C61CB86E39B38C9B /* Bridge.swift in Sources */,
+				66E79ECAA1BFEEA94D495F4D /* Files.swift in Sources */,
+				8B21B7EC7C97E2D687A914C5 /* Http.swift in Sources */,
+				8509A9F8EF43D65BFAAAE0D2 /* Seal.swift in Sources */,
+				CE4D601527982EA24DA48C23 /* WebViewController.swift in Sources */,
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		259F1633AD36EA3B81F597B4 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_STRICT_OBJC_MSGSEND = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; GCC_NO_COMMON_BLOCKS = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; DEBUG_INFORMATION_FORMAT = dwarf; ONLY_ACTIVE_ARCH = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; ENABLE_TESTABILITY = YES; }; name = Debug; };
+		AE57D19870A2711F3F6F7524 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_STRICT_OBJC_MSGSEND = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; GCC_NO_COMMON_BLOCKS = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; SWIFT_COMPILATION_MODE = wholemodule; VALIDATE_PRODUCT = YES; }; name = Release; };
+		13107A4E834E2CE1E84E1FAE /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 3.5; INFOPLIST_FILE = Stoklore/Info.plist; GENERATE_INFOPLIST_FILE = NO; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = com.stoklore.app; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = NO; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Debug; };
+		B8EB07ED18692B02B5BF7AFD /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 3.5; INFOPLIST_FILE = Stoklore/Info.plist; GENERATE_INFOPLIST_FILE = NO; LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks"); PRODUCT_BUNDLE_IDENTIFIER = com.stoklore.app; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_EMIT_LOC_STRINGS = NO; TARGETED_DEVICE_FAMILY = "1,2"; }; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		A109D0F4ED1639CE74CB5885 /* Build configuration list for PBXProject "Stoklore" */ = {isa = XCConfigurationList; buildConfigurations = (
+				259F1633AD36EA3B81F597B4 /* Debug */,
+				AE57D19870A2711F3F6F7524 /* Release */,
+			); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		774F76102DDDD64854C84C85 /* Build configuration list for PBXNativeTarget "Stoklore" */ = {isa = XCConfigurationList; buildConfigurations = (
+				13107A4E834E2CE1E84E1FAE /* Debug */,
+				B8EB07ED18692B02B5BF7AFD /* Release */,
+			); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}

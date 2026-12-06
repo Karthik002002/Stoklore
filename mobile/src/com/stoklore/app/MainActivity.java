@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
             }
         });
         Http.logDir = getFilesDir();
+        Http.noGithub = Store.PLAY;
         web.setWebViewClient(new WebViewClient() {
             /** Loads the web view makes by itself (Google Fonts): logged like every other request, never changed. */
             @Override
@@ -279,6 +280,7 @@ public class MainActivity extends Activity {
      *  never installs anything. Only this repo's release downloads. Returns "" or an error. */
     @JavascriptInterface
     public String downloadUpdate(String url, String name) {
+        if (Store.PLAY) return "updates come from Google Play"; // a Play build never installs anything itself
         if (url == null || !url.startsWith("https://github.com/Karthik002002/Stoklore/releases/download/") || !url.endsWith(".apk")) return "not this app's release download";
         String file = name != null && name.matches("[A-Za-z0-9._-]+\\.apk") ? name : "stoklore-update.apk";
         try {
@@ -656,6 +658,10 @@ public class MainActivity extends Activity {
         String t = Seal.open(sealed, pass == null ? "" : pass);
         return t == null ? "" : t;
     }
+
+    /** "play" for the Google Play build (updates through Play only), "github" for the APK from GitHub. */
+    @JavascriptInterface
+    public String store() { return Store.PLAY ? "play" : "github"; }
 
     /** Every request the app made lately (Settings > Privacy > Network activity): [{t, host, status, src}]. */
     @JavascriptInterface

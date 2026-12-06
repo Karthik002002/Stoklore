@@ -60,6 +60,17 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const step = (name, ok, extra = '') => console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  · ' + extra : ''}`)
 
   await sleep(6000)
+  if (process.env.ONLY === 'play') { // the Google Play build: no update check, no APK download, no GitHub
+    await go('#/settings', 800)
+    const gh = !!$('[data-act="upd-check"]') && /api\.github\.com/.test((() => { w.eval('leavesSheet()'); return $('#sheet').textContent })())
+    w.eval('closeSheet()'); w.Native.store = () => 'play'
+    await go('#/feed', 300); await go('#/settings', 800)
+    const play = !$('[data-act="upd-check"]') && /Updates come from Google Play/.test($('#view').textContent)
+    w.eval('leavesSheet()'); const noGh = !/api\.github\.com|downloading an update/.test($('#sheet').textContent) && /priceapi\.moneycontrol\.com/.test($('#sheet').textContent)
+    w.eval('closeSheet()'); w.__toasts = []; w.eval("{ const t0 = toast; toast = (m) => { window.__toasts.push(m); t0(m) } }"); w.eval('checkUpdate(true)'); await sleep(200)
+    step('GitHub build keeps its update check; the Play build has none and never lists GitHub', gh && play && noGh && w.__toasts.some((m) => /Google Play/.test(m)) && !$('#sheet').classList.contains('on'), `gh=${gh} play=${play} noGh=${noGh} toasts=${w.__toasts}`)
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'projection') { // the Projection page: modes, goals, target, FI, retirement, inputs, hide
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', name: 'Tata Consultancy Services', et: '8345', qty: 100, avg: 3000 }],
       assets: [{ id: 'n1', kind: 'ppf', name: 'PPF', value: 500000, d: w.eval('todayIST()'), rate: 7.1, sip: { amt: 12500, day: 5, from: '2026-01' } },

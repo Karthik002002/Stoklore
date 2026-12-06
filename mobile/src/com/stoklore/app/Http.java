@@ -76,13 +76,16 @@ final class Http {
         } catch (Exception e) { return "[]"; }
     }
 
+    /** The Play build never contacts GitHub (it has no update check). */
+    static volatile boolean noGithub = false;
+
     static Res get(String url) { return get(url, null); }
 
     /** `headers`: extra request headers as name, value pairs (the broker's access token). */
     static Res get(String url, String[] headers) {
         try {
             URL u = new URL(url);
-            if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) { note(u.getHost(), -1, SRC.get()); throw new Exception("host not allowed: " + u.getHost()); }
+            if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost()) || (noGithub && u.getHost().endsWith("github.com"))) { note(u.getHost(), -1, SRC.get()); throw new Exception("host not allowed: " + u.getHost()); }
             HttpURLConnection c = (HttpURLConnection) u.openConnection();
             c.setConnectTimeout(15000);
             c.setReadTimeout(20000);

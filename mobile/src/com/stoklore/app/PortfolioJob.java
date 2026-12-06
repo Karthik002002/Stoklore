@@ -40,6 +40,7 @@ public class PortfolioJob extends JobService {
     @Override
     public boolean onStartJob(final JobParameters params) {
         Http.logDir = getFilesDir();
+        Http.noGithub = Store.PLAY;
         new Thread(() -> {
             try { run(this, false); } catch (Throwable e) { android.util.Log.w("Stoklore", "job pass failed", e); } // next pass tries again
             try { jobFinished(params, false); } catch (Throwable ignored) { /* already stopped */ }
@@ -56,7 +57,7 @@ public class PortfolioJob extends JobService {
         JSONObject pf = read(c, PORTFOLIO);
         boolean has = len(pf, "holdings") > 0 || len(pf, "watch") > 0;
         boolean want = len(pf, "assets") > 0 || (has && (!"off".equals(pf.optString("notify", "hourly")) || len(pf, "alerts") > 0 || pf.optBoolean("filings", true)))
-            || pf.optBoolean("updates", true); // the daily update check runs for everyone who leaves it on
+            || (!Store.PLAY && pf.optBoolean("updates", true)); // the daily update check (GitHub build) runs for everyone who leaves it on
         if (!want) { js.cancel(JOB_ID); return; }
         if (js.getPendingJob(JOB_ID) != null) return;
         JobInfo.Builder b = new JobInfo.Builder(JOB_ID, new ComponentName(c, PortfolioJob.class))
@@ -80,7 +81,7 @@ public class PortfolioJob extends JobService {
         int min = t.getHour() * 60 + t.getMinute(), dow = t.getDayOfWeek().getValue();
         JSONObject pf = read(c, PORTFOLIO);
         JSONArray hs = pf.optJSONArray("holdings");
-        if (!now && pf.optBoolean("updates", true) && min >= 8 * 60 && min <= 22 * 60) {
+        if (!Store.PLAY && !now && pf.optBoolean("updates", true) && min >= 8 * 60 && min <= 22 * 60) { // Play updates itself
             try { updates(c); } catch (Exception ignored) { /* tomorrow */ }
         }
         if (!now && pf.optBoolean("filings", true) && min >= 7 * 60 && min <= 23 * 60) {

@@ -18,8 +18,8 @@ if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then echo "$TAG is alr
 grep -q "^## $NAME\$" CHANGELOG.md || { echo "CHANGELOG.md has no '## $NAME' section"; exit 1; }
 
 RELEASE=1 ./build.sh # the main version itself (local builds are <main>-dev.<n> and never released)
-APK="build/stoklore-v$NAME.apk"
-cp build/stoklore.apk "$APK"
+APK="build/android/stoklore-v$NAME.apk"
+cp build/android/stoklore.apk "$APK"
 NOTES=$(mktemp)
 awk -v v="## $NAME" '$0 == v {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > "$NOTES"
 printf '\n---\n**Install:** download `stoklore-v%s.apk` on your phone and open it (allow "install unknown apps"). It installs over an earlier Stoklore and keeps your data.\n\nSHA-256: `%s`\n' \

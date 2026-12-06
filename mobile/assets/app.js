@@ -2092,7 +2092,7 @@ function leavesSheet() {
   const how = { fetch: 'fetched by the app', webview: 'loaded by the screen itself', tap: 'only when you tap' }
   $('sheet').innerHTML = `<h3>What leaves this phone</h3><div class="mute" style="font-size:11px">Stoklore has no server and no account. These are the only places it talks to - the app refuses any other address (and "Network activity" shows what really happened).</div>
     <div class="fxh">Never sent anywhere</div><div class="note" style="padding:2px 0 6px">${NEVER_SENT.map((x) => `✓ ${esc(x)}`).join('<br>')}</div>
-    <div class="panel" style="margin:6px 0">${NETWORK.map(([host, who, why, carries, kind]) => `<div class="li" style="display:block"><div class="t1">${esc(who)} <span class="mute" style="font-weight:400">${esc(host)}</span></div>
+    <div class="panel" style="margin:6px 0">${NETWORK.filter(([host]) => !(playBuild() && /github\.com$/.test(host))).map(([host, who, why, carries, kind]) => `<div class="li" style="display:block"><div class="t1">${esc(who)} <span class="mute" style="font-weight:400">${esc(host)}</span></div>
       <div class="t2" style="white-space:normal">For: ${esc(why)}<br>Carries: ${esc(carries)} · ${how[kind]}</div></div>`).join('')}</div>
     <div class="note" style="padding:0 0 8px">Every one is HTTPS. The code is public: <button class="pill" data-ext="${esc(CREDIT.repo)}" data-pkg="">github.com/Karthik002002/Stoklore</button></div>
     <div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
@@ -2358,9 +2358,9 @@ function renderSettings() {
         <button class="go primary" style="grid-column:span 2" data-ext="${CREDIT.repo}" data-pkg="">GitHub · Karthik002002/Stoklore<span>the source, issues, releases</span></button>
       </div>
     </div>
-    <div class="panel"><div class="li"><div class="grow"><div class="t1">Updates</div><div class="t2" style="white-space:normal">${portfolio().updates ? 'Checks GitHub for a new release daily and tells you (in the app and as a notification)' : 'Automatic checks are off'}</div></div>
+    ${playBuild() ? `<div class="note">Updates come from ${storeLabel()}.</div>` : `    <div class="panel"><div class="li"><div class="grow"><div class="t1">Updates</div><div class="t2" style="white-space:normal">${portfolio().updates ? 'Checks GitHub for a new release daily and tells you (in the app and as a notification)' : 'Automatic checks are off'}</div></div>
       <button class="pill" data-act="upd-auto">${portfolio().updates ? 'on' : 'off'}</button></div></div>
-    <div class="btnrow"><button class="btn" data-act="upd-check">Check for updates</button></div>
+    <div class="btnrow"><button class="btn" data-act="upd-check">Check for updates</button></div>`}
     <div class="note">Stoklore ${esc(appVersion())} · public market screens: index quotes and charts from Moneycontrol; sectors, movers, indices, search and headlines from ET Markets. Screens that need a login or Stoklore's own server (journal, watchlists, earnings, events, scans, shareholding) stay on the web app; NSE's and BSE's own feeds refuse apps outside a browser.</div>`
   window.scrollTo(0, top)
 }
@@ -2376,7 +2376,14 @@ document.addEventListener('pointerout', (e) => { const g = e.target.closest?.('#
 const CREDIT = { repo: 'https://github.com/Karthik002002/Stoklore' }
 // ---- app updates: GitHub's newest published release of this app (lib.js latestRelease / newerVersion) ----
 const installedVersion = () => { try { return window.Native?.version?.() || '' } catch { return '' } }
+/** The Google Play build: Play delivers updates, so the app never checks GitHub or downloads an APK itself. */
+const storeId = () => { try { return window.Native?.store?.() || 'github' } catch { return 'github' } }
+/** A store build (Google Play, or the App Store on iPhone): the store delivers updates, so the app never checks
+ *  GitHub or downloads anything itself. */
+const playBuild = () => storeId() === 'play' || storeId() === 'appstore'
+const storeLabel = () => storeId() === 'appstore' ? 'the App Store' : 'Google Play'
 async function checkUpdate(manual) {
+  if (playBuild()) { if (manual) toast(`Updates come from ${storeLabel()}`); return }
   const installed = installedVersion()
   let rel
   try { rel = latestRelease(await getJson(RELEASES_API)) } catch (e) { if (manual) toast(`Couldn't check for updates: ${e.message}`); return }
@@ -2614,7 +2621,7 @@ if (!location.hash) {
 route()
 // a newer release on GitHub? checked at most every 12 hours (the background job also checks daily and notifies)
 try {
-  if (portfolio().updates && Date.now() - +store.get('update.checked', '0') > 12 * 3600e3) setTimeout(() => { if (!sheetOn()) checkUpdate(false) }, 5000)
+  if (!playBuild() && portfolio().updates && Date.now() - +store.get('update.checked', '0') > 12 * 3600e3) setTimeout(() => { if (!sheetOn()) checkUpdate(false) }, 5000)
   setTimeout(() => { if (!sheetOn()) offerRestore() }, 1500)
   setTimeout(() => contributionsPrompt(false), 2500) // monthly savings due: once a day, when nothing else is open
   if (store.get('backup.day', '') !== todayIST()) autoBackup(4000) // at least one a day, settings included

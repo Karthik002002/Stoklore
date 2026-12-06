@@ -62,7 +62,7 @@ A single-Activity **WebView** app. The UI is HTML/JS in `assets/`, loaded from `
 | `res/` | The adaptive launcher icon (`drawable-xxxhdpi/ic_fg.png`, `mipmap-anydpi-v26/ic_launcher.xml`), plus the styles and splash background (`values`, `values-v31`). |
 | `icon/launcher.svg` | Source for the launcher icon. |
 | `check.mjs` | `node mobile/check.mjs`: asserts on `lib.js`. |
-| `build.sh` | Builds `build/stoklore.apk`. |
+| `build.sh` | Builds `build/android/stoklore.apk`. |
 | `README.md` | The user-facing description. |
 
 ### `Native` bridge (MainActivity)
@@ -183,7 +183,7 @@ The stock screen's stats come from the 1Y daily bars. The live price comes from 
 ## 6. Build
 
 ```sh
-cd mobile && ./build.sh        # → build/stoklore.apk
+cd mobile && ./build.sh        # → build/android/stoklore.apk
 ```
 
 - Uses only the SDK command-line tools: aapt2 compile/link → javac `--release 8` → d8 → zip → zipalign → apksigner. No Gradle, no Android Studio.
@@ -191,7 +191,7 @@ cd mobile && ./build.sh        # → build/stoklore.apk
   - the SDK at `~/Library/Android/sdk` (build-tools 37.0.0, `platforms/android-36/android.jar`);
   - JDK 17 at `/opt/homebrew/opt/openjdk@17`. Set `JAVA_HOME` to it, or apksigner reports "Unable to locate a Java Runtime".
 - Signed with `~/.android/debug.keystore`, which the first build creates.
-- Install with `adb install -r build/stoklore.apk`, or send the APK and allow "install unknown apps" on the phone.
+- Install with `adb install -r build/android/stoklore.apk`, or send the APK and allow "install unknown apps" on the phone.
 - The phone (SDM782G-IDP) was never visible to ADB because USB debugging is off. You said you'll share the APK yourself.
 
 ---

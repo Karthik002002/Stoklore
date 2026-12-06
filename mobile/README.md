@@ -229,6 +229,18 @@ path, host allowlist), `PortfolioJob.java` (the 15-minute job: prices, alerts, n
 `portfolio.json` is the page's, `portfolio_state.json` the job's) and `Portfolio.java` (its maths and
 alert rules, no Android).
 
+**iOS:** [`../ios`](../ios/README.md) wraps these same `assets/` in a Swift shell with the same `Native` bridge.
+
+**Google Play** ([PLAY_STORE_PLAN.md](PLAY_STORE_PLAN.md), [PRIVACY.md](PRIVACY.md), [PLAY_DATA_SAFETY.md](PLAY_DATA_SAFETY.md)):
+- **Target and layout:** the app targets API 36. `MainActivity.edgeToEdge` pads the WebView's frame by the system bars,
+  the cutout and the keyboard, and the frame's colour shows behind the bars (`setBars`).
+- **Back:** goes through `OnBackInvokedCallback` on Android 13+, and `onBackPressed` below that.
+- **Play build:** `STORE=play ./build.sh` generates `Store.PLAY`, which means no update check, no APK download and no
+  GitHub contact (Play's no-self-update rule). It also builds `build/android/stoklore.aab`: a `--proto-format` link, the base
+  module, then bundletool (`brew install bundletool`, or `BUNDLETOOL=bundletool-all.jar`), signed with your upload key.
+  `./play-key.sh` makes the key once, at `~/.android/stoklore-upload.jks`, kept out of the repo.
+- **Upload:** use `RELEASE=1 STORE=play ./build.sh`. `check.mjs` fails if PRIVACY.md misses a host the app contacts.
+
 **Checks:** `node mobile/check.mjs` (lib.js), `mobile/test/check-java.sh` (Portfolio.java on a desktop
 JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header), and
 `mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s; ~1 minute).
@@ -241,7 +253,7 @@ JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs j
 (logo pops in, wordmark rises, loading bar) that lifts away once the first data arrives — at least
 1.3 s, at most 8 s.
 
-**Build:** `./build.sh` → `build/stoklore.apk`. SDK command-line tools only (aapt2 — which also
+**Build:** `./build.sh` → `build/android/stoklore.apk`. SDK command-line tools only (aapt2 — which also
 writes `R.java` — javac, d8, zipalign, apksigner; a compile error stops the build) — no Gradle, no Android Studio. Needs JDK 17 (`brew install openjdk@17`)
 and the SDK at `$ANDROID_HOME` (default `~/Library/Android/sdk`). Signed with `~/.android/debug.keystore`
 (created on first build). With a phone connected over USB, every build also copies the APK to the phone's
@@ -264,5 +276,5 @@ next release installs over them. To release: set the manifest to the new main ve
 (`## 3.3.1`), commit, push, run `./release.sh`.
 **Release:** `./release.sh` publishes the current version as a GitHub release (`mobile-v<versionName>`, the APK
 attached, notes from [CHANGELOG.md](CHANGELOG.md)); only when you run it - most builds aren't released.
-Install: `adb install -r build/stoklore.apk`, or send the APK
+Install: `adb install -r build/android/stoklore.apk`, or send the APK
 and open it on the phone (allow "install unknown apps").

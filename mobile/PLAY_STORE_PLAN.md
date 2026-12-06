@@ -23,7 +23,7 @@ Checked 3 Dec 2026 against Google Play's published requirements and the app as i
 ### 1.3 Android App Bundle instead of APK
 
 - **Rule:** new Play apps are uploaded as an **.aab**.
-- **Today:** `build.sh` produces `build/stoklore.apk` (aapt2 → javac → d8 → apksigner).
+- **Today:** `build.sh` produces `build/android/stoklore.apk` (aapt2 → javac → d8 → apksigner).
 - **Change:** add an `.aab` build:
   - link resources with `aapt2 link --proto-format`;
   - lay out the module as `base/` (manifest, dex, res, assets);
@@ -81,6 +81,24 @@ Already fine on Android 16: notifications (the permission prompt is in place), t
 - **Exchange data in a paid app.** The bundled 31 Jan 2018 table (`assets/fmv2018.js`, BSE bhavcopy) and AMFI NAVs are fine for a free app. For paid features, get BSE / AMFI permission, or let users import their broker's grandfathering statement.
 
 ---
+
+## Status (3 Dec 2026, not committed)
+
+- [x] **1.1 Target API 36:**
+  - edge-to-edge insets (system bars, cutout, keyboard), with the theme colour behind the bars;
+  - predictive back via `OnBackInvokedCallback` (and `onBackPressed` below Android 13);
+  - large-screen config changes; `targetSdkVersion="36"`.
+  - Visual check still needed on a phone, or an emulator image.
+- [x] **1.2 Play build without self-update:**
+  - `STORE=play ./build.sh` turns off the update card, the update notification and the APK download, and blocks GitHub hosts;
+  - the GitHub build is unchanged.
+- [x] **1.3 / 1.4 App bundle and upload key:**
+  - `STORE=play ./build.sh` builds and signs `build/android/stoklore.aab`, and `./play-key.sh` creates the key.
+  - Proto link and module layout verified. The final `bundletool build-bundle` step needs a runnable bundletool (`brew install bundletool`), which isn't on this Mac yet.
+- [x] **1.5 Privacy policy and Data safety:**
+  - drafts in [PRIVACY.md](PRIVACY.md) and [PLAY_DATA_SAFETY.md](PLAY_DATA_SAFETY.md);
+  - fill in the date, name and contact, and publish the policy.
+- [ ] **Account:** developer account, 12-tester closed test, listing.
 
 ## 5. Order of work
 

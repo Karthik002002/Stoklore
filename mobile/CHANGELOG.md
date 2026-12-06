@@ -10,6 +10,11 @@ Not every build is released: builds go to the phone; a release is a deliberate `
   - It shows your live holdings and those items together: the total, loans, the liquid amount, and the split across equity, debt, gold, cash and real estate. Mutual funds count as debt or gold when their name says so.
   - Holdings has two clear buttons at the top, **Portfolio** and **Net worth** (the app remembers the one you used last); Net worth is also the first tab in Reports. Nothing is linked and nothing leaves the phone.
   - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
+- **Ready for Android 16:**
+  - The app draws edge to edge, with its colour behind the status and navigation bars.
+  - Content, sheets and the keyboard keep clear of the bars, the camera cutout and the gesture area.
+  - The back gesture uses Android's predictive back.
+  - Screens are checked for large-screen and foldable sizes.
 - **Projection** (Net worth → Projection ›): where your net worth could go.
   - **Starting point:** today's holdings, net worth items, their monthly contributions and your loans.
   - **Three views:**

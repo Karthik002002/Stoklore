@@ -4,11 +4,21 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.5
+- **Wealth** (the Holdings tab, renamed) has three views: **Portfolio**, **Net worth** and **Goals**.
+  - **Portfolio** is what you look at daily: value, today, P&L, movers, sectors and your holdings. Alerts open from the 🔔 button on the summary.
+  - Your watchlists and your stocks' filings and coming-up events are on **Markets**.
+  - Notification settings are in **Settings → Notifications**; importing and deleting holdings in **Settings → Data**.
+- **Goals:** one card per goal, your net worth target and financial independence.
+  - Each shows progress, 25 / 50 / 75 / 100% milestones, the chance of getting there by its date, and roughly how much more a month would do it. Tap a card to edit it.
+  - **A date, not just a year,** and it's a soft deadline: from 90 days before, an unfinished goal shows a warning ("30 days left, 62% there"); after the date it says so and keeps going. Nothing is blocked.
+  - **Paid from:** pick the net worth items and portfolios that pay for a goal (PPF and an FD for the house, say). That goal then counts only those; the rest share everything not earmarked.
+- **Check-ins** (Settings → Notifications → Check-ins, each with its own switch): goal milestones, last month's net worth on the 1st, a Sunday recap of your holdings' week, balances due for an update, a mid-March year-end tax check, and a reminder after two weeks away. At most one a day and three a week, only 10:00-20:30; each opens the screen it's about.
+- **No more sideways scrolling:** a page can no longer be pushed wider than the screen (it happened on Projection and Goals).
 - **Net worth: everything in one honest number.**
   - Add what isn't in your demat: bank, FD, EPF, PPF, NPS, gold, property, cash, other, and loans and credit cards (which subtract).
   - FDs, EPF and PPF grow by their rate from the date you enter them; FDs stop at maturity. Gold moves with the gold ETF's price, so you enter it once. Other items stay as entered, with an "update?" mark after 4 months.
   - It shows your live holdings and those items together: the total, loans, the liquid amount, and the split across equity, debt, gold, cash and real estate. Mutual funds count as debt or gold when their name says so.
-  - Holdings has two clear buttons at the top, **Portfolio** and **Net worth** (the app remembers the one you used last); Net worth is also the first tab in Reports. Nothing is linked and nothing leaves the phone.
+  - Net worth is a view on Wealth (the app remembers the one you used last) and the first tab in Reports. Nothing is linked and nothing leaves the phone.
   - **Monthly contributions** for PPF, NPS, EPF, gold savings and the rest: enter the current balance once, then the monthly amount and its day. On that day you get a notification and, in the app, a prompt to confirm what went in (change the amount, or skip the month). One-time additions work too, and every amount added after the balance date grows at the item's rate.
 - **Ready for Android 16:**
   - The app draws edge to edge, with its colour behind the status and navigation bars.
@@ -50,7 +60,7 @@ Not every build is released: builds go to the phone; a release is a deliberate `
   - **Equity only:** debt and gold funds / ETFs are kept out of the equity estimate and listed separately (slab rate or their own rules).
   - **Buys on a holding's card:** edit each buy's date, quantity and price, for example the original date of shares moved from another demat.
 - **Re-importing a statement shows what changed:** new holdings, changed quantities, and ones the file no longer has, before you save. Holdings reminds you to re-import when the last import is over a month old.
-- **Reports** (Holdings → Reports): returns, tax, dividends, and splits & bonuses, for one portfolio or all.
+- **Reports** (Wealth → Reports): returns, tax, dividends, and splits & bonuses, for one portfolio or all.
 - **Returns:** your yearly return (XIRR) counted from when each rupee went in and came out. It's set against the same money put into the Nifty 50 on the same days, with ₹ in, ₹ out and worth now, and broken down per stock. Holdings without a buy date are listed as left out.
 - **Sell and buy more:** record a sale from a holding's card. The gain is worked out from your oldest shares first, and a sale can be undone. Buying more of a stock keeps each buy separately, so later tax and returns are exact.
 - **Tax view:**
@@ -62,7 +72,7 @@ Not every build is released: builds go to the phone; a release is a deliberate `
 - **Dividends:** log what you received (per share × your shares fills in). See totals per financial year, the last 12 months, and yield on cost per stock.
 - **Encrypted backups:** Settings → Data & backup → Encrypt backups. Exported and auto-backup files are locked with your passphrase (AES-256), which restoring asks for. A forgotten passphrase can't be recovered.
 - **New alerts:** a new 52-week high or low, and a volume spike (for example 3× the 20-day average). Each can watch one stock or every holding and watched stock, and each stock is reported once a day.
-- **Coming up:** board meetings, results, record dates and AGMs that your stocks' filings announce, listed by date on Holdings, with a reminder the evening before.
+- **Coming up:** board meetings, results, record dates and AGMs that your stocks' filings announce, listed by date on Markets, with a reminder the evening before.
 - **Hide amounts, separately for Portfolio and Net worth:** each summary has its own labelled "Hide amounts" button (both are also in Settings → Privacy). Portfolio's also covers widgets and notifications. Your holdings value, P&L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Market prices and every % stay.
 - **More home-screen widgets:**
   - Today (a small 1×1: today's %, plus ₹ unless hidden);

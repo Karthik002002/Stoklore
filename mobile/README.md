@@ -21,7 +21,12 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   Losers only, Big moves 5%+, Headlines, Against the tide, Large caps, Small-cap movers) plus your own —
   "Save these choices as a template" in the filter, one tap to apply from the filter or Settings → Feed. Picked in `lib.js` (`feedPools`, `feedPage`) from the ET
   sector feed alone — no randomness, no tracking; design in [FEED_PLAN.md](FEED_PLAN.md).
-- **Holdings** (second tab) — your holdings, kept on the phone only (no login; an optional broker sync uses your own token). Add them by
+- **Wealth** (second tab, route `#/holdings`, `#/holdings/pf|nw|goals` for a view) — three views: **Portfolio**, **Net worth**
+  and **Goals** (below). Portfolio is what you look at daily: the summary (a 🔔 button opens the alerts sheet; a re-import
+  button after 35 days), movers, sectors, the holdings list, Reports and filings that need an action. The watchlist and
+  filings live on **Markets**; notification settings (holdings updates, filings, check-ins) and importing / deleting
+  holdings live in **Settings → Notifications / Data** (an import started there lands on Wealth for the review).
+  Your holdings, kept on the phone only (no login; an optional broker sync uses your own token). Add them by
   hand (search, quantity, average buy price, optional buy date), **upload a CSV** from any broker
   (columns found by name: Zerodha's `Instrument / Qty. / Avg. cost`, Groww's `Stock Name / Quantity /
   Average buy price`, …), or **paste rows** (`TCS 10 3450`). Every row is matched to an NSE symbol
@@ -74,14 +79,14 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - Gold is pegged to the gold ETF's close at entry (`ref`).
   - The view gives an asset-class split, and mutual funds are classed by name (`holdingClass`). It includes the liquid total, and
     "update?" marks a stale balance after 120 days (`netWorth`, `assetValue` in `lib.js`).
-  - A **Portfolio | Net worth** switch at the top of Holdings (`holdings.view`), and the first Reports tab.
+  - A **Portfolio | Net worth | Goals** switch at the top of Wealth (`holdings.view`), and the first Reports tab.
   - Monthly contributions (`sip: { amt, day, from }`) and one-time ones (`adds`). Each amount after the balance date
     compounds from its own day, and gold keeps its own reference price (`dueContributions`).
   - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
     (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
     lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
 
-  **Check-ins** (Holdings → Notifications → Check-ins, one switch each, `nudges` in portfolio.json): notifications
+  **Check-ins** (Settings → Notifications → Check-ins, one switch each, `nudges` in portfolio.json): notifications
   that bring you back, sent by the job between 10:00 and 20:30, **one a day and three a week at most**
   (`Portfolio.nudgeRoom`). On days when more than one is due, the first in this list goes out. Each one opens the screen it's about, on the "Goals & check-ins" channel:
   1. **Goal milestones** — net worth passes 25 / 50 / 75 / 100% of the Projection target or the FI number (`Portfolio.milestone`) → Projection.
@@ -102,6 +107,17 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
 
   The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
   (`imported`).
+  **Goals** (Wealth → Goals, `goalsHtml` in `assets/projection.js`): one card per goal - the net worth target, financial
+  independence and every goal - with progress (today's value against the amount in today's money), 25 / 50 / 75 / 100%
+  ticks, the chance by its year and the extra monthly SIP that would get it there (`sipFor`). Tap a card to edit it.
+  Goals and the target have a **date** (`on`, a native date picker), a **soft deadline**: from 90 days before it, and after
+  it passes, an unfinished goal's card shows a warning ("⚠ 30 days left, 62% there" / "the date passed at 80% - keep going,
+  or move the date"); nothing is blocked or removed (`dueWarn`). `by` (its year) and `year` (whole years from now, what the
+  yearly engine counts in) follow from the date, so a goal doesn't drift; older plans' years become 31 Dec (`cleanPlan`). **Paid from** (`from`): a goal can be earmarked to net worth items and
+  portfolios (each item to one goal at most); its progress and chance then count only those (with their monthly
+  contributions), run as a target on that pot. Goals with nothing earmarked share everything that isn't earmarked; the
+  target and financial independence use the whole net worth. Check-in goal milestones open this view.
+
   **Projection** (`assets/projection.js`, engine `projectPlan` in `lib.js`, `#/projection` from Net worth): yearly
   steps from `projectionStart` (holdings by class, rate items apart, loans with rate and EMI).
   - **Growth:** each class compounds at its expected return. In Range mode the yearly return is lognormal around the
@@ -262,7 +278,13 @@ alert rules, no Android).
 
 **Checks:** `node mobile/check.mjs` (lib.js), `mobile/test/check-java.sh` (Portfolio.java on a desktop
 JDK), `mobile/test/smoke.cjs` (the real app headless against live feeds; needs jsdom, see its header), and
-`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s; ~1 minute).
+`mobile/test/boot.cjs` (a cold start on every tab: no script error, intro lifts in under 4 s).
+`mobile/test/run-all.sh` runs boot and every smoke suite in parallel (~45 s; was 5-15 minutes): a wait ends as soon
+as the app is idle (no request in flight, no timer of 1 s or less pending) and live responses are cached for the day
+in /tmp, so a second run doesn't touch the network (`SMOKE_FRESH=1` refetches).
+**No sideways scrolling:** `html, body, #view` clip horizontal overflow (inner strips keep their own scroll), and
+check.mjs fails on any template that gives a side-margined element (`.panel`, `.chartbox`, `.tscroll`) full width
+(`.li`, `.in`, `.hin` or `width:100%`) - the cause of the Goals and Projection overflows.
 
 **Branding:** named Stoklore, with the website's logo (`frontend/public/favicon.svg`, copied to
 `assets/logo.svg`) on the sidebar's drifting purple → blue tile. The launcher icon is

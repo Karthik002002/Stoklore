@@ -473,8 +473,8 @@ public class PortfolioJob extends JobService {
                     if (l == 0) continue;
                     key = gk; done.put(gk, l);
                     title = l == 100 ? "You reached " + gname[g] + "!" : l + "% of the way to " + gname[g];
-                    text = "Net worth " + Portfolio.inr(nw) + " of " + Portfolio.inr(goals[g]) + ". See what the projection says now.";
-                    route = "projection";
+                    text = "Net worth " + Portfolio.inr(nw) + " of " + Portfolio.inr(goals[g]) + ". Tap for all your goals.";
+                    route = "goals";
                 }
                 // 2. last month's net worth, early in the month
                 if (key == null && on.optBoolean("month", true) && day <= 3 && hist.has(prev) && !done.has("month:" + prev)) {

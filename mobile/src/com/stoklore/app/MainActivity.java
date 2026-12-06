@@ -305,8 +305,9 @@ public class MainActivity extends Activity {
         String r = i == null ? null : i.getStringExtra("route");
         if ("holdings".equals(r) || "markets".equals(r) || "sectors".equals(r)) return "#/" + r;
         if ("networth".equals(r)) return "#/reports/networth/due"; // the savings reminder: opens the confirm prompt
-        if ("nw".equals(r) || "tax".equals(r)) return "#/reports/" + ("nw".equals(r) ? "networth" : "tax"); // check-ins
-        if ("projection".equals(r)) return "#/projection";
+        if ("nw".equals(r)) return "#/holdings/nw"; // check-ins: Wealth → Net worth / Goals, Reports → Tax
+        if ("goals".equals(r)) return "#/holdings/goals";
+        if ("tax".equals(r)) return "#/reports/tax";
         if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
         return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }

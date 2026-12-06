@@ -47,8 +47,8 @@ function renderProjection() {
 
       <div class="sec">Goals<span class="act"><button class="pill" data-p="goaladd">+ goal</button></span></div>
       <div class="panel">${[
-        res.target ? goalRow({ name: `Reach ${inr(p.target.amount)}`, year: p.target.year, chance: res.target.chance }, 'target', `Needs about ${inr(sipFor(p, start, p.target.amount, p.target.year))} a month from now (simple path)`) : '',
-        ...res.goals.map((g, i) => goalRow(g, i, g.spend ? `${inr(g.amount)} spent in ${fmtY(g.year)}` : `${inr(g.amount)} by ${fmtY(g.year)}`)),
+        res.target ? goalRow({ name: `Reach ${inr(p.target.amount)}`, year: p.target.year, on: p.target.on, chance: res.target.chance }, 'target', `Needs about ${inr(sipFor(p, start, p.target.amount, p.target.year))} a month from now (simple path)`) : '',
+        ...res.goals.map((g, i) => goalRow(g, i, g.spend ? `${inr(g.amount)} spent ${dayText(g.on)}` : `${inr(g.amount)} by ${dayText(g.on)}`)),
       ].join('') || '<div class="state" style="padding:14px">No goals yet. Add a target ("₹1 crore by 2035"), or things you\'ll spend on - a house, education, a car - with their year.</div>'}</div>
       ${!res.target ? '<div class="btnrow" style="padding-top:6px"><button class="btn" data-p="targetadd">+ A target amount by a year</button></div>' : ''}
 
@@ -85,7 +85,7 @@ function renderProjection() {
 }
 function goalRow(g, key, sub) {
   const pct = g.chance == null ? null : Math.round(g.chance * 100), cls = pct == null ? 'mute' : pct >= 80 ? 'up' : pct >= 50 ? 'acc' : 'down'
-  return `<div class="li"><div class="grow"><div class="t1">${esc(g.name)} <span class="mute" style="font-weight:400">· ${fmtY(g.year)}</span></div><div class="t2" style="white-space:normal">${sub}</div></div>
+  return `<div class="li"><div class="grow"><div class="t1">${esc(g.name)} <span class="mute" style="font-weight:400">· ${g.on ? dayText(g.on) : fmtY(g.year)}</span></div><div class="t2" style="white-space:normal">${sub}</div></div>
     <div class="r"><div class="b ${cls}">${pct == null ? 'beyond the years' : plan().mode === 'bands' ? `${pct}%` : pct === 100 ? 'on track' : 'short'}</div><button class="pill" data-p="${key === 'target' ? 'targetdel' : `goaldel:${key}`}">remove</button></div></div>`
 }
 
@@ -116,30 +116,109 @@ function drawProjection(res, p) {
   line(rows.map((r) => conv(r.p50, r)), T.accent, 2.2)
 }
 
+// ---- Goals (Wealth → Goals): one card per goal - progress, milestones, the chance, the SIP it needs ----
+/** What can pay for a goal: net worth items (not loans) and portfolios, with today's value. key: item id or 'pf:<id>'. */
+function goalSources() {
+  const pf = portfolio(), v = shownVal(), rows = v ? v.rows : [], n = netWorth(rows, pf.assets, todayIST(), rp.gold)
+  return [...pf.portfolios.map((x) => ({ key: `pf:${x.id}`, name: x.name, now: rows.filter((r) => r.pf === x.id && r.value != null).reduce((t, r) => t + r.value, 0) })),
+    ...n.items.filter((a) => !a.liability).map((a) => ({ key: a.id, name: a.name, now: a.now }))]
+}
+/** projectionStart over only the given sources (null = all); loans only with `loans` (the shared pool carries them). */
+function startFor(keys, loans) {
+  const pf = portfolio(), v = shownVal(), rows = v ? v.rows : []
+  const on = (k) => !keys || keys.has(k)
+  return projectionStart(rows.filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) || (loans && kindOf(a.kind)[3])), todayIST(), rp.gold)
+}
+const MILES = [25, 50, 75, 100]
+/** The soft deadline: a warning once the date is 90 days away or past and the goal isn't reached - nothing stops. */
+function dueWarn(on, pct) {
+  if (!on || pct >= 100) return ''
+  const days = Math.round((Date.parse(on) - Date.parse(todayIST())) / 864e5)
+  if (days > 90) return ''
+  return `<div class="t2" style="white-space:normal;margin-top:6px;color:var(--warning)">⚠ ${days < 0 ? `The date passed (${dayText(on)}) at ${Math.floor(pct)}% - keep going, or tap to move the date`
+    : days === 0 ? `Due today at ${Math.floor(pct)}%` : `${days} day${days === 1 ? '' : 's'} left, ${Math.floor(pct)}% there`}</div>`
+}
+function goalCard({ name, by, on, have, need, chance, sip, from, edit, line }) {
+  const pct = need > 0 ? Math.max(0, Math.min(100, have / need * 100)) : 0, c = chance == null ? null : Math.round(chance * 100)
+  if (on) by = dayText(on)
+  const cls = c == null ? 'mute' : c >= 80 ? 'up' : c >= 50 ? 'acc' : 'down'
+  return `<div class="panel gcard" role="button" tabindex="0" data-p="${edit}">
+    <div style="display:flex;justify-content:space-between;gap:8px"><div class="t1" style="min-width:0">${esc(name)}<span class="mute" style="font-weight:400"> · ${by}</span></div><div class="b">${Math.floor(pct)}%</div></div>
+    <div class="breadthbar" style="height:10px;margin:8px 0 4px"><div style="width:${pct}%;background:${T.accent}"></div></div>
+    <div class="t2" style="display:flex;justify-content:space-between"><span>${inr(have)} of ${inr(need)}</span><span>${MILES.map((m) => `<span class="${pct >= m ? 'up' : 'mute'}">${m}${pct >= m ? '✓' : ''}</span>`).join(' · ')}</span></div>
+    <div class="t2" style="white-space:normal;margin-top:6px">${line || `${c == null ? `Beyond the ${plan().years} years projected` : `<b class="${cls}">${plan().mode === 'bands' ? `${c}% chance` : c === 100 ? 'On track' : 'Falls short'}</b> by ${by}`}
+      · ${sip > 0 ? `about ${inr(sip)} a month more would get it there` : 'on course at today\'s contributions'}`}</div>
+    <div class="t2" style="white-space:normal">${from}</div>${dueWarn(on, pct)}</div>`
+}
+function goalsHtml() {
+  return withMask('nw', () => {
+    const p = plan(), src = goalSources(), byKey = new Map(src.map((x) => [x.key, x]))
+    const used = new Set(p.goals.flatMap((g) => g.from)), shared = new Set(src.map((x) => x.key).filter((k) => !used.has(k)))
+    const all = startFor(null), pv = shownVal(), n = netWorth(pv ? pv.rows : [], portfolio().assets, todayIST(), rp.gold)
+    const sharedHave = src.filter((x) => shared.has(x.key)).reduce((t, x) => t + x.now, 0)
+    // whole net worth: the target and financial independence; goals without earmarks share what isn't earmarked
+    const sharedStart = used.size ? startFor(shared, true) : all
+    const whole = projectPlan({ ...p, goals: p.goals.filter((g) => !g.from.length) }, all, 2000)
+    const sharedRes = used.size ? projectPlan({ ...p, target: null, retire: null, goals: p.goals.filter((g) => !g.from.length) }, sharedStart, 2000) : whole
+    let si = 0
+    const cards = [
+      p.target ? goalCard({ name: `Reach ${inr(p.target.amount)}`, on: p.target.on, have: n.total, need: p.target.amount, chance: whole.target?.chance ?? null,
+        sip: sipFor(p, all, p.target.amount, p.target.year), from: 'Your whole net worth', edit: 'targetadd' }) : '',
+      p.fi ? goalCard({ name: 'Financial independence', by: whole.fiYear ? new Date().getFullYear() + whole.fiYear : '—', have: n.total, need: p.fi.monthly * 12 * p.fi.multiple,
+        line: whole.fiYear ? `Around <b>${new Date().getFullYear() + whole.fiYear}</b> on the middle path` : `Not within ${p.years} years at this pace`,
+        from: `${p.fi.multiple}× a year of ${inr(p.fi.monthly)}/month expenses · your whole net worth`, edit: 'fi' }) : '',
+      ...p.goals.map((g, i) => {
+        if (!g.from.length) {
+          const r = sharedRes.goals[si++]
+          return goalCard({ name: g.name, on: g.on, have: sharedHave, need: g.amount, chance: r?.chance ?? null, sip: sipFor(p, sharedStart, g.amount, g.year),
+            from: `From everything not earmarked to another goal${g.spend ? ' · spent that year' : ''}`, edit: `gedit:${i}` })
+        }
+        const keys = new Set(g.from.filter((k) => byKey.has(k))), st = startFor(keys)
+        const r = projectPlan({ ...p, flow: p.flow === 'cashflow' ? 'sip' : p.flow, sip: 0, retire: null, goals: [], target: { amount: g.amount, year: g.year } }, st, 2000)
+        return goalCard({ name: g.name, on: g.on, have: [...keys].reduce((t, k) => t + byKey.get(k).now, 0), need: g.amount, chance: r.target?.chance ?? null,
+          sip: sipFor(p, st, g.amount, g.year), from: `Paid from ${[...keys].map((k) => esc(byKey.get(k).name)).join(', ') || 'items since removed'}`, edit: `gedit:${i}` })
+      }),
+    ].filter(Boolean)
+    return `<div style="display:flex;justify-content:flex-end;padding:8px 10px 0">${eyeBtn()}</div>
+      ${cards.join('') || '<div class="state" style="padding:16px">No goals yet. Add what you\'re saving for - a house, education, retirement - with its year, and pick what pays for it.</div>'}
+      <div class="btnrow"><button class="btn primary" data-p="goaladd">+ Add a goal</button>${p.target ? '' : '<button class="btn" data-p="targetadd">+ Net worth target</button>'}</div>
+      <div class="btnrow"><button class="btn" data-p="fi">${p.fi ? 'Edit' : 'Set'} financial independence</button><button class="btn" data-push="projection">Full projection ›</button></div>
+      <div class="note">Progress is today's value against the amount in today's money; the chance and the extra SIP come from the projection (${p.mode === 'bands' ? `${(2000).toLocaleString('en-IN')} market paths` : 'the simple path'}) with its assumptions. A goal paid from chosen items counts only those (with their monthly contributions); the rest share everything not earmarked. Guidance, not a prediction.</div>`
+  })
+}
+
 // ---- editing the plan ----
 function setPlan(patch) {
   const pf = portfolio()
   savePortfolio({ ...pf, plan: { ...pf.plan, ...patch } })
-  renderProjection()
+  if (current.name === 'projection') renderProjection(); else if (current.name === 'holdings') renderHoldings()
 }
-function goalSheet(kind) {
-  const target = kind === 'target'
-  $('sheet').innerHTML = `<h3>${target ? 'A target amount' : 'A goal'}</h3>
-    ${target ? '' : '<div class="fxh">What for</div><input class="in hin" id="pgname" maxlength="40" placeholder="e.g. House, Child\'s education, Car">'}
-    <div class="fxh">Amount in today's money (₹)</div><input class="in hin" id="pgamt" inputmode="decimal" placeholder="${target ? 'e.g. 10000000' : 'e.g. 3000000'}">
-    <div class="fxh">In the year</div><input class="in hin" id="pgyear" inputmode="numeric" value="${new Date().getFullYear() + Math.min(10, plan().years)}">
+function goalSheet(kind, idx) {
+  const target = kind === 'target', p = plan(), g = target ? p.target : idx != null ? p.goals[idx] : null
+  pj.edit = target ? null : idx ?? null
+  pj.from = new Set(g?.from || [])
+  const taken = new Map(p.goals.flatMap((x, i) => i === idx ? [] : x.from.map((k) => [k, x.name])))
+  $('sheet').innerHTML = `<h3>${target ? 'Net worth target' : g ? 'Edit goal' : 'A goal'}</h3>
+    ${target ? '' : `<div class="fxh">What for</div><input class="in hin" id="pgname" maxlength="40" placeholder="e.g. House, Child's education, Car" value="${esc(g?.name || '')}">`}
+    <div class="fxh">Amount in today's money (₹)</div><input class="in hin" id="pgamt" inputmode="decimal" placeholder="${target ? 'e.g. 10000000' : 'e.g. 3000000'}" value="${g?.amount ?? ''}">
+    <div class="fxh">By <span class="mute">· a soft deadline: the card warns as it nears, nothing stops</span></div><input class="in hin" id="pgdate" type="date" min="${todayIST()}" value="${g?.on ?? `${new Date().getFullYear() + Math.min(10, p.years)}-12-31`}">
+    ${target ? '' : `<div class="fxh">Paid from <span class="mute">· none picked = everything not earmarked</span></div>
+      <div class="fchips">${goalSources().map((x) => taken.has(x.key) ? `<button disabled title="${esc(taken.get(x.key))}">${esc(x.name)} → ${esc(taken.get(x.key))}</button>`
+        : `<button data-p="gfrom:${esc(x.key)}" class="${pj.from.has(x.key) ? 'on' : ''}">${esc(x.name)} <span class="mute">${inr(x.now)}</span></button>`).join('')}</div>`}
     ${target ? '<div class="note" style="padding:6px 0 0">A checkpoint: is your net worth there by then? It is not spent. The page also shows the SIP that would get you there.</div>'
-      : `<div class="fxh">Then</div><div class="seg full"><button data-p="gspend:1" class="on" id="gs1">Spend it (a purchase)</button><button data-p="gspend:0" id="gs0">Just reach it</button></div>
+      : `<div class="fxh">Then</div><div class="seg full"><button data-p="gspend:1" class="${g && !g.spend ? '' : 'on'}" id="gs1">Spend it (a purchase)</button><button data-p="gspend:0" class="${g && !g.spend ? 'on' : ''}" id="gs0">Just reach it</button></div>
       <div class="note" style="padding:6px 0 0">A purchase is taken from your investments that year (never from property), so later years shrink; the chance shows how often there was enough.</div>`}
-    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-p="${target ? 'targetsave' : 'goalsave'}">Save</button></div>`
+    <div class="btnrow fxbtns">${g ? `<button class="btn" data-p="${target ? 'targetdel' : `goaldel:${idx}`}" style="color:var(--down)">Remove</button>` : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="${target ? 'targetsave' : 'goalsave'}">Save</button></div>`
   $('sheet').classList.add('on', 'big')
 }
 function readGoal() {
-  const amount = parseNum($('pgamt').value), year = Math.round(parseNum($('pgyear').value)) - new Date().getFullYear()
+  const amount = parseNum($('pgamt').value), on = $('pgdate').value
   if (!(amount > 0)) { toast('Type the amount'); return null }
-  if (!(year >= 1 && year <= 50)) { toast(`Pick a year from ${new Date().getFullYear() + 1} on`); return null }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(on) || on <= todayIST()) { toast('Pick a date after today'); return null }
+  const year = Math.max(1, Math.round((Date.parse(on) - Date.parse(todayIST())) / (365.25 * 864e5)))
+  if (year > 50) { toast('Pick a date within 50 years'); return null }
   if (year > plan().years) toast(`Beyond the ${plan().years} years shown - raise "Years ahead" to see it`)
-  return { amount, year }
+  return { amount, on, year, by: +on.slice(0, 4) }
 }
 function fiSheet() {
   const f = plan().fi || { monthly: null, multiple: 30 }
@@ -172,17 +251,20 @@ function projTap(el) {
     case 'freedEmi': return setPlan({ freedEmi: v === '1' })
     case 'defaults': return setPlan({ returns: cleanPlan({}).returns, inflation: 6 })
     case 'goaladd': return goalSheet('goal')
+    case 'gedit': return goalSheet('goal', +v)
+    case 'gfrom': if (pj.from.has(v)) pj.from.delete(v); else pj.from.add(v); return el.classList.toggle('on', pj.from.has(v))
     case 'targetadd': return goalSheet('target')
     case 'gspend': for (const b of [$('gs1'), $('gs0')]) b?.classList.toggle('on', b.id === `gs${v}`); return
     case 'goalsave': {
       const name = ($('pgname').value || '').trim(), g = readGoal()
       if (!name) return toast('Name the goal')
       if (!g) return
-      closeSheet(); return setPlan({ goals: [...p.goals, { name, ...g, spend: !!$('gs1')?.classList.contains('on') || !$('gs0') }] })
+      const goal = { name, ...g, spend: !!$('gs1')?.classList.contains('on') || !$('gs0'), from: [...pj.from] }
+      closeSheet(); return setPlan({ goals: pj.edit != null ? p.goals.map((x, i) => i === pj.edit ? goal : x) : [...p.goals, goal] })
     }
     case 'targetsave': { const g = readGoal(); if (!g) return; closeSheet(); return setPlan({ target: g }) }
-    case 'goaldel': return setPlan({ goals: p.goals.filter((_, i) => i !== +v) })
-    case 'targetdel': return setPlan({ target: null })
+    case 'goaldel': closeSheet(); return setPlan({ goals: p.goals.filter((_, i) => i !== +v) })
+    case 'targetdel': closeSheet(); return setPlan({ target: null })
     case 'fi': return fiSheet()
     case 'fimult': pj.fiMult = +v; for (const b of el.parentNode.children) b.classList.toggle('on', b === el); return
     case 'fisave': { const m = parseNum($('pfim').value); if (!(m > 0)) return toast('Type your monthly expenses'); closeSheet(); return setPlan({ fi: { monthly: m, multiple: pj.fiMult || 30 } }) }

@@ -175,7 +175,7 @@ function applyFonts() {
 }
 
 // ---- shell: top bar, tabs, routing -----------------------------------------------------------------
-const TABS = [['feed', 'Feed', I.feed], ['holdings', 'Holdings', I.wallet], ['markets', 'Markets', I.markets], ['sectors', 'Sectors', I.sectors], ['settings', 'Settings', I.gear]]
+const TABS = [['feed', 'Feed', I.feed], ['holdings', 'Wealth', I.wallet], ['markets', 'Markets', I.markets], ['sectors', 'Sectors', I.sectors], ['settings', 'Settings', I.gear]]
 const searchBtn = `<button class="icon" data-push="search" aria-label="Search">${I.search}</button>`
 const TAB_IDS = TABS.map((t) => t[0])
 $('tabs').innerHTML = TABS.map(([id, label, ic]) => `<button data-tab="${id}">${ic}<span>${label}</span></button>`).join('')
@@ -234,7 +234,7 @@ function route() {
   else if (current.name === 'search') searchScreen()
   else if (current.name === 'reports') reportsScreen(arg)
   else if (current.name === 'projection') projectionScreen()
-  else if (current.name === 'holdings') holdingsScreen()
+  else if (current.name === 'holdings') { if (['pf', 'nw', 'goals'].includes(arg)) { hd.view = arg; store.set('holdings.view', arg) } holdingsScreen() }
   else if (current.name === 'settings') settingsScreen()
   else if (current.name === 'markets') marketsScreen()
   else feedScreen()
@@ -393,6 +393,7 @@ function marketsScreen() {
   setTop({ title: 'Stoklore', small: 'Markets', right: searchBtn + refreshBtn() })
   view.innerHTML = `<div class="cards">${MC_INDICES.map((x) => `<button class="icard" id="${cardId(x.code)}" data-push="index/${encodeURIComponent(x.code)}"><div class="n">${esc(x.name)}</div><div class="p">—</div><div class="c mute">…</div><canvas></canvas></button>`).join('')}</div>
     <div id="mwatch">${marketsWatchHtml()}</div>
+    <div id="mfilings">${filingsHtml()}</div>
     <div class="sec">Market breadth<span class="act mute">NSE · ET sectors</span></div><div class="panel" id="mbreadth"><div class="state">Loading…</div></div>
     <div class="sec">Movers<span class="act"><div class="seg">${[['gainers', 'Gainers'], ['losers', 'Losers']].map(([v, l]) => `<button data-act="mdir" data-v="${v}" class="${v === mk.dir ? 'on' : ''}">${l}</button>`).join('')}</div></span></div>
     <div class="chips">${[['all', 'All'], ['large', 'Large cap'], ['mid', 'Mid cap'], ['small', 'Small cap']].map(([v, l]) => `<button data-act="mcap" data-v="${v}" class="${v === mk.cap ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -429,6 +430,7 @@ function loadMarkets(force) {
     mk.stocks = allStocks(d.rows); mk.sum = sectorSummary(d.rows)
     if (tok === nav) { renderBreadth(); renderMovers(); repaintWatch() }
     if (portfolio().watch.length) priceWatch(force).then(() => { if (tok === nav) repaintWatch() })
+    resolveScr().then(() => loadFilings(force)).catch(() => {})
   }).catch((e) => { if (tok === nav && !mk.sum) { $('mbreadth').innerHTML = errState(`ET sectors: ${e.message}`); $('mmovers').innerHTML = '' } }).finally(done)
   loadIndices(force).finally(done)
 }
@@ -1281,7 +1283,7 @@ function fillCard(el) {
 // ---- Holdings: kept in portfolio.json on the phone (MainActivity / PortfolioJob), valued live --------------
 // The page owns portfolio.json; the background job reads it every 15 minutes for notifications and alerts
 // and keeps its own portfolio_state.json, which the page only reads (alert status, history).
-const hd = { view: store.get('holdings.view', 'pf') === 'nw' ? 'nw' : 'pf', pf: null, val: null, prices: new Map(), review: null, sort: store.get('holdings.sort', 'value:desc'), del: null, form: null, alert: null,
+const hd = { view: ['nw', 'goals'].includes(store.get('holdings.view', 'pf')) ? store.get('holdings.view', 'pf') : 'pf', pf: null, val: null, prices: new Map(), review: null, sort: store.get('holdings.sort', 'value:desc'), del: null, form: null, alert: null,
   sel: store.get('holdings.pf', 'all') } // the portfolio on screen: 'all' or a portfolio id
 const pfName = (id) => portfolio().portfolios.find((p) => p.id === id)?.name || 'My portfolio'
 const selPf = () => { const pf = portfolio(); if (hd.sel !== 'all' && !pf.portfolios.some((p) => p.id === hd.sel)) hd.sel = 'all'; return hd.sel }
@@ -1359,7 +1361,7 @@ async function priceHoldings(force) {
 }
 
 function holdingsScreen() {
-  setTop({ title: 'Holdings', small: 'On this phone only', right: `<button class="icon" data-push="search" aria-label="Search">${I.search}</button><button class="icon" data-h="add" aria-label="Add a stock">${I.plus}</button>${refreshBtn()}` })
+  setTop({ title: 'Wealth', small: 'On this phone only', right: `<button class="icon" data-push="search" aria-label="Search">${I.search}</button><button class="icon" data-h="add" aria-label="Add a stock">${I.plus}</button>${refreshBtn()}` })
   current.refresh = loadHoldings
   renderHoldings(); loadHoldings(); endIntro()
 }
@@ -1398,7 +1400,8 @@ async function loadFilings(force) {
   hdF.events = upcomingEvents(out, todayIST())
   const keep = hdF.events.slice(0, 100).map(({ sym, kind, d, title }) => ({ sym, kind, d, title }))
   if (JSON.stringify(keep) !== JSON.stringify(pf.events)) savePortfolio({ ...portfolio(), events: keep })
-  if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings()
+  if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() // the pending actions
+  if (current.name === 'markets' && $('mfilings')) $('mfilings').innerHTML = filingsHtml()
 }
 /** Screener's company id for each stock you hold or watch (its filings are keyed by it), once each. */
 let scrBusy = false
@@ -1429,15 +1432,6 @@ const filingsHtml = () => {
     ? hdF.list.map((f) => `<button class="li" data-ext="${esc(f.url)}" data-pkg=""><div class="grow"><div class="t1">${esc(f.sym)} · ${esc(f.kind)}</div>
       <div class="t2" style="white-space:normal">${esc(f.title)}${f.date ? ` · ${esc(new Date(f.date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }))}` : ''}</div></div><span class="chev">›</span></button>`).join('')
     : '<div class="state" style="padding:14px">No results, board meetings, dividends or similar filings lately.</div>'}</div>`
-}
-const watchHtml = () => {
-  const pf = portfolio()
-  if (!pf.watch.length) return `<div class="sec">Watchlist</div><div class="note">Tap ☆ on any stock's page to follow it - with price alerts and its filings below. Your watchlists (as many as you like) are on Markets.</div>`
-  return `<div class="sec">Watchlist<span class="act"><button class="pill" data-tab="markets">lists on Markets ›</button></span></div><div class="panel">${pf.watch.map((w) => {
-    const p = priceOf(w), pct = p?.price != null && p.prev ? (p.price / p.prev - 1) * 100 : null
-    return `<div class="li"><div class="grow" data-push="stock/${encodeURIComponent(w.sym)}"><div class="t1">${esc(w.sym)}</div><div class="t2">${esc(w.name)}</div></div>
-      <div class="r" data-push="stock/${encodeURIComponent(w.sym)}"><div class="b">${p?.price != null ? `₹${fmt(p.price)}` : '—'}</div><div class="t2">${pctSpan(pct)}</div></div><button class="pill" data-h="unwatch:${esc(w.sym)}">×</button></div>`
-  }).join('')}</div>`
 }
 function toggleWatch(sym, name, et) {
   const pf = portfolio(), on = pf.watch.some((w) => w.sym === sym)
@@ -1481,7 +1475,7 @@ function pfManage() {
 }
 /** Holdings has two views, always one tap apart: the portfolio (stocks and funds, live) and net worth
  *  (that plus everything else you own, minus loans). */
-const hviewSeg = () => `<div class="btnrow" style="padding-top:10px"><div class="seg full">${[['pf', 'Portfolio'], ['nw', 'Net worth']].map(([k, l]) =>
+const hviewSeg = () => `<div class="btnrow" style="padding-top:10px"><div class="seg full">${[['pf', 'Portfolio'], ['nw', 'Net worth'], ['goals', 'Goals']].map(([k, l]) =>
   `<button data-h="hview:${k}" class="${(hd.view || 'pf') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`
 function renderHoldings() {
   if (current.name !== 'holdings') return
@@ -1492,6 +1486,11 @@ function renderHoldings() {
     view.innerHTML = `${pf.portfolios.length > 1 ? pfBar() : ''}${hviewSeg()}${networthHtml()}`
     return window.scrollTo(0, top)
   }
+  if (hd.view === 'goals') {
+    setSmall('Goals · on this phone only')
+    view.innerHTML = `${hviewSeg()}${goalsHtml()}`
+    return window.scrollTo(0, top)
+  }
   setSmall(pf.holdings.length ? `${selPf() === 'all' ? `${pf.holdings.length} holdings` : esc(pfName(hd.sel))} · on this phone only` : 'On this phone only')
   if (!pf.holdings.length) {
     view.innerHTML = `${hviewSeg()}<div class="panel" style="padding:14px"><div class="fname">Your holdings, live</div>
@@ -1500,7 +1499,6 @@ function renderHoldings() {
       <button class="go" data-h="paste">Paste rows<span>"TCS 10 3450"</span></button><button class="go" data-h="cas">Import CAS PDF<span>password-protected, read on the phone</span></button>
       <button class="go" data-r="broker">Sync from Dhan<span>your own API token</span></button>
       <button class="go" data-h="restore">Restore a backup<span>Stoklore .json</span></button><button class="go" data-act="bk-pick">Restore from backup folder<span>after a reinstall</span></button></div></div>
-      ${watchHtml()}${filingsHtml()}
       <div class="note">CAS: the consolidated account statement from CDSL, NSDL, CAMS or KFintech - every stock, ETF and fund across your brokers. It's opened on this phone with its password (usually your PAN); neither is kept. CSV: any broker's holdings export works when it has a symbol (or name) column and a quantity column; the average / buy price column is used when there. Zerodha: Console → Portfolio → Holdings → Download → CSV. Groww, Dhan, Upstox: Holdings → Download. Excel files: save as CSV first.</div>`
     return window.scrollTo(0, 0)
   }
@@ -1513,7 +1511,6 @@ function renderHoldings() {
   const alloc = [...bySector].sort((a, b) => b[1] - a[1]), allocTop = alloc.slice(0, 7)
   if (alloc.length > 7) allocTop.push(['Other', alloc.slice(7).reduce((s, x) => s + x[1], 0)])
   const palette = [T.accent, T.up, T.warning, T.down, T['muted-foreground'], T.foreground, T.border, T.input]
-  const notify = pf.notify, perm = window.Native ? Native.notifyState() : 'off', astate = st.alerts || {}
   view.innerHTML = `${multi ? pfBar() : ''}${!mine.length ? `<div class="panel" style="margin-top:10px;padding:14px"><div class="t1">Nothing in ${esc(pfName(hd.sel))} yet</div>
       <div class="links fl" style="margin-top:10px"><button class="go primary" data-h="add">Add a stock</button><button class="go" data-h="upload">Upload CSV / Excel</button><button class="go" data-h="paste">Paste rows</button><button class="go" data-h="cas">Import CAS PDF</button></div></div>` : ''}
     ${hviewSeg()}
@@ -1522,7 +1519,9 @@ function renderHoldings() {
       <div class="fbig">${t ? inr(t.value) : '…'}</div>
       <div class="kv">${kvHtml([['Today', t ? `<span class="${pctClass(t.day)}">${sinr(t.day)} (${pctText(t.dayPct)})</span>` : '…'],
         ['P&L', t ? `<span class="${pctClass(t.pnl)}">${sinr(t.pnl)} (${pctText(t.pnlPct)})</span>` : '…'],
-        ['Invested', t ? inr(t.invested) : '…'], ['Holdings', mine.length]])}</div></div>
+        ['Invested', t ? inr(t.invested) : '…'], ['Holdings', mine.length]])}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button class="pill" data-h="alerts">🔔 ${pf.alerts.length ? `${pf.alerts.length} alert${pf.alerts.length > 1 ? 's' : ''}` : 'Add an alert'}</button>
+        ${pf.imported && Date.now() - pf.imported > 35 * 864e5 ? `<button class="pill" data-h="cas">Re-import · last ${ago(pf.imported)}</button>` : ''}</div></div>
     ${multi ? '' : `<div class="note" style="padding:6px 10px 0">Keep family's or a strategy's holdings apart: <button class="pill" data-h="pfmanage">add a portfolio</button></div>`}
     ${ups.length || downs.length ? `<div class="sec">Today's movers</div><div class="panel">${[...ups, ...downs].map((r) => `<button class="li" ${r.kind === 'mf' ? `data-h="hold:${esc(r.id)}"` : `data-push="stock/${encodeURIComponent(r.sym)}"`}><div class="grow"><div class="t1">${esc(r.sym)}</div><div class="t2">${pctSpan(r.dayPct)}</div></div><div class="r ${pctClass(r.day)} b">${sinr(r.day)}</div></button>`).join('')}</div>` : ''}
     ${allocTop.length && t?.value ? `<div class="sec">By sector</div><div class="panel" style="padding:10px"><div class="breadthbar" style="height:12px;margin:0">${allocTop.map(([, x], i) => `<div style="width:${(x / t.value) * 100}%;background:${palette[i % palette.length]}"></div>`).join('')}</div>
@@ -1535,29 +1534,7 @@ function renderHoldings() {
         <div class="r"><div class="b">${r.value != null ? inr(r.value) : '—'}</div><div class="t2">${r.pnl != null ? `<span class="${pctClass(r.pnl)}">${sinr(r.pnl)}</span>` : ''}${r.dayPct != null ? ` · ${pctSpan(r.dayPct)}` : ''}</div></div></button>`
     }).join('')}</div>
     <div class="btnrow"><button class="btn" data-push="reports">Reports<span class="mute"> · returns, tax, dividends</span></button></div>
-    ${pendingHtml()}${watchHtml()}${filingsHtml()}
-    <div class="sec">Alerts<span class="act">${pf.alerts.length ? '<button class="pill" data-h="atest">test</button>' : ''}<button class="pill" data-h="alert">+ add</button></span></div>
-    <div class="panel">${pf.alerts.length ? pf.alerts.map((a) => `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(ALERT_TEXT(a))}</div><div class="t2">${alertStatus(a, astate[a.id])} · ${a.repeat ? 'every time' : 'once'}</div></div><button class="pill" data-h="adel:${esc(a.id)}">remove</button></div>`).join('')
-      : '<div class="state" style="padding:16px">No alerts. Add one: "tell me if my holdings fall to ₹1,08,000", "TCS crosses ₹3,500", "Nifty BeES leaves ₹260–₹290", "any stock down 5% today".</div>'}</div>
-    ${pf.alerts.length ? checkNote(st) : ''}
-    ${(st.log || []).length ? `<div class="note" style="padding-top:6px">Last alert: ${esc(maskMsg(st.log.at(-1).msg, hidden()))} (${ago(st.log.at(-1).t)})</div>` : ''}
-    <div class="sec">Notifications</div>
-    <div class="btnrow"><div class="seg full">${NOTIFY.map(([k, l]) => `<button data-h="notify:${k}" class="${notify === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="panel"><div class="li"><div class="grow"><div class="t1">${perm === 'on' ? 'Notifications are on' : 'Notifications are off for Stoklore'}</div>
-      <div class="t2">${notify === 'off' ? 'Only alerts will notify you' : 'Open (09:20), ' + (notify === 'hourly' ? 'every hour, ' : notify === '2h' ? 'every 2 hours, ' : '') + 'close (15:35), trading days'}</div></div>
-      ${perm === 'on' ? '' : '<button class="pill" data-h="perm">allow</button>'}</div>
-      <div class="li"><div class="grow"><div class="t1">Filings &amp; results alerts</div><div class="t2" style="white-space:normal">Results, board meetings, dividends, splits… for stocks you hold or watch, checked every 2 hours</div></div>
-      <button class="pill" data-h="filings">${pf.filings ? 'on' : 'off'}</button></div></div>
-    <div class="sec">Check-ins<span class="act mute">1 a day, 3 a week at most</span></div>
-    <div class="panel">${NUDGES.map(([k, l, d]) => `<div class="li"><div class="grow"><div class="t1">${l}</div><div class="t2" style="white-space:normal">${d}</div></div>
-      <button class="pill" data-h="nudge:${k}">${pf.nudges[k] ? 'on' : 'off'}</button></div>`).join('')}</div>
-    <div class="btnrow" style="padding-top:8px"><button class="btn" data-h="now">Send one now</button><button class="btn" data-h="battery">Run on time</button></div>
-    <div class="note">Android checks every 15 minutes at best and can run late when the phone is idle; "Run on time" opens battery settings - set Stoklore to Unrestricted. Alerts are a nudge to look, not a stop-loss.</div>
-    <div class="sec">Manage</div>
-    ${pf.imported && Date.now() - pf.imported > 35 * 864e5 ? `<div class="note" style="padding-top:0">Last import ${ago(pf.imported)}: re-import your CAS (or broker file) to pick up new buys, sales and bonus shares - the review shows exactly what changed.</div>` : ''}
-    <div class="btnrow"><button class="btn" data-h="upload">Upload CSV / Excel</button><button class="btn" data-h="paste">Paste rows</button></div>
-    <div class="btnrow"><button class="btn" data-h="cas">Import CAS PDF</button><button class="btn" data-r="broker">Sync from Dhan</button></div>
-    <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="clear">${hd.del === 'all' ? 'Tap again: delete' : selPf() === 'all' ? 'Delete all' : `Delete all in ${esc(pfName(hd.sel))}`}</button></div>`
+    ${pendingHtml()}`
   window.scrollTo(0, top)
 }
 
@@ -1759,6 +1736,7 @@ function noRows(text, from, why) {
 }
 async function reviewRows(rows, from, skipped = 0) {
   closeSheet()
+  if (current.name !== 'holdings') { navDir = 'tab'; location.replace('#/holdings/pf') } // imports start in Settings → Data; the review lives on Wealth
   const into = selPf() === 'all' ? 'main' : hd.sel
   hd.review = { from, skipped, pf: into, mode: inPortfolio(portfolio().holdings, into).length ? 'add' : 'replace', rows: rows.map((r, i) => ({ ...r, i, status: 'wait' })) }
   renderReview()
@@ -2138,7 +2116,7 @@ function eraseAll() {
 }
 
 window.onLockState = () => renderSettings()
-window.onNotifyState = () => { if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() }
+window.onNotifyState = () => { if (current.name === 'settings') renderSettings(); else if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() }
 window.onCheckNow = (r) => toast(r === 'ok' ? 'Sent - check your notifications' : `Not sent: ${r}`)
 window.onAlertsChecked = () => { if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings() }
 /** "Test my alerts": what each alert did over the dummy swing (-15% .. +15%), in a sheet. */
@@ -2156,6 +2134,43 @@ window.onTestAlerts = (json) => {
     }).join('')}</div><div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
   $('sheet').classList.add('on', 'big')
 }
+
+/** Alerts, in a sheet from the 🔔 button on the portfolio summary. */
+function alertsSheet() {
+  const pf = portfolio(), st = jobState(), astate = st.alerts || {}
+  $('sheet').innerHTML = `<h3>Alerts<span style="float:right">${pf.alerts.length ? '<button class="pill" data-h="atest">test</button>' : ''}<button class="pill" data-h="alert">+ add</button></span></h3>
+    <div class="panel" style="margin:8px 0">${pf.alerts.length ? pf.alerts.map((a) => `<div class="li"><div class="grow"><div class="t1" style="white-space:normal">${esc(ALERT_TEXT(a))}</div><div class="t2">${alertStatus(a, astate[a.id])} · ${a.repeat ? 'every time' : 'once'}</div></div><button class="pill" data-h="adel:${esc(a.id)}">remove</button></div>`).join('')
+      : '<div class="state" style="padding:16px">No alerts. Add one: "tell me if my holdings fall to ₹1,08,000", "TCS crosses ₹3,500", "Nifty BeES leaves ₹260–₹290", "any stock down 5% today".</div>'}</div>
+    ${pf.alerts.length ? checkNote(st) : ''}
+    ${(st.log || []).length ? `<div class="note" style="padding-top:6px">Last alert: ${esc(maskMsg(st.log.at(-1).msg, hidden()))} (${ago(st.log.at(-1).t)})</div>` : ''}
+    <div class="note">How often you hear about your holdings, filings and check-ins: Settings → Notifications.</div>
+    <div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+/** Settings → Notifications: holdings summaries, filings, check-ins (moved off the Wealth tab). */
+function notifySettingsHtml() {
+  const pf = portfolio(), notify = pf.notify, perm = window.Native ? Native.notifyState() : 'off'
+  return `<div class="sec" id="set-notify">Notifications</div>
+    <div class="fxh setpad">Holdings updates</div>
+    <div class="btnrow" style="padding-top:6px"><div class="seg full">${NOTIFY.map(([k, l]) => `<button data-h="notify:${k}" class="${notify === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div class="panel"><div class="li"><div class="grow"><div class="t1">${perm === 'on' ? 'Notifications are on' : 'Notifications are off for Stoklore'}</div>
+      <div class="t2">${notify === 'off' ? 'Only alerts will notify you' : 'Open (09:20), ' + (notify === 'hourly' ? 'every hour, ' : notify === '2h' ? 'every 2 hours, ' : '') + 'close (15:35), trading days'}</div></div>
+      ${perm === 'on' ? '' : '<button class="pill" data-h="perm">allow</button>'}</div>
+      <div class="li"><div class="grow"><div class="t1">Filings &amp; results alerts</div><div class="t2" style="white-space:normal">Results, board meetings, dividends, splits… for stocks you hold or watch, checked every 2 hours</div></div>
+      <button class="pill" data-h="filings">${pf.filings ? 'on' : 'off'}</button></div></div>
+    <div class="fxh setpad">Check-ins<span class="mute"> · 1 a day, 3 a week at most</span></div>
+    <div class="panel">${NUDGES.map(([k, l, d]) => `<div class="li"><div class="grow"><div class="t1">${l}</div><div class="t2" style="white-space:normal">${d}</div></div>
+      <button class="pill" data-h="nudge:${k}">${pf.nudges[k] ? 'on' : 'off'}</button></div>`).join('')}</div>
+    <div class="btnrow" style="padding-top:8px"><button class="btn" data-h="now">Send one now</button><button class="btn" data-h="battery">Run on time</button></div>
+    <div class="note">Android checks every 15 minutes at best and can run late when the phone is idle; "Run on time" opens battery settings - set Stoklore to Unrestricted. Alerts are a nudge to look, not a stop-loss. Price alerts themselves: the 🔔 button on Wealth → Portfolio.</div>`
+}
+/** Settings → Data: importing holdings and deleting them (moved off the Wealth tab). */
+const holdingsDataHtml = () => `<div class="fxh setpad">Holdings</div>
+    <div class="btnrow" style="padding-top:6px"><button class="btn" data-h="upload">Upload CSV / Excel</button><button class="btn" data-h="paste">Paste rows</button></div>
+    <div class="btnrow"><button class="btn" data-h="cas">Import CAS PDF</button><button class="btn" data-r="broker">Sync from Dhan</button></div>
+    ${portfolio().holdings.length ? `<div class="btnrow"><button class="btn" data-h="clear" style="color:var(--down)">${hd.del === 'all' ? 'Tap again: delete all holdings' : 'Delete all holdings'}</button></div>` : ''}`
+/** Re-draw after a data-h tap on whichever screen shows it (Wealth, or Settings for notifications / data). */
+const reHold = () => current.name === 'settings' ? renderSettings() : renderHoldings()
 
 /** Every data-h tap (Holdings screen and its cards). */
 function holdTap(el) {
@@ -2188,19 +2203,18 @@ function holdTap(el) {
     case 'cas': return pickFile('.pdf,application/pdf', (buf, name) => importBytes(new Uint8Array(buf), name), true)
     case 'casopen': return casOpen($('caspw').value)
     case 'cascancel': casFile = null; return closeSheet()
-    case 'unwatch': toggleWatch(v); return renderHoldings()
-    case 'filings': savePortfolio({ ...pf, filings: !pf.filings }); return renderHoldings()
-    case 'nudge': savePortfolio({ ...pf, nudges: { ...pf.nudges, [v]: !pf.nudges[v] } }); return renderHoldings()
+    case 'filings': savePortfolio({ ...pf, filings: !pf.filings }); return reHold()
+    case 'nudge': savePortfolio({ ...pf, nudges: { ...pf.nudges, [v]: !pf.nudges[v] } }); return reHold()
     case 'hold': return holdSheet(v)
     case 'del':
       if (hd.del !== v) { hd.del = v; const b = $('hdel'); if (b) b.innerHTML = 'Tap again to delete<span>can\'t be undone</span>'; return }
       savePortfolio({ ...pf, holdings: pf.holdings.filter((h) => h.id !== v), alerts: pf.alerts.filter((a) => !a.sym || a.sym !== pf.holdings.find((h) => h.id === v)?.sym) })
       hd.del = null; closeSheet(); return renderHoldings()
     case 'clear': {
-      if (hd.del !== 'all') { hd.del = 'all'; return renderHoldings() }
+      if (hd.del !== 'all') { hd.del = 'all'; return reHold() }
       hd.del = null
-      const keep = selPf() === 'all' ? [] : pf.holdings.filter((h) => h.pf !== hd.sel)
-      savePortfolio({ ...pf, holdings: keep, alerts: keep.length ? pf.alerts : [] }); hd.val = null; loadHoldings(); return renderHoldings()
+      const keep = [] // Settings → Data: every portfolio
+      savePortfolio({ ...pf, holdings: keep, alerts: keep.length ? pf.alerts : [] }); hd.val = null; if (current.name === 'holdings') loadHoldings(); return reHold()
     }
     case 'hview': hd.view = v; store.set('holdings.view', v); window.scrollTo(0, 0); return renderHoldings()
     case 'pfsel': hd.sel = v; store.set('holdings.pf', v); return renderHoldings()
@@ -2235,6 +2249,7 @@ function holdTap(el) {
     case 'rdrop': { const r = hd.review.rows[+v]; r.status = r.status === 'drop' ? (r.sym ? 'ok' : 'pick') : 'drop'; return renderReview() }
     case 'rcancel': hd.review = null; return renderHoldings()
     case 'rsave': return saveReview()
+    case 'alerts': return alertsSheet()
     case 'alert': hd.alert = null; return alertSheet()
     case 'akind': if (MARKET_KINDS.has(v)) hd.alert.sym = null; hd.alert.kind = v; hd.alert.value = null; hd.alert.value2 = null; hd.alert.mode = hd.alert.mode || 'below'; return alertSheet()
     case 'amode': hd.alert.mode = v; hd.alert.value = null; hd.alert.value2 = null; return alertSheet()
@@ -2244,9 +2259,9 @@ function holdTap(el) {
     case 'asym': hd.alert.sym = v || null; hd.alert.value = null; return alertSheet()
     case 'arep': hd.alert.repeat = v === '1'; hd.alert.value = $('aval') ? parseNum($('aval').value) : null; if ($('aval2')) hd.alert.value2 = parseNum($('aval2').value); return alertSheet()
     case 'asave': return saveAlert()
-    case 'adel': savePortfolio({ ...pf, alerts: pf.alerts.filter((a) => a.id !== v) }); return renderHoldings()
+    case 'adel': savePortfolio({ ...pf, alerts: pf.alerts.filter((a) => a.id !== v) }); renderHoldings(); return alertsSheet()
     case 'notify':
-      savePortfolio({ ...pf, notify: v }); renderHoldings()
+      savePortfolio({ ...pf, notify: v }); reHold()
       if (v !== 'off' && window.Native && Native.notifyState() !== 'on') Native.requestNotify()
       return
     case 'perm': return window.Native?.requestNotify()
@@ -2332,6 +2347,7 @@ function renderSettings() {
       <button class="pill" data-act="tpl-use" data-v="${esc(t.id)}">use</button>${t.builtin ? '' : `<button class="pill" data-act="tpl-del" data-v="${esc(t.id)}">remove</button>`}</div>`).join('')}</div>
     <div class="note" style="padding-top:6px">Save your own from the Feed's filter (funnel) - "Save these choices as a template". ★ = yours.</div>
 
+    ${notifySettingsHtml()}
     <div class="sec" id="set-privacy">Privacy &amp; widgets</div>
     <div class="panel"><button class="li" data-act="pv-leaves"><div class="grow"><div class="t1">What leaves this phone</div>
       <div class="t2" style="white-space:normal">Every site Stoklore can talk to, why, and exactly what it sends. No account, no tracking, open source.</div></div><span class="chev">›</span></button>
@@ -2348,6 +2364,8 @@ function renderSettings() {
     <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %) and <b>Recent alerts</b>. They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
 
     <div class="sec" id="set-data">Data</div>
+    ${holdingsDataHtml()}
+    <div class="fxh setpad">Backup</div>
     <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="restore">Restore backup</button></div>
     <div class="note" style="padding-bottom:8px">One .json file with your holdings, alerts and every setting here - keep it in Drive or send it to yourself, and restore it on a new phone.</div>
     ${window.Native?.pickBackupFolder ? (() => {

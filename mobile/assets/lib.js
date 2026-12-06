@@ -1583,17 +1583,29 @@ function cleanPlan(p) {
   const num = (v, lo, hi, d) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi ? v : d
   const ret = {}
   for (const [c, , m, v] of PROJ_CLASSES) { const x = p.returns?.[c]; ret[c] = Array.isArray(x) ? [num(x[0], -20, 40, m), num(x[1], 0, 80, v)] : [m, v] }
+  // dates are real dates (`on`, YYYY-MM-DD) - a soft deadline: the Goals card warns as it nears or passes, nothing
+  // stops. `by` (its year) and `year` (whole years from now, what the yearly engine counts in) follow from it, so a goal
+  // doesn't drift as time passes. Older plans: `by` (a year) becomes 31 Dec of it; before that, `year` counted from now.
+  const today = new Date(Date.now() + 19800e3).toISOString().slice(0, 10), nowY = +today.slice(0, 4)
+  const when = (o, d) => {
+    const okOn = /^\d{4}-\d{2}-\d{2}$/.test(o?.on || '') && !Number.isNaN(Date.parse(o.on)) && Math.abs(+o.on.slice(0, 4) - nowY) <= 60
+    const by = Number.isInteger(o?.by) && o.by >= nowY - 50 && o.by <= nowY + 60 ? o.by : nowY + Math.round(num(o?.year, 1, 50, d))
+    const on = okOn ? o.on : `${by}-12-31`
+    return { on, by: +on.slice(0, 4), year: Math.max(1, Math.min(50, Math.round((Date.parse(on) - Date.parse(today)) / (365.25 * 864e5)))) }
+  }
+  // `from`: what pays for it - net worth item ids and 'pf:<portfolio id>'; empty = everything not earmarked
+  const from = (a) => (Array.isArray(a) ? a : []).filter((x) => typeof x === 'string' && x && x.length <= 40).filter((x, i, all) => all.indexOf(x) === i).slice(0, 50)
   const goals = (Array.isArray(p.goals) ? p.goals : []).filter((g) => g && typeof g.name === 'string' && g.name.trim()).slice(0, 12)
-    .map((g) => ({ name: g.name.trim().slice(0, 40), amount: num(g.amount, 1, 1e12, 0), year: Math.round(num(g.year, 1, 50, 5)), spend: g.spend !== false })).filter((g) => g.amount > 0)
+    .map((g) => ({ name: g.name.trim().slice(0, 40), amount: num(g.amount, 1, 1e12, 0), ...when(g, 5), spend: g.spend !== false, from: from(g.from) })).filter((g) => g.amount > 0)
   return {
     years: Math.round(num(p.years, 1, 50, 20)), inflation: num(p.inflation, 0, 20, 6), stepUp: num(p.stepUp, 0, 50, 10),
     mode: ['fixed', 'bands', 'crash'].includes(p.mode) ? p.mode : 'bands', crash: CRASHES[p.crash] ? p.crash : 'gfc2008', crashYear: Math.round(num(p.crashYear, 1, 50, 1)),
     flow: ['none', 'sip', 'cashflow'].includes(p.flow) ? p.flow : 'sip', sip: num(p.sip, 0, 1e9, 0), income: num(p.income, 0, 1e9, 0), expenses: num(p.expenses, 0, 1e9, 0),
     incomeGrowth: num(p.incomeGrowth, -20, 50, 8), expenseGrowth: num(p.expenseGrowth, -20, 50, 6), investShare: num(p.investShare, 0, 100, 70), freedEmi: p.freedEmi !== false,
     returns: ret, real: p.real !== false,
-    retire: p.retire && typeof p.retire === 'object' ? { year: Math.round(num(p.retire.year, 1, 50, 20)), monthly: num(p.retire.monthly, 0, 1e9, 0) } : null,
+    retire: p.retire && typeof p.retire === 'object' ? { ...when(p.retire, 20), monthly: num(p.retire.monthly, 0, 1e9, 0) } : null,
     fi: p.fi && typeof p.fi === 'object' ? { monthly: num(p.fi.monthly, 0, 1e9, 0), multiple: num(p.fi.multiple, 10, 60, 25) } : null,
-    goals, target: p.target && typeof p.target === 'object' && num(p.target.amount, 1, 1e12, 0) > 0 ? { amount: p.target.amount, year: Math.round(num(p.target.year, 1, 50, 10)) } : null,
+    goals, target: p.target && typeof p.target === 'object' && num(p.target.amount, 1, 1e12, 0) > 0 ? { amount: p.target.amount, ...when(p.target, 10) } : null,
   }
 }
 

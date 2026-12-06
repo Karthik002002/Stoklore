@@ -40,10 +40,10 @@ Setup, every feature, the stack, the CLI and the CI pipeline are in **[docs/WEB.
 
 A WebView app that reads public market feeds straight from the phone. It has no login and no backend.
 - **Market screens:** a swipeable market feed, Markets with named watchlists, sectors, and stock and index screens.
-- **Holdings:** imported from a CAS PDF, CSV or broker sync, with price, portfolio and filings alerts plus home-screen widgets.
+- **Wealth:** Portfolio, Net worth and Goals in one tab. Holdings come in from a CAS PDF, CSV or broker sync, with price, portfolio and filings alerts plus home-screen widgets.
 - **Net worth:** EPF, PPF, NPS, FDs, gold, property and loans, with monthly contribution reminders.
 - **Tax:** an ITR capital-gains report (Schedule 112A, with grandfathering).
-- **Projection:** a Monte Carlo projection for your goals.
+- **Goals:** one card per goal with progress, milestones, the chance by its year and the SIP it needs; earmark what pays for each. A Monte Carlo projection behind it.
 - **Check-ins:** goal milestones, monthly net worth, a weekly recap, and the March tax check.
 - **Privacy:** an app lock, encrypted backups, hide-amounts switches, and a "What leaves this phone" screen.
 

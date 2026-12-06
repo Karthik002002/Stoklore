@@ -99,8 +99,8 @@
   .li .r .t2 { text-align: right; }
   .li.busy { opacity: .55; }
   .chev { color: var(--muted-foreground); }
-  .kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0; }
-  .kv div { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .kv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; }
+  .kv div { padding: 8px 10px; min-width: 0; overflow-wrap: anywhere; border-bottom: 1px solid var(--border); }
   .kv div:nth-child(odd) { border-right: 1px solid var(--border); }
   .kv span { display: block; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-foreground); }
   .chips { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; }
@@ -318,7 +318,7 @@
   .sigglass .rule { height: 1px; width: 62%; margin: 11px auto 8px; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--foreground) 45%, transparent), transparent); }
   .sigglass .brand { font: 500 10px ui-monospace, "JetBrains Mono", monospace; letter-spacing: .42em; padding-left: .42em; color: var(--muted-foreground); }
   /* ---- holdings ---- */
-  .hsum { padding: 12px; display: grid; gap: 6px; margin-top: 10px; }
+  .hsum { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 10px; }
   .hsum .kv { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-top: 4px; }
   .hsum .kv div:nth-last-child(-n+2) { border-bottom: 0; }
   .hin { width: 100%; margin-top: 6px; display: block; }

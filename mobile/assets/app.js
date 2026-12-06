@@ -1310,6 +1310,7 @@ function portfolio() {
 }
 function savePortfolio(pf) {
   hd.pf = cleanPortfolio(pf)
+  hd.pf.engage = engageOf(hd.pf)
   hd.val = hd.val ? valuePortfolio(hd.pf.holdings, priceOf) : null // revalue from the prices already loaded
   const text = JSON.stringify(hd.pf)
   // Native.savePortfolio answers "" when saved, else why not (an older build answered true / false)
@@ -1321,6 +1322,16 @@ function savePortfolio(pf) {
   if (err) toast(`Could not save on the phone: ${err}`)
   else autoBackup(3000)
   return !err
+}
+/** The job's check-in inputs: net worth outside holdings (all portfolios, gold at its entered value) and up to 5
+ *  balances not updated for 4 months. */
+function engageOf(pf) {
+  const n = netWorth([], pf.assets, todayIST(), null)
+  return { ...pf.engage, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5) }
+}
+/** Once a day (at start, or back from the background on a new day): tells the job the app was opened. */
+function markOpened() {
+  try { const pf = portfolio(); if (pf.engage.opened !== todayIST()) savePortfolio({ ...pf, engage: { ...pf.engage, opened: todayIST() } }) } catch {}
 }
 const jobState = () => { try { return JSON.parse(window.Native?.readFile('portfolio_state.json') || '{}') } catch { return {} } }
 /** Live { price, prev, sector } for a holding: ET's sector feed when it carries the company, else the last
@@ -1537,6 +1548,9 @@ function renderHoldings() {
       ${perm === 'on' ? '' : '<button class="pill" data-h="perm">allow</button>'}</div>
       <div class="li"><div class="grow"><div class="t1">Filings &amp; results alerts</div><div class="t2" style="white-space:normal">Results, board meetings, dividends, splits… for stocks you hold or watch, checked every 2 hours</div></div>
       <button class="pill" data-h="filings">${pf.filings ? 'on' : 'off'}</button></div></div>
+    <div class="sec">Check-ins<span class="act mute">1 a day, 3 a week at most</span></div>
+    <div class="panel">${NUDGES.map(([k, l, d]) => `<div class="li"><div class="grow"><div class="t1">${l}</div><div class="t2" style="white-space:normal">${d}</div></div>
+      <button class="pill" data-h="nudge:${k}">${pf.nudges[k] ? 'on' : 'off'}</button></div>`).join('')}</div>
     <div class="btnrow" style="padding-top:8px"><button class="btn" data-h="now">Send one now</button><button class="btn" data-h="battery">Run on time</button></div>
     <div class="note">Android checks every 15 minutes at best and can run late when the phone is idle; "Run on time" opens battery settings - set Stoklore to Unrestricted. Alerts are a nudge to look, not a stop-loss.</div>
     <div class="sec">Manage</div>
@@ -2176,6 +2190,7 @@ function holdTap(el) {
     case 'cascancel': casFile = null; return closeSheet()
     case 'unwatch': toggleWatch(v); return renderHoldings()
     case 'filings': savePortfolio({ ...pf, filings: !pf.filings }); return renderHoldings()
+    case 'nudge': savePortfolio({ ...pf, nudges: { ...pf.nudges, [v]: !pf.nudges[v] } }); return renderHoldings()
     case 'hold': return holdSheet(v)
     case 'del':
       if (hd.del !== v) { hd.del = v; const b = $('hdel'); if (b) b.innerHTML = 'Tap again to delete<span>can\'t be undone</span>'; return }
@@ -2604,6 +2619,7 @@ function startAutoRefresh() {
 }
 startAutoRefresh()
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) markOpened()
   if (!document.hidden && current.refresh && Date.now() - current.at > 60e3) { current.at = Date.now(); current.refresh(true, true) }
 })
 
@@ -2619,6 +2635,7 @@ if (!location.hash) {
   lastTab = TAB_IDS.includes(tab) ? tab : 'feed'
 }
 route()
+markOpened()
 // a newer release on GitHub? checked at most every 12 hours (the background job also checks daily and notifies)
 try {
   if (!playBuild() && portfolio().updates && Date.now() - +store.get('update.checked', '0') > 12 * 3600e3) setTimeout(() => { if (!sheetOn()) checkUpdate(false) }, 5000)

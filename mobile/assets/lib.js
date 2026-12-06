@@ -711,6 +711,16 @@ function levelAlertOk(a) {
   return ok(a.value2) && a.value2 !== a.value && (m[2] === '%' || a.value2 > 0)
 }
 const NOTIFY = [['off', 'Off'], ['openclose', 'Open & close'], ['2h', 'Every 2 hours'], ['hourly', 'Every hour']]
+/** Check-in notifications from the background job, one switch each (all on). The job sends at most one a day
+ *  and three a week, 10:00-20:30 only; holding alerts, filings and summaries don't count against that. */
+const NUDGES = [
+  ['goal', 'Goal milestones', 'Net worth passes 25, 50, 75 and 100% of your target or financial-independence number'],
+  ['month', 'Monthly net worth', 'Early each month: where net worth ended last month, and the change'],
+  ['week', 'Weekly recap', 'Sunday evening: how your holdings did this week'],
+  ['stale', 'Balances to update', 'Mid-month, when EPF, PPF, bank and other balances are 4+ months old'],
+  ['tax', 'Year-end tax check', 'Mid-March: gains to book under the yearly exemption, losses to set off, before 31 March'],
+  ['away', 'While you\'re away', 'One reminder after 2 weeks without opening the app, one more after a month'],
+]
 const SYM_RE = /^[A-Z0-9&.\-]{1,20}$/
 /** A holding's lots from a file: dated or not, quantity above 0, price 0 or more (or unknown); 200 at most.
  *  null when there are fewer than two (the holding's own qty / avg / date say it all then). */
@@ -788,7 +798,12 @@ function cleanPortfolio(o) {
   const fmv = Object.fromEntries(Object.entries(o?.fmv && typeof o.fmv === 'object' ? o.fmv : {}).filter(([k, v]) => SYM_RE.test(k) && ok(v) && v > 0).slice(0, 500))
   // where each value came from: 'bse' (the bundled 31 Jan 2018 table), 'feed' (price feed, split / bonus adjusted), 'typed'
   const fmvSrc = Object.fromEntries(Object.entries(o?.fmvSrc && typeof o.fmvSrc === 'object' ? o.fmvSrc : {}).filter(([k, v]) => k in fmv && ['bse', 'feed', 'typed'].includes(v)))
-  return { v: 1, hide: o?.hide === true, hideNw: o?.hideNw === true, plan: cleanPlan(o?.plan), watchlists, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false }
+  return { v: 1, hide: o?.hide === true, hideNw: o?.hideNw === true, plan: cleanPlan(o?.plan), watchlists, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false,
+    nudges: Object.fromEntries(NUDGES.map(([k]) => [k, o?.nudges?.[k] !== false])),
+    // what the job needs for the check-ins, written by the page: the day the app was last opened, net worth
+    // outside holdings (the job adds its live holdings value) and the balances due for an update
+    engage: { opened: date(o?.engage?.opened) || null, rest: ok(o?.engage?.rest) ? Math.round(o.engage.rest) : null,
+      stale: (Array.isArray(o?.engage?.stale) ? o.engage.stale : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 5) } }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only

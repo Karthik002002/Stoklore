@@ -81,6 +81,25 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
     (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
     lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
 
+  **Check-ins** (Holdings → Notifications → Check-ins, one switch each, `nudges` in portfolio.json): notifications
+  that bring you back, sent by the job between 10:00 and 20:30, **one a day and three a week at most**
+  (`Portfolio.nudgeRoom`). On days when more than one is due, the first in this list goes out. Each one opens the screen it's about, on the "Goals & check-ins" channel:
+  1. **Goal milestones** — net worth passes 25 / 50 / 75 / 100% of the Projection target or the FI number (`Portfolio.milestone`) → Projection.
+  2. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
+     month-end history, `nwHist`) → Net worth.
+  3. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
+  4. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
+  5. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
+  6. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
+
+  Net worth in a check-in = the job's live holdings value + `engage.rest` (everything else minus loans), which the page
+  writes on every save. Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide
+  switch, and holdings figures follow the portfolio one. Why it's capped and why each one has its own switch: generic daily
+  pushes drive opt-outs, while relevant, event-based ones with a deep link keep people
+  ([fintech push practice](https://www.plotline.so/blog/push-notification-best-practices-fintech-apps),
+  [an Indian broker's opt-outs](https://productgrowth.in/resources/playbooks/retention/event-based-push/),
+  [opt-out survey](https://www.braze.com/blog/opt-out-of-push-notifications-why-users-do-it/)).
+
   The import review shows the diff against the portfolio (`importDiff`). A re-import nudge appears after 35 days
   (`imported`).
   **Projection** (`assets/projection.js`, engine `projectPlan` in `lib.js`, `#/projection` from Net worth): yearly

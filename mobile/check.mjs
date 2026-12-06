@@ -517,8 +517,18 @@ const ps = L.projectionStart([{ sym: 'TCS', value: 100 }, { sym: 'GOLDBEES', val
    { kind: 'loan', name: 'Car', value: 300, d: '2026-12-03', rate: 9, emi: 20 }], '2026-12-03', null)
 assert.deepEqual([ps.fixed[0].cap, ps.fixed[0].locked], [150000, true], 'PPF: 1.5 lakh a year, retirement money')
 assert.deepEqual([ps.classes.equity, ps.classes.gold, ps.classMonthly, ps.fixed.map((f) => [f.value, f.rate, f.monthly]), ps.loans], [600, 50, { equity: 50 }, [[1000, 7.1, 100]], [{ name: 'Car', value: 300, rate: 9, emi: 20 }]])
+const NOW_Y = new Date(Date.now() + 19800e3).getUTCFullYear()
 const cpl2 = L.cleanPlan({ years: 99, mode: 'weird', returns: { equity: [12, 20], gold: 'x' }, goals: [{ name: ' House ', amount: 5e6, year: 7 }, { name: '', amount: 1 }], retire: { year: 25, monthly: 50000 } })
-assert.deepEqual([cpl2.years, cpl2.mode, cpl2.returns.equity, cpl2.returns.gold, cpl2.goals, cpl2.retire, cpl2.fi], [20, 'bands', [12, 20], [8, 15], [{ name: 'House', amount: 5e6, year: 7, spend: true }], { year: 25, monthly: 50000 }, null])
+assert.deepEqual([cpl2.years, cpl2.mode, cpl2.returns.equity, cpl2.returns.gold, cpl2.goals, cpl2.retire, cpl2.fi], [20, 'bands', [12, 20], [8, 15], [{ name: 'House', amount: 5e6, on: `${NOW_Y + 7}-12-31`, by: NOW_Y + 7, year: 7, spend: true, from: [] }], { on: `${NOW_Y + 25}-12-31`, by: NOW_Y + 25, year: 25, monthly: 50000 }, null])
+{ // calendar years: a goal keeps its year as time passes; earmarks kept, junk dropped
+  const g = L.cleanPlan({ goals: [{ name: 'Car', amount: 1, by: NOW_Y + 3, year: 9, from: ['n1', 'pf:main', 'n1', 7] }], target: { amount: 9, by: NOW_Y - 1 } })
+  assert.deepEqual([g.goals[0].by, g.goals[0].year, g.goals[0].from], [NOW_Y + 3, 3, ['n1', 'pf:main']])
+  assert.deepEqual([g.target.by, g.target.year], [NOW_Y - 1, 1]) // passed: the engine sees next year
+  // a real date (a soft deadline): kept as given, the engine's whole years rounded from it
+  const d = L.cleanPlan({ goals: [{ name: 'Trip', amount: 1, on: `${NOW_Y + 2}-03-15` }, { name: 'Bad', amount: 1, on: '2026-02-31x', by: NOW_Y + 4 }] })
+  assert.deepEqual([d.goals[0].on, d.goals[0].by], [`${NOW_Y + 2}-03-15`, NOW_Y + 2]); assert.ok(d.goals[0].year >= 1 && d.goals[0].year <= 2)
+  assert.equal(d.goals[1].on, `${NOW_Y + 4}-12-31`) // a broken date falls back to its year
+}
 assert.equal(L.cleanPortfolio({ assets: [{ kind: 'loan', value: 100, rate: 9, emi: 20 }, { kind: 'fd', value: 1, emi: 5 }] }).assets.map((a) => a.emi).join(), '20,', 'only loans keep an EMI')
 // PPF cap: above 1.5 lakh a year the money goes to debt; locked money is never spent on goals, but retirement uses it
 const cap = P({ flow: 'sip', years: 1 }, { fixed: [{ value: 0, rate: 0, monthly: 15000, cap: 150000, locked: true }] })
@@ -534,3 +544,21 @@ for (const [host] of L.NETWORK.filter((n) => !/github\.com$/.test(n[0]))) assert
 const swiftHosts = readFileSync(new URL('../ios/Stoklore/Http.swift', import.meta.url), 'utf8').match(/static let hosts: Set<String> = \[([\s\S]*?)\]/)[1].match(/"([^"]+)"/g).map((x) => x.slice(1, -1)).sort()
 assert.deepEqual(swiftHosts, javaHosts.filter((h) => !/github\.com$/.test(h)), 'iOS Http.swift hosts = Android Http.java hosts minus GitHub')
 console.log('mobile/check.mjs: all passed')
+
+{ // layout guard: an element with side margins (.panel, .chartbox, .tscroll) plus full width (.li, width:100%) is wider
+  // than the screen and shifts every page sideways. Scans every template in the app's own files.
+  const MARGINED = ['panel', 'chartbox', 'tscroll'], FULL = ['li', 'hin', 'in']
+  const bad = []
+  for (const f of ['app.js', 'reports.js', 'projection.js', 'watchlists.js', 'index.html']) {
+    const src = readFileSync(new URL(`./assets/${f}`, import.meta.url), 'utf8')
+    for (const m of src.matchAll(/<[a-z]+\b[^<>]*\bclass="([^"$]*)"[^<>]*>/g)) {
+      const cls = m[1].split(/\s+/), style = (m[0].match(/style="([^"]*)"/) || [])[1] || ''
+      if (cls.some((c) => MARGINED.includes(c)) && (cls.some((c) => FULL.includes(c)) || /(^|;)\s*width:\s*100%/.test(style)))
+        bad.push(`${f}: ${m[0].slice(0, 90)}`)
+    }
+  }
+  assert.deepEqual(bad, [], 'margined element at full width overflows the screen')
+  const css = readFileSync(new URL('./assets/index.html', import.meta.url), 'utf8')
+  assert.match(css, /html, body, #view \{ overflow-x: hidden; overflow-x: clip;/, 'the page-wide sideways-scroll guard is in place')
+}
+console.log('layout guard: passed')

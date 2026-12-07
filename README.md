@@ -44,7 +44,7 @@ A WebView app that reads public market feeds straight from the phone. It has no 
 - **Net worth:** EPF, PPF, NPS, FDs, gold, property and loans, with monthly contribution reminders.
 - **Tax:** an ITR capital-gains report (Schedule 112A, with grandfathering).
 - **Goals:** one card per goal with progress, milestones, the chance by its year and the SIP it needs; earmark what pays for each. A Monte Carlo projection behind it.
-- **Check-ins:** goal milestones and deadlines, monthly net worth, a weekly recap, and the March tax check.
+- **Check-ins:** goal milestones and deadlines, savings streaks, monthly net worth, a weekly recap, and the March tax check.
 - **Privacy:** an app lock, encrypted backups, hide-amounts switches, and a "What leaves this phone" screen.
 
 <table>

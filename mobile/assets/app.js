@@ -1326,7 +1326,7 @@ function savePortfolio(pf) {
   return !err
 }
 /** The job's check-in inputs: net worth outside holdings (all portfolios, gold at its entered value) and up to 5
- *  balances not updated for 4 months. */
+ *  balances not updated for 4 months, dated goals and the savings streak. */
 function engageOf(pf) {
   const n = netWorth([], pf.assets, todayIST(), null), items = n.items.filter((a) => !a.liability)
   // dated goals, valued as their Goals card does: earmarked items only, or everything not earmarked elsewhere
@@ -1335,7 +1335,8 @@ function engageOf(pf) {
   const goals = [...(pf.plan.target?.on ? [{ name: 'Your net worth target', on: pf.plan.target.on, amount: pf.plan.target.amount, whole: true }] : []),
     ...pf.plan.goals.filter((g) => g.on).map((g) => ({ name: g.name, on: g.on, amount: g.amount,
       ...inSet(g.from.length ? (k) => g.from.includes(k) : (k) => !used.has(k)) }))]
-  return { ...pf.engage, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals }
+  const sk = savingsStreak(pf.assets, todayIST())
+  return { ...pf.engage, streak: sk?.active && sk.n && sk.through ? { n: sk.n, through: sk.through, day: sk.day } : null, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals }
 }
 /** Once a day (at start, or back from the background on a new day): tells the job the app was opened. */
 function markOpened() {

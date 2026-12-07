@@ -269,6 +269,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     step('monthly contribution: due prompt from the reminder, changed amount saved, value up', ppfA.sip.amt === 5000 && ppfA.sip.day === 1 && prompted
       && ppfB.adds.length === 1 && ppfB.adds[0].amt === 6000 && ppfB.adds[0].sip && Math.round(after - before) === 6000 && w.eval('dueContributions(portfolio().assets, todayIST()).length') === 0,
       `${Math.round(before)} -> ${Math.round(after)}`)
+    const skPf = JSON.parse(files['portfolio.json']).engage.streak
+    await go('#/holdings/nw', 1500)
+    step('savings streak: shown on Net worth after confirming, given to the job', /🔥 1 month in a row/.test($('#view').textContent) && /This month is in/.test($('#view').textContent) && skPf?.n === 1 && skPf.day === 1, JSON.stringify(skPf))
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   if (process.env.ONLY === 'hide') { // "Hide amounts" on a seeded portfolio: Holdings, the card, Reports

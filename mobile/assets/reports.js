@@ -51,12 +51,29 @@ const CLASS_COLORS = () => ({ equity: T.accent, debt: T.up, gold: T.warning, cas
 const splitBar = (split) => `<div class="breadthbar" style="height:12px;margin:0">${split.map((x) => `<div style="width:${x.pct}%;background:${CLASS_COLORS()[x.cls]}"></div>`).join('')}</div>
   <div class="legend" style="padding:8px 0 0">${split.map((x) => `<span><i style="background:${CLASS_COLORS()[x.cls]}"></i>${esc(x.label)} ${fmt(x.pct, 1)}%</span>`).join('')}</div>`
 const networthHtml = () => withMask('nw', networthBody) // its own hide-amounts switch
+const monthsText = (n) => `${n} month${n === 1 ? '' : 's'}`
+/** The savings streak: months in a row, the last 12 as squares, and this month's confirm button when savings are due. */
+function streakHtml() {
+  const assets = portfolio().assets, k = savingsStreak(assets, todayIST())
+  if (!k?.active) return ''
+  const look = { saved: `background:${T.up}`, skipped: `background:${T.border}`, missed: `background:${T.down}`, pending: `border:1px dashed ${T['muted-foreground']}` }
+  const name = (m) => new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+  const last = k.months.at(-1), due = dueContributions(assets, todayIST()).length
+  const line = last.s === 'saved' ? 'This month is in' : last.s === 'skipped' ? 'Skipped this month - the streak is paused, not lost'
+    : k.n ? 'This month\'s savings keep it going' : 'This month\'s savings start it'
+  return `<div class="sec">Savings streak<span class="act mute">best ${monthsText(k.best)}</span></div><div class="panel" style="padding:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><div style="min-width:0"><div class="t1">${k.n ? `🔥 ${monthsText(k.n)} in a row` : 'No streak yet'}</div><div class="t2" style="white-space:normal">${line}</div></div>
+      ${due ? '<button class="pill" data-r="sipopen">confirm</button>' : ''}</div>
+    <div style="display:flex;gap:4px;margin-top:8px">${k.months.slice(-12).map((x) => `<i role="img" aria-label="${name(x.m)}: ${x.s}" title="${name(x.m)}: ${x.s}" style="width:14px;height:14px;border-radius:3px;box-sizing:border-box;${look[x.s]}"></i>`).join('')}</div>
+    ${k.months.slice(-12).some((x) => x.s === 'missed') ? '<div class="t2" style="white-space:normal;margin-top:6px">Saved in a red month but didn\'t confirm it? Open the item and add the money with that month\'s date.</div>' : ''}</div>`
+}
 function networthBody() {
   const n = netWorthNow(), v = shownVal()
   const items = [...n.items].sort((a, b) => (a.liability - b.liability) || (b.now - a.now))
   return `<div class="panel hsum">${sumHead(`Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}`)}<div class="fbig">${inr(n.total)}</div>
     <div class="kv">${kvHtml([['Holdings (live)', inr(n.holdings)], ['Other assets', inr(n.other)], ['Loans & cards', n.owed ? `<span class="down">−${inr(n.owed).replace('−', '')}</span>` : inr(0)], ['Liquid', inr(n.liquid)]])}</div></div>
     ${n.split.length ? `<div class="sec">Where it is<span class="act mute">by asset class</span></div><div class="panel" style="padding:10px">${splitBar(n.split)}</div>` : ''}
+    ${streakHtml()}
     <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button><button class="btn" data-push="projection">Projection ›</button></div>
     <div class="sec">Everything else you own or owe</div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
       <div class="t1">${esc(a.name)}${a.stale ? ' <span class="pill">update?</span>' : ''}</div>
@@ -549,11 +566,13 @@ function repTap(el) {
       const adds = rp.form.adds.filter((_, j) => j !== i)
       savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = adds; return renderAssetSheet()
     }
+    case 'sipopen': return contributionsPrompt(true)
     case 'sipdone': case 'sipskip': case 'sipall': {
       const due = dueContributions(pf.assets, todayIST()).filter(({ a }) => k === 'sipall' || a.id === v)
       return (async () => {
         for (const { a } of due) await addTo(a.id, k === 'sipskip' ? 0 : parseNum($(`sipamt-${a.id}`)?.value) || 0, todayIST(), true)
-        toast(k === 'sipskip' ? 'Skipped this month' : 'Saved')
+        const sk = savingsStreak(portfolio().assets, todayIST()), was = savingsStreak(pf.assets, todayIST())?.n || 0
+        toast(k === 'sipskip' ? 'Skipped this month' : sk?.n > was ? `Saved · 🔥 ${monthsText(sk.n)} in a row${sk.n > 1 && sk.n === sk.best ? ', your best yet' : ''}` : 'Saved')
         if (!contributionsPrompt(true)) { closeSheet(); rerender() }
       })()
     }

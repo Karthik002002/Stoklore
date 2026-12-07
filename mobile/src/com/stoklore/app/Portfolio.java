@@ -475,6 +475,14 @@ final class Portfolio {
         return d < 0 ? -1 : d <= 7 ? 7 : d <= 30 ? 30 : d <= 90 ? 90 : 0;
     }
 
+    /** A savings streak is at risk: 2+ months, unbroken through last month and waiting on this one, in the month's
+     *  last 5 days, once the first of its savings has fallen due (`day`, as in sipDue). */
+    static boolean streakRisk(int n, String through, int day, String today) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        int len = d.lengthOfMonth(), dom = d.getDayOfMonth();
+        return n >= 2 && prevMonth(today.substring(0, 7)).equals(through) && dom > len - 5 && dom >= Math.min(day, len);
+    }
+
     /** 10-25 March: time to book gains or losses before the financial year closes on 31 March. */
     static boolean taxWindow(String today) {
         java.time.LocalDate d = java.time.LocalDate.parse(today);

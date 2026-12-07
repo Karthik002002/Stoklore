@@ -213,11 +213,13 @@ const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '834
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
 assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, hideNw: false, plan: L.cleanPlan(null), watchlists: [{ id: 'main', name: 'Watchlist' }], fmv: {}, fmvSrc: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true,
-  nudges: { goal: true, due: true, month: true, week: true, stale: true, tax: true, away: true }, engage: { opened: null, rest: null, stale: [], goals: [] } })
+  nudges: { goal: true, due: true, streak: true, month: true, week: true, stale: true, tax: true, away: true }, engage: { opened: null, rest: null, stale: [], streak: null, goals: [] } })
 { // check-in switches and the job's inputs: off stays off, junk dropped
   const p = L.cleanPortfolio({ nudges: { week: false, x: false }, engage: { opened: '2026-12-06', rest: 12345.6, stale: ['EPF', 7, 'x'.repeat(60)] } })
   assert.equal(p.nudges.week, false); assert.equal(p.nudges.goal, true); assert.equal('x' in p.nudges, false)
-  assert.deepEqual(p.engage, { opened: '2026-12-06', rest: 12346, stale: ['EPF', 'x'.repeat(40)], goals: [] })
+  assert.deepEqual(p.engage, { opened: '2026-12-06', rest: 12346, stale: ['EPF', 'x'.repeat(40)], streak: null, goals: [] })
+  assert.deepEqual(L.cleanPortfolio({ engage: { streak: { n: 3, through: '2026-11', day: 5, x: 1 } } }).engage.streak, { n: 3, through: '2026-11', day: 5 })
+  assert.equal(L.cleanPortfolio({ engage: { streak: { n: 'x', through: '2026-11', day: 5 } } }).engage.streak, null)
   const dg = L.cleanPortfolio({ engage: { goals: [{ name: 'House', on: '2027-03-01', amount: 5e6, fixed: 100.4, pfs: ['main', 3] }, { name: 'T', on: '2027-01-01', amount: 9, whole: true },
     { name: 'No date', amount: 1 }, { name: 'Zero', on: '2027-01-01', amount: 0 }, { on: '2027-01-01', amount: 1 }] } }).engage.goals
   assert.deepEqual(dg, [{ name: 'House', on: '2027-03-01', amount: 5e6, fixed: 100, pfs: ['main'] }, { name: 'T', on: '2027-01-01', amount: 9, fixed: 0, pfs: [], whole: true }])
@@ -435,6 +437,19 @@ assert.equal(due('2026-02-28', { ...ppf, sip: { amt: 1, day: 31, from: '2026-01'
 assert.equal(due('2026-12-20', { kind: 'loan', value: 1, sip: { amt: 1, day: 1, from: '2026-01' } }), 0, 'loans: no contributions')
 const cps = L.cleanPortfolio({ assets: [{ kind: 'ppf', value: 1, sip: { amt: 500, day: 5, from: '2026-01' }, adds: [{ d: '2026-01-05', amt: 500, sip: true }, { d: 'x', amt: 1 }] }, { kind: 'epf', value: 1, sip: { amt: 0, day: 5, from: '2026-01' } }] })
 assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].sip], [{ amt: 500, day: 5, from: '2026-01' }, 1, null])
+{ // savings streak: saved grows it, a skip pauses it, a month with no entry breaks it, the current month only waits
+  const add = (d, amt = 100, sip = true) => ({ d, amt, sip }), it = (from, ...adds) => ({ kind: 'ppf', sip: { amt: 100, day: 5, from }, adds })
+  const st = (...a) => { const k = L.savingsStreak(a, '2026-12-07'); return k && [k.n, k.best, k.through, k.months.map((x) => x.s[0]).join('')] }
+  assert.equal(st({ kind: 'bank', adds: [add('2026-11-01', 5, false)] }), null, 'no monthly savings')
+  assert.deepEqual(st(it('2026-10', add('2026-10-05'), add('2026-11-05'))), [2, 2, '2026-11', 'ssp'], 'this month waits')
+  assert.deepEqual(st(it('2026-10', add('2026-10-05'), add('2026-11-05'), add('2026-12-05'))), [3, 3, '2026-12', 'sss'])
+  assert.deepEqual(st(it('2026-09', add('2026-09-05'), add('2026-10-05'), add('2026-12-05'))), [1, 2, '2026-12', 'ssms'], 'a missed month breaks it')
+  assert.deepEqual(st(it('2026-09', add('2026-09-05'), add('2026-10-05'), add('2026-11-20', 50, false), add('2026-12-05'))), [4, 4, '2026-12', 'ssss'], 'a one-time add repairs a month')
+  assert.deepEqual(L.savingsStreak([it('2026-10', add('2026-10-05'), add('2026-11-05', 0), add('2026-12-05'))], '2026-12-07').months.map((x) => x.s), ['saved', 'skipped', 'saved'])
+  assert.equal(st(it('2026-10', add('2026-10-05'), add('2026-11-05', 0), add('2026-12-05')))[0], 2, 'a skip pauses')
+  assert.deepEqual(st(it('2026-11', add('2026-11-05'), add('2026-12-05')), it('2026-12')), [1, 1, '2026-11', 'sp'], 'every item counts, from its own first month')
+  assert.deepEqual(st({ kind: 'ppf', sip: null, adds: [add('2025-12-05'), add('2026-01-05')] }).slice(0, 2), [2, 2], 'turned off: keeps its months, across a year end')
+}
 // tax filing: grandfathering, bonus at zero cost, equity only, Schedule 112A
 assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 300, true, 250), 250, 'pre-2018 long term: the 31 Jan 2018 value when higher')
 assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 200, true, 250), 200, 'FMV capped at the sale price (no loss made up)')

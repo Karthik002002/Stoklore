@@ -276,6 +276,13 @@ public class PortfolioCheck {
         eq(Portfolio.dueStage("2026-12-14", "2026-12-07"), 7, "due: 7 days");
         eq(Portfolio.dueStage("2026-12-07", "2026-12-07"), 7, "due: today");
         eq(Portfolio.dueStage("2026-12-06", "2026-12-07"), -1, "due: passed");
+        eq(Portfolio.streakRisk(5, "2026-11", 5, "2026-12-27"), true, "streak: last 5 days, waiting");
+        eq(Portfolio.streakRisk(5, "2026-11", 5, "2026-12-26"), false, "streak: too early");
+        eq(Portfolio.streakRisk(5, "2026-12", 5, "2026-12-29"), false, "streak: this month done or skipped");
+        eq(Portfolio.streakRisk(5, "2026-10", 5, "2026-12-29"), false, "streak: already broken");
+        eq(Portfolio.streakRisk(1, "2026-11", 5, "2026-12-29"), false, "streak: one month isn't one");
+        eq(Portfolio.streakRisk(3, "2026-12", 31, "2027-01-30"), false, "streak: day 31 not due yet");
+        eq(Portfolio.streakRisk(3, "2027-01", 31, "2027-02-28"), true, "streak: day 31 in February");
         eq(Portfolio.awayStep(null, "2026-12-06"), 0, "away: never opened");
         ok(Portfolio.taxWindow("2027-03-10") && Portfolio.taxWindow("2027-03-25") && !Portfolio.taxWindow("2027-03-26") && !Portfolio.taxWindow("2027-02-15"), "tax window");
         eq(Portfolio.prevMonth("2027-01"), "2026-12", "prev month over a year");

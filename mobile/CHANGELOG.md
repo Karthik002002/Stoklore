@@ -4,6 +4,9 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.6
+- **Savings streak** on Net worth: how many months in a row your monthly savings went in, your best run, and the last 12 months at a glance.
+  - Skipping a month pauses the streak. A month left unconfirmed ends it; if the money did go in, add it to the item with that month's date and the streak comes back.
+  - A check-in in the month's last days if a streak of 2 months or more is waiting (its own switch).
 - **Goal deadline check-ins:** a notification 90, 30 and 7 days before a goal's date, and once after it, while the goal isn't reached ("House: 30 days left, 62% there"). Tap it for your goals. Its switch is in **Settings → Notifications → Check-ins**.
 
 ## 3.5

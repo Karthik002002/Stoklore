@@ -85,6 +85,9 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
     (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
     lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
+  - **Savings streak** on Net worth (`savingsStreak` in `lib.js`, across all portfolios): months in a row where every
+    monthly contribution was confirmed, the best run, and the last 12 months as squares. Skipping a month pauses it; a month
+    left unconfirmed breaks it, and a one-time addition dated in that month repairs it.
 
   **Check-ins** (Settings → Notifications → Check-ins, one switch each, `nudges` in portfolio.json): notifications
   that bring you back, sent by the job between 10:00 and 20:30, **one a day and three a week at most**
@@ -93,12 +96,14 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   2. **Goal deadlines** — 90, 30 and 7 days before a goal's (or the target's) date, and once after it, while it isn't
      reached (`Portfolio.dueStage`) → Goals. Progress matches the goal's card: the page writes each dated goal to
      `engage.goals`, and the job adds its live value of the portfolios that count (`pfVals`).
-  3. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
+  3. **Savings streak** — the last 5 days of a month, when a streak of 2+ months is waiting for this month's savings
+     (`engage.streak`, `Portfolio.streakRisk`) → the confirm prompt.
+  4. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
      month-end history, `nwHist`) → Net worth.
-  4. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
-  5. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
-  6. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
-  7. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
+  5. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
+  6. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
+  7. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
+  8. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
 
   Net worth in a check-in = the job's live holdings value + `engage.rest` (everything else minus loans), which the page
   writes on every save. Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide

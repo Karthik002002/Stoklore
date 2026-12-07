@@ -716,6 +716,7 @@ const NOTIFY = [['off', 'Off'], ['openclose', 'Open & close'], ['2h', 'Every 2 h
 const NUDGES = [
   ['goal', 'Goal milestones', 'Net worth passes 25, 50, 75 and 100% of your target or financial-independence number'],
   ['due', 'Goal deadlines', '90, 30 and 7 days before a goal\'s date, and once after it, while the goal isn\'t reached'],
+  ['streak', 'Savings streak', 'The last days of a month, when a streak of 2+ months is waiting for this month\'s savings'],
   ['month', 'Monthly net worth', 'Early each month: where net worth ended last month, and the change'],
   ['week', 'Weekly recap', 'Sunday evening: how your holdings did this week'],
   ['stale', 'Balances to update', 'Mid-month, when EPF, PPF, bank and other balances are 4+ months old'],
@@ -805,6 +806,9 @@ function cleanPortfolio(o) {
     // outside holdings (the job adds its live holdings value) and the balances due for an update
     engage: { opened: date(o?.engage?.opened) || null, rest: ok(o?.engage?.rest) ? Math.round(o.engage.rest) : null,
       stale: (Array.isArray(o?.engage?.stale) ? o.engage.stale : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 5),
+      // the savings streak: n months, unbroken through a month, and the first day one of the savings is due
+      streak: Number.isInteger(o?.engage?.streak?.n) && o.engage.streak.n > 0 && /^\d{4}-\d{2}$/.test(o.engage.streak.through || '') && o.engage.streak.day >= 1 && o.engage.streak.day <= 31
+        ? { n: o.engage.streak.n, through: o.engage.streak.through, day: o.engage.streak.day } : null,
       // dated goals for the deadline check-in: have = fixed + the job's live value of portfolios pfs (whole: net worth)
       goals: (Array.isArray(o?.engage?.goals) ? o.engage.goals : []).filter((g) => g && str(g.name, 60) && date(g.on) && ok(g.amount) && g.amount > 0).slice(0, 12)
         .map((g) => ({ name: str(g.name, 60), on: g.on, amount: g.amount, fixed: ok(g.fixed) ? Math.round(g.fixed) : 0,
@@ -1359,6 +1363,32 @@ function dueContributions(assets, today) {
   return assets.filter((a) => a.sip && !kindOf(a.kind)[3] && month >= a.sip.from && dom >= Math.min(a.sip.day, last)
     && !(a.adds || []).some((x) => x.sip && x.d.slice(0, 7) === month)).map((a) => ({ a, month, amt: a.sip.amt }))
 }
+/** Months in a row of monthly savings. Each month is:
+ *  - 'saved': money went in and nothing set up by then is unanswered (a one-time add to the item also answers it);
+ *  - 'skipped': every item skipped on purpose (or nothing set up) - the streak neither grows nor breaks;
+ *  - 'missed': an item has no entry - the streak starts over ('pending' instead while it's the current month).
+ *  Items whose monthly amount was later turned off keep the months they saved. Returns { n, best, active,
+ *  through (last unbroken month), day (first due day among what's open, else among all), months: [{ m, s }] oldest
+ *  first }, or null when there have never been monthly savings. */
+function savingsStreak(assets, today) {
+  const month = today.slice(0, 7), own = assets.filter((a) => !kindOf(a.kind)[3]), active = own.filter((a) => a.sip)
+  const froms = [...active.map((a) => a.sip.from), ...own.flatMap((a) => (a.adds || []).filter((x) => x.sip).map((x) => x.d.slice(0, 7)))].filter((m) => m <= month)
+  if (!froms.length) return null
+  const next = (m) => m.slice(5) === '12' ? `${+m.slice(0, 4) + 1}-01` : `${m.slice(0, 4)}-${String(+m.slice(5) + 1).padStart(2, '0')}`
+  const inMonth = (a, m) => (a.adds || []).filter((x) => x.d.slice(0, 7) === m && x.d <= today && (x.sip || (a.sip && x.amt > 0)))
+  const months = []
+  let n = 0, best = 0, through = null, open = []
+  for (let m = froms.reduce((a, b) => a < b ? a : b); m <= month; m = next(m)) {
+    open = active.filter((a) => m >= a.sip.from && !inMonth(a, m).length)
+    const s = open.length ? (m === month ? 'pending' : 'missed') : own.some((a) => inMonth(a, m).some((x) => x.amt > 0)) ? 'saved' : 'skipped'
+    if (s === 'saved') best = Math.max(best, ++n)
+    if (s === 'missed') n = 0
+    if (s === 'saved' || s === 'skipped') through = m
+    months.push({ m, s })
+  }
+  const days = (open.length ? open : active).map((a) => a.sip.day)
+  return { n, best, active: active.length > 0, through, day: days.length ? Math.min(...days) : null, months }
+}
 // Gold ETFs and debt-like funds by name; everything else a holding is counts as equity.
 const GOLD_NAME = /\bgold\b|GOLDBEES|GOLDIETF|SILVER/i
 const DEBT_NAME = /\b(liquid|overnight|money market|gilt|debt|bond|corporate bond|banking (and|&) psu|short duration|ultra short|low duration|credit risk|floater|arbitrage|1d rate|treasury|sdl|g-sec|psu bond)\b|LIQUIDBEES|LIQUIDCASE/i
@@ -1614,4 +1644,4 @@ function cleanPlan(p) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

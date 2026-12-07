@@ -156,7 +156,15 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     click('[data-p="spendlog"]'); await sleep(100); const pre = $('#slamt').value; $('#slamt').value = '2500'; click('[data-p="spendsave"]'); await sleep(200)
     step('spend log: added to today, then replaced by a new total', pre === '2000' && JSON.stringify(saved().spends) === JSON.stringify([{ d: day(0), amt: 2500 }]) && /Today ₹2,500/.test(txt()), JSON.stringify(saved().spends))
     step('the job gets the SIP increase', saved().engage.sip?.name === 'House' && saved().engage.sip.amt === 1000, JSON.stringify(saved().engage.sip))
-    await go('#/settings', 800); const off = saved().daily.on
+    w.eval("addTo('b1', 5000, todayIST(), false)"); await sleep(200); w.eval("addTo('b1', 1000, todayIST(), true)"); await sleep(200)
+    const sh = () => $('#sheet').textContent.replace(/\s+/g, ' ')
+    click('[data-p="gedit:0"]'); await sleep(100); click('[data-r="st:g:0"]'); await sleep(100); const all = sh()
+    click('[data-r="stf:monthly"]'); await sleep(50); const mon = sh(); click('[data-r="stcsv"]'); const csv = exported
+    step('goal statement: monthly and one-time money, totals, filter, CSV', /House · statement/.test(all) && /₹6,000/.test(all) && /\+₹5,000/.test(all) && /\+₹1,000/.test(all) && /Balance entered/.test(all)
+      && !/\+₹5,000/.test(mon) && /Bank,One-time,5000/.test(csv) && /Bank,Monthly,1000/.test(csv), all.slice(0, 300))
+    await go('#/holdings/nw', 800); click('[data-r="st:nw"]'); await sleep(100); const nwS = sh(); click('[data-r="nwedit:b1"]'); await sleep(100); click('[data-r="st:a:b1"]'); await sleep(100)
+    step('net worth and item statements', /Net worth · statement/.test(nwS) && /\+₹5,000/.test(nwS) && /Bank · statement/.test(sh()), nwS.slice(0, 200))
+    click('[data-h="close"]'); await go('#/settings', 800); const off = saved().daily.on
     click('[data-p="daily"]'); await sleep(100); $('#dailyat').value = '07:30'; $('#dailyat').dispatchEvent(new w.Event('change', { bubbles: true }))
     step('daily reminder: off until turned on, at the chosen time', off === false && saved().daily.on && saved().daily.at === '07:30')
     click('[data-p="payday"]'); await sleep(100); $('#pdday').value = '1'; $('#pdamt').value = '15000'; click('[data-p="pdsave"]'); await sleep(200)

@@ -4,6 +4,7 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.6
+- **Statements:** every time money went in, monthly or one-time, listed by month with totals and a CSV export. Find it on Net worth, on each item, on Goals and on each goal.
 - **Goal widget:** your nearest goal on the home screen, "House 62%" and "₹400 to save today".
 - **Before you spend** (Wealth → Goals): type a price and see it as days of saving for your goals.
 - **Spend log:** enter one total a day; on Sunday, see the week against your usual one.

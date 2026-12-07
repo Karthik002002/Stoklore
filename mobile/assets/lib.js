@@ -1408,6 +1408,27 @@ function sipSooner(pots, amount, inflation, pct = 10) {
   const base = months(1)
   return base == null ? null : base - months(1 + pct / 100)
 }
+/** The statement: every time money went in, newest first. keys: item ids and 'pf:<portfolio id>' (null = everything).
+ *  [{ d, amt, kind, name }] - kind 'monthly' | 'once' (added to an item), 'skipped' (that month, amt 0), 'buy' (a dated
+ *  lot of a holding you still own), 'balance' (the balance typed in: where an item starts, not money put in).
+ *  Loans are left out. Money dated up to an item's balance date is already inside that balance (inBalance). */
+function moneyIn(assets, holdings, keys) {
+  const on = (k) => !keys || keys.has(k), out = []
+  for (const a of assets) {
+    if (kindOf(a.kind)[3] || !on(a.id)) continue
+    if (a.d && a.value > 0) out.push({ d: a.d, amt: a.value, kind: 'balance', name: a.name })
+    for (const x of a.adds || []) out.push({ d: x.d, amt: x.amt, kind: !x.amt ? 'skipped' : x.sip ? 'monthly' : 'once', name: a.name, ...(a.d && x.d <= a.d ? { inBalance: true } : {}) })
+  }
+  for (const h of holdings) if (on(`pf:${h.pf || 'main'}`)) for (const l of lotsOf(h)) if (l.d && l.p > 0) out.push({ d: l.d, amt: l.q * l.p, kind: 'buy', name: h.name || h.sym })
+  return out.sort((a, b) => a.d < b.d ? 1 : a.d > b.d ? -1 : 0)
+}
+const MONEY_KINDS = { monthly: 'Monthly', once: 'One-time', skipped: 'Skipped', buy: 'Bought', balance: 'Balance entered' }
+/** Monthly / one-time (buys included) / all money put in: { total, monthly, once }. */
+function moneyTotals(rows) {
+  const sum = (...ks) => rows.filter((r) => ks.includes(r.kind)).reduce((t, r) => t + r.amt, 0)
+  return { total: sum('monthly', 'once', 'buy'), monthly: sum('monthly'), once: sum('once', 'buy') }
+}
+const moneyCsv = (rows) => ['Date,Item,Type,Amount', ...rows.map((r) => [r.d, r.name, MONEY_KINDS[r.kind], Math.round(r.amt * 100) / 100].map(csvCell).join(','))].join('\n')
 /** Months in a row of monthly savings. Each month is:
  *  - 'saved': money went in and nothing set up by then is unanswered (a one-time add to the item also answers it);
  *  - 'skipped': every item skipped on purpose (or nothing set up) - the streak neither grows nor breaks;
@@ -1689,4 +1710,4 @@ function cleanPlan(p) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, goalPace, spendWeek, sipSooner, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, goalPace, spendWeek, sipSooner, moneyIn, moneyTotals, moneyCsv, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

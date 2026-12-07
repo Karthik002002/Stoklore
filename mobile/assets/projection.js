@@ -211,6 +211,7 @@ function goalsHtml() {
       ${cards.join('') || '<div class="state" style="padding:16px">No goals yet. Add what you\'re saving for - a house, education, retirement - with its year, and pick what pays for it.</div>'}
       <div class="btnrow"><button class="btn primary" data-p="goaladd">+ Add a goal</button>${p.target ? '' : '<button class="btn" data-p="targetadd">+ Net worth target</button>'}</div>
       <div class="btnrow"><button class="btn" data-p="fi">${p.fi ? 'Edit' : 'Set'} financial independence</button><button class="btn" data-push="projection">Full projection ›</button></div>
+      <div class="btnrow"><button class="btn" data-r="st:all">Statement: all money put in</button></div>
       ${spendingHtml()}
       <div class="note">Progress is today's value against the amount in today's money; the chance and the extra SIP come from the projection (${p.mode === 'bands' ? `${(2000).toLocaleString('en-IN')} market paths` : 'the simple path'}) with its assumptions. A goal paid from chosen items counts only those (with their monthly contributions); the rest share everything not earmarked. Guidance, not a prediction.</div>`
   })
@@ -305,6 +306,7 @@ function goalSheet(kind, idx) {
     ${target ? '<div class="note" style="padding:6px 0 0">A checkpoint: is your net worth there by then? It is not spent. The page also shows the SIP that would get you there.</div>'
       : `<div class="fxh">Then</div><div class="seg full"><button data-p="gspend:1" class="${g && !g.spend ? '' : 'on'}" id="gs1">Spend it (a purchase)</button><button data-p="gspend:0" class="${g && !g.spend ? 'on' : ''}" id="gs0">Just reach it</button></div>
       <div class="note" style="padding:6px 0 0">A purchase is taken from your investments that year (never from property), so later years shrink; the chance shows how often there was enough.</div>`}
+    ${g ? `<div class="btnrow fxbtns"><button class="btn" data-r="st:${target ? 'all' : `g:${idx}`}">Statement: money put in</button></div>` : ''}
     <div class="btnrow fxbtns">${g ? `<button class="btn" data-p="${target ? 'targetdel' : `goaldel:${idx}`}" style="color:var(--down)">Remove</button>` : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="${target ? 'targetsave' : 'goalsave'}">Save</button></div>`
   $('sheet').classList.add('on', 'big')
 }

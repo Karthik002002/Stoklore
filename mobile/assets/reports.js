@@ -75,7 +75,7 @@ function networthBody() {
     ${n.split.length ? `<div class="sec">Where it is<span class="act mute">by asset class</span></div><div class="panel" style="padding:10px">${splitBar(n.split)}</div>` : ''}
     ${streakHtml()}
     <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button><button class="btn" data-push="projection">Projection ›</button></div>
-    <div class="sec">Everything else you own or owe</div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
+    <div class="sec">Everything else you own or owe<button class="pill" data-r="st:nw">statement</button></div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
       <div class="t1">${esc(a.name)}${a.stale ? ' <span class="pill">update?</span>' : ''}</div>
       <div class="t2">${esc(kindLabel(a.kind))}${a.grows ? ` · ${fmt(a.rate, 2)}% a year` : ''}${a.kind === 'gold' && a.ref ? ' · follows gold' : ''}${a.d ? ` · ${a.grows || (a.kind === 'gold' && a.ref) ? 'from' : 'as of'} ${dayText(a.d)}` : ''}${a.maturity ? ` · matures ${dayText(a.maturity)}` : ''}</div></div>
       <div class="r b ${a.liability ? 'down' : ''}">${a.liability ? '−' : ''}${inr(a.now).replace('−', '')}</div></button>`).join('')
@@ -114,7 +114,7 @@ function renderAssetSheet() {
         <div class="note" style="padding:6px 0 0">On that day you get a notification and, when you open the app, a prompt to confirm it (or change / skip that month). Confirmed amounts add to the balance${k[4] ? ' and grow at its rate' : ''}.</div>` : ''}`}
     ${f.id && !k[3] ? `<div class="fxh">Money put in after ${f.d ? dayText(f.d) : 'the balance date'}</div><div class="panel">${(f.adds || []).filter((x) => !f.d || x.d > f.d).slice(-8).reverse().map((x) =>
       `<div class="li"><div class="grow"><div class="t1">${x.amt ? inr(x.amt) : '<span class="mute">skipped</span>'}</div><div class="t2">${dayText(x.d)} · ${x.sip ? 'monthly' : 'one-time'}</div></div><button class="pill" data-r="naundo:${esc(x.d)}|${x.amt}|${x.sip ? 1 : 0}">remove</button></div>`).join('')
-      || '<div class="state" style="padding:10px">Nothing yet.</div>'}</div><div class="btnrow" style="padding-top:6px"><button class="btn" data-r="naonce">+ Add money (one time)</button></div>` : ''}
+      || '<div class="state" style="padding:10px">Nothing yet.</div>'}</div><div class="btnrow" style="padding-top:6px"><button class="btn" data-r="naonce">+ Add money (one time)</button><button class="btn" data-r="st:a:${esc(f.id)}">Statement</button></div>` : ''}
     <div class="btnrow fxbtns">${f.id ? `<button class="btn" data-r="nadel">${rp.del === f.id ? 'Tap again' : 'Delete'}</button>` : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-r="nasave">Save</button></div>`
 }
 async function saveAsset() {
@@ -165,6 +165,33 @@ function contributionsPrompt(force) {
   return true
 }
 window.onContributionsDue = () => contributionsPrompt(true) // the reminder notification was tapped
+
+// ---- statements: every time money went in - everything, one item ('a:<id>') or a goal ('g:<index>') ----
+function statementOf(scope) {
+  const pf = portfolio(), [t, v] = scope.split(/:(.*)/s), gs = pf.plan.goals
+  if (t === 'a') { const a = pf.assets.find((x) => x.id === v); return { name: a.name, rows: moneyIn([a], [], null) } }
+  if (t === 'nw') return { name: 'Net worth', rows: moneyIn(mine(pf.assets), mine(pf.holdings), null) }
+  if (t !== 'g') return { name: 'Everything', rows: moneyIn(pf.assets, pf.holdings, null) }
+  const g = gs[+v], used = new Set(gs.flatMap((x) => x.from))
+  const keys = g.from.length ? g.from : [...pf.assets.map((a) => a.id), ...pf.portfolios.map((x) => `pf:${x.id}`)].filter((k) => !used.has(k))
+  return { name: g.name, rows: moneyIn(pf.assets, pf.holdings, new Set(keys)), shared: !g.from.length }
+}
+function statementSheet(scope, filter = 'all') {
+  rp.st = { scope, filter }
+  const { name, rows, shared } = statementOf(scope), t = moneyTotals(rows)
+  const list = filter === 'all' ? rows : rows.filter((r) => filter === 'monthly' ? ['monthly', 'skipped'].includes(r.kind) : ['once', 'buy'].includes(r.kind))
+  const months = new Map()
+  for (const r of list) months.set(r.d.slice(0, 7), [...(months.get(r.d.slice(0, 7)) || []), r])
+  $('sheet').innerHTML = withMask('nw', () => `<h3>${esc(name)} · statement</h3>
+    <div class="kv" style="margin-top:8px">${kvHtml([['Put in', inr(t.total)], ['Monthly', inr(t.monthly)], ['One-time', inr(t.once)], ['Entries', rows.length]])}</div>
+    <div class="seg full">${[['all', 'All'], ['monthly', 'Monthly'], ['once', 'One-time']].map(([k, l]) => `<button data-r="stf:${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${[...months].map(([m, rs]) => `<div class="fxh" style="display:flex;justify-content:space-between"><span>${new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span><span>${inr(moneyTotals(rs).total)}</span></div>
+      <div class="panel" style="margin:0">${rs.map((r) => `<div class="li"><div class="grow"><div class="t1">${esc(r.name)}</div><div class="t2">${dayText(r.d)} · ${MONEY_KINDS[r.kind]}${r.inBalance ? ' · already in the balance' : ''}</div></div>
+        <div class="r b ${r.kind === 'balance' || r.kind === 'skipped' ? 'mute' : 'up'}">${r.kind === 'skipped' ? '—' : `${r.kind === 'balance' ? '' : '+'}${inr(r.amt)}`}</div></div>`).join('')}</div>`).join('') || '<div class="state" style="padding:16px">No money recorded yet.</div>'}
+    <div class="note" style="padding:8px 0 0">${shared ? 'This goal shares everything not earmarked to another one. ' : ''}A balance you typed in shows where an item starts and isn't counted as put in. Holdings show the buys that have a date and price, for what you still own.</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button>${rows.length ? '<button class="btn" data-r="stcsv">Export CSV</button>' : ''}</div>`)
+  $('sheet').classList.add('on', 'big'); $('sheet').scrollTop = 0
+}
 
 // ---- returns: XIRR (yours, each stock's) against the same money in the Nifty 50 ----
 const pctOrDash = (r) => r == null ? '—' : `<span class="${pctClass(r)}">${pctText(r * 100)}</span>`
@@ -565,6 +592,13 @@ function repTap(el) {
       if (i < 0) return
       const adds = rp.form.adds.filter((_, j) => j !== i)
       savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = adds; return renderAssetSheet()
+    }
+    case 'st': return statementSheet(v)
+    case 'stf': return statementSheet(rp.st.scope, v)
+    case 'stcsv': {
+      if (!window.Native) return toast('Export works inside the app')
+      const s = statementOf(rp.st.scope)
+      return Native.exportFile(`stoklore-statement-${s.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'money-in'}-${todayIST()}.csv`, moneyCsv(s.rows))
     }
     case 'sipopen': return contributionsPrompt(true)
     case 'sipdone': case 'sipskip': case 'sipall': {

@@ -2072,7 +2072,7 @@ function setPass() {
     closeSheet(); toast('Backups are encrypted from now on'); autoBackup(); if (current.name === 'settings') route()
   }, 50)
 }
-window.onExported = (ok) => toast(ok ? 'Backup saved' : 'Backup not saved')
+window.onExported = (ok) => toast(ok ? 'File saved' : 'File not saved')
 function importBackup(text) {
   let o
   try { o = JSON.parse(text) } catch { return toast('That file is not a Stoklore backup') }

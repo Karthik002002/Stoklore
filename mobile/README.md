@@ -86,6 +86,9 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
     (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
     lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
+  - **Statements** (`moneyIn` in `lib.js`, `statementSheet`): every time money went in, monthly or one-time, by month with
+    totals and a CSV export. On Net worth, on each item, on Goals and on each goal (what it's paid from). Includes dated buys
+    of holdings you still own; a typed-in balance is listed but not counted as money put in.
   - **Savings streak** on Net worth (`savingsStreak` in `lib.js`, across all portfolios): months in a row where every
     monthly contribution was confirmed, the best run, and the last 12 months as squares. Skipping a month pauses it; a month
     left unconfirmed breaks it, and a one-time addition dated in that month repairs it.

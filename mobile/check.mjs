@@ -451,6 +451,16 @@ assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].si
   assert.deepEqual(st(it('2026-11', add('2026-11-05'), add('2026-12-05')), it('2026-12')), [1, 1, '2026-11', 'sp'], 'every item counts, from its own first month')
   assert.deepEqual(st({ kind: 'ppf', sip: null, adds: [add('2025-12-05'), add('2026-01-05')] }).slice(0, 2), [2, 2], 'turned off: keeps its months, across a year end')
 }
+{ // statements: monthly, one-time, skipped and buys; a typed balance isn't money put in; loans and other keys out
+  const as = [{ id: 'p', kind: 'ppf', name: 'PPF, main', value: 1000, d: '2026-02-01', adds: [{ d: '2026-01-05', amt: 50, sip: true }, { d: '2026-03-05', amt: 100, sip: true }, { d: '2026-04-05', amt: 0, sip: true }, { d: '2026-03-20', amt: 30, sip: false }] },
+    { id: 'l', kind: 'loan', name: 'Loan', value: 5, d: '2026-01-01' }]
+  const hs = [{ sym: 'TCS', pf: 'main', qty: 3, lots: [{ d: '2026-05-01', q: 2, p: 10 }, { d: '2026-05-02', q: 1, p: 0, bonus: true }] }, { sym: 'X', qty: 1, avg: 5 }]
+  const r = L.moneyIn(as, hs, null)
+  assert.deepEqual(r.map((x) => x.kind), ['buy', 'skipped', 'once', 'monthly', 'balance', 'monthly']); assert.equal(r.at(-1).inBalance, true)
+  assert.deepEqual(L.moneyTotals(r), { total: 200, monthly: 150, once: 50 })
+  assert.deepEqual(L.moneyIn(as, hs, new Set(['pf:main'])).map((x) => x.kind), ['buy'])
+  assert.equal(L.moneyCsv(r).split('\n')[3], '2026-03-20,"PPF, main",One-time,30')
+}
 { // goal pace, weekly spending, a SIP increase, and their saved settings
   assert.deepEqual(L.goalPace(60000, 100000, '2027-03-17', '2026-12-07'), { days: 100, perDay: 400, pct: 60 })
   assert.equal(L.goalPace(100000, 100000, '2027-03-17', '2026-12-07'), null); assert.equal(L.goalPace(0, 1, '2026-12-07', '2026-12-07'), null)

@@ -468,6 +468,13 @@ final class Portfolio {
         return d >= 30 ? 30 : d >= 14 ? 14 : 0;
     }
 
+    /** A goal's soft deadline as a check-in stage: -1 once the date has passed, else 7 / 30 / 90 when that
+     *  many days or fewer are left (the smallest that fits), 0 when it's further off. */
+    static int dueStage(String on, String today) {
+        long d = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(today), java.time.LocalDate.parse(on));
+        return d < 0 ? -1 : d <= 7 ? 7 : d <= 30 ? 30 : d <= 90 ? 90 : 0;
+    }
+
     /** 10-25 March: time to book gains or losses before the financial year closes on 31 March. */
     static boolean taxWindow(String today) {
         java.time.LocalDate d = java.time.LocalDate.parse(today);

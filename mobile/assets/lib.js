@@ -715,6 +715,7 @@ const NOTIFY = [['off', 'Off'], ['openclose', 'Open & close'], ['2h', 'Every 2 h
  *  and three a week, 10:00-20:30 only; holding alerts, filings and summaries don't count against that. */
 const NUDGES = [
   ['goal', 'Goal milestones', 'Net worth passes 25, 50, 75 and 100% of your target or financial-independence number'],
+  ['due', 'Goal deadlines', '90, 30 and 7 days before a goal\'s date, and once after it, while the goal isn\'t reached'],
   ['month', 'Monthly net worth', 'Early each month: where net worth ended last month, and the change'],
   ['week', 'Weekly recap', 'Sunday evening: how your holdings did this week'],
   ['stale', 'Balances to update', 'Mid-month, when EPF, PPF, bank and other balances are 4+ months old'],
@@ -803,7 +804,11 @@ function cleanPortfolio(o) {
     // what the job needs for the check-ins, written by the page: the day the app was last opened, net worth
     // outside holdings (the job adds its live holdings value) and the balances due for an update
     engage: { opened: date(o?.engage?.opened) || null, rest: ok(o?.engage?.rest) ? Math.round(o.engage.rest) : null,
-      stale: (Array.isArray(o?.engage?.stale) ? o.engage.stale : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 5) } }
+      stale: (Array.isArray(o?.engage?.stale) ? o.engage.stale : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 5),
+      // dated goals for the deadline check-in: have = fixed + the job's live value of portfolios pfs (whole: net worth)
+      goals: (Array.isArray(o?.engage?.goals) ? o.engage.goals : []).filter((g) => g && str(g.name, 60) && date(g.on) && ok(g.amount) && g.amount > 0).slice(0, 12)
+        .map((g) => ({ name: str(g.name, 60), on: g.on, amount: g.amount, fixed: ok(g.fixed) ? Math.round(g.fixed) : 0,
+          pfs: (Array.isArray(g.pfs) ? g.pfs : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 20), ...(g.whole === true ? { whole: true } : {}) })) } }
 }
 
 // ---- app updates: the newest published "mobile-vX.Y" release of this repo vs the installed version. Only

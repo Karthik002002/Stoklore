@@ -270,6 +270,12 @@ public class PortfolioCheck {
         eq(Portfolio.awayStep("2026-11-23", "2026-12-06"), 0, "away: 13 days");
         eq(Portfolio.awayStep("2026-11-22", "2026-12-06"), 14, "away: 2 weeks");
         eq(Portfolio.awayStep("2026-11-06", "2026-12-06"), 30, "away: a month");
+        eq(Portfolio.dueStage("2027-06-01", "2026-12-07"), 0, "due: 176 days out");
+        eq(Portfolio.dueStage("2027-03-07", "2026-12-07"), 90, "due: 90 days");
+        eq(Portfolio.dueStage("2027-01-06", "2026-12-07"), 30, "due: 30 days");
+        eq(Portfolio.dueStage("2026-12-14", "2026-12-07"), 7, "due: 7 days");
+        eq(Portfolio.dueStage("2026-12-07", "2026-12-07"), 7, "due: today");
+        eq(Portfolio.dueStage("2026-12-06", "2026-12-07"), -1, "due: passed");
         eq(Portfolio.awayStep(null, "2026-12-06"), 0, "away: never opened");
         ok(Portfolio.taxWindow("2027-03-10") && Portfolio.taxWindow("2027-03-25") && !Portfolio.taxWindow("2027-03-26") && !Portfolio.taxWindow("2027-02-15"), "tax window");
         eq(Portfolio.prevMonth("2027-01"), "2026-12", "prev month over a year");

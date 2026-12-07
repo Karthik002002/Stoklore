@@ -3,6 +3,9 @@
 `release.sh` uses the section for the version being released as the GitHub release notes.
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
+## 3.6
+- **Goal deadline check-ins:** a notification 90, 30 and 7 days before a goal's date, and once after it, while the goal isn't reached ("House: 30 days left, 62% there"). Tap it for your goals. Its switch is in **Settings → Notifications → Check-ins**.
+
 ## 3.5
 - **Wealth** (the Holdings tab, renamed) has three views: **Portfolio**, **Net worth** and **Goals**.
   - **Portfolio** is what you look at daily: value, today, P&L, movers, sectors and your holdings. Alerts open from the 🔔 button on the summary.

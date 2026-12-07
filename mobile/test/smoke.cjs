@@ -138,6 +138,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     // a soft deadline: a goal 30 days out and far from its amount warns on its card, and still saves and shows
     w.eval(`setPlan({ goals: [...portfolio().plan.goals, { name: 'Trip', amount: 99000000, on: new Date(Date.now() + 19800e3 + 30 * 864e5).toISOString().slice(0, 10) }] })`); await sleep(500)
     step('soft deadline: a near date warns on the card, nothing blocked', /Trip/.test(txt()) && /⚠ (29|30|31) days left/.test(txt()) && /30 Jun/.test(txt()), (txt().match(/Trip.{0,200}/) || [''])[0])
+    const eg = JSON.parse(files['portfolio.json']).engage.goals, egh = eg.find((g) => g.name === 'House'), egt = eg.find((g) => g.name === 'Trip')
+    step('deadline check-in inputs: earmarked goal counts only its item, the rest share what is left, target on net worth',
+      egh?.fixed > 0 && !egh.pfs.length && egt?.pfs.includes('main') && eg.some((g) => g.whole), JSON.stringify(eg))
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   if (process.env.ONLY === 'privacy') { // What leaves this phone, Network activity, Erase everything

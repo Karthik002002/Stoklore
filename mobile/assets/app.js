@@ -1328,8 +1328,14 @@ function savePortfolio(pf) {
 /** The job's check-in inputs: net worth outside holdings (all portfolios, gold at its entered value) and up to 5
  *  balances not updated for 4 months. */
 function engageOf(pf) {
-  const n = netWorth([], pf.assets, todayIST(), null)
-  return { ...pf.engage, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5) }
+  const n = netWorth([], pf.assets, todayIST(), null), items = n.items.filter((a) => !a.liability)
+  // dated goals, valued as their Goals card does: earmarked items only, or everything not earmarked elsewhere
+  const used = new Set(pf.plan.goals.flatMap((g) => g.from)), inSet = (keys) => ({
+    fixed: items.filter((a) => keys(a.id)).reduce((t, a) => t + a.now, 0), pfs: pf.portfolios.map((x) => x.id).filter((id) => keys(`pf:${id}`)) })
+  const goals = [...(pf.plan.target?.on ? [{ name: 'Your net worth target', on: pf.plan.target.on, amount: pf.plan.target.amount, whole: true }] : []),
+    ...pf.plan.goals.filter((g) => g.on).map((g) => ({ name: g.name, on: g.on, amount: g.amount,
+      ...inSet(g.from.length ? (k) => g.from.includes(k) : (k) => !used.has(k)) }))]
+  return { ...pf.engage, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals }
 }
 /** Once a day (at start, or back from the background on a new day): tells the job the app was opened. */
 function markOpened() {

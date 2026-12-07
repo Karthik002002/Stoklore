@@ -207,6 +207,9 @@ public class PortfolioJob extends JobService {
                 pfT.put(new JSONArray().put(pfl.getJSONObject(i).optString("name", id)).put(pt.value).put(nan0(pt.dayPct())));
             }
             st.put("pfTotals", pfT);
+            JSONObject pfV = new JSONObject(); // live value by portfolio id: the deadline check-in's goal progress
+            for (Map.Entry<String, List<Portfolio.Pos>> e : byPf.entrySet()) pfV.put(e.getKey(), Portfolio.totals(e.getValue()).value);
+            st.put("pfVals", pfV);
             st.put("lastPx", px);
             st.put("lastVals", vals).put("lastValue", tot.value).put("lastAt", nowMs).put("mf", mf)
                 .put("lastDay", tot.day).put("lastDayPct", nan0(tot.dayPct())).put("lastPnl", tot.pnl).put("lastPnlPct", nan0(tot.pnlPct()))
@@ -434,7 +437,7 @@ public class PortfolioJob extends JobService {
     }
 
     /** Check-ins that bring you back to the app, each with its own switch (portfolio.json "nudges"): goal
-     *  milestones, last month's net worth, a Sunday recap, balances to update, the March tax check, and a
+     *  milestones, goal deadlines, last month's net worth, a Sunday recap, balances to update, the March tax check, and a
      *  reminder after 2 weeks / a month away. One a day and three a week at most (Portfolio.nudgeRoom); the
      *  first one due, in that order, goes. Net worth = the job's live holdings value + the page's "engage.rest"
      *  (everything else, minus loans). Each tap opens the screen it's about. */
@@ -476,7 +479,29 @@ public class PortfolioJob extends JobService {
                     text = "Net worth " + Portfolio.inr(nw) + " of " + Portfolio.inr(goals[g]) + ". Tap for all your goals.";
                     route = "goals";
                 }
-                // 2. last month's net worth, early in the month
+                // 2. goal deadlines: 90, 30 and 7 days out, then once after the date, while the goal isn't reached
+                JSONArray dg = en.optJSONArray("goals");
+                JSONObject pfV = obj(st, "pfVals");
+                for (int i = 0; key == null && on.optBoolean("due", true) && dg != null && i < dg.length(); i++) {
+                    JSONObject g = dg.getJSONObject(i);
+                    String gon = g.optString("on");
+                    int s = Portfolio.dueStage(gon, today);
+                    String dk = "due:" + g.optString("name") + ":" + gon + ":" + s;
+                    if (s == 0 || done.has(dk)) continue;
+                    double have = g.optDouble("fixed", 0), need = g.optDouble("amount", 0);
+                    if (g.optBoolean("whole")) { if (!known) continue; have = nw; }
+                    JSONArray gp = g.optJSONArray("pfs");
+                    if (hasHoldings && gp != null && gp.length() > 0 && !st.has("pfVals")) continue; // not priced yet (just updated): a later pass
+                    for (int j = 0; hasHoldings && gp != null && j < gp.length(); j++) have += pfV.optDouble(gp.optString(j), 0);
+                    int pct = (int) Math.floor(have / need * 100);
+                    if (!(need > 0) || pct >= 100) continue;
+                    key = dk; done.put(dk, today); route = "goals";
+                    long left = java.time.temporal.ChronoUnit.DAYS.between(t.toLocalDate(), java.time.LocalDate.parse(gon));
+                    title = g.optString("name") + ": " + (s < 0 ? "the date passed at " + pct + "%" : left == 0 ? "due today, " + pct + "% there"
+                        : left + " day" + (left == 1 ? "" : "s") + " left, " + pct + "% there");
+                    text = Portfolio.inr(have) + " of " + Portfolio.inr(need) + ". Keep going, or move the date - tap for your goals.";
+                }
+                // 3. last month's net worth, early in the month
                 if (key == null && on.optBoolean("month", true) && day <= 3 && hist.has(prev) && !done.has("month:" + prev)) {
                     key = "month:" + prev; done.put(key, today);
                     double a = hist.optDouble(prev), b = hist.optDouble(Portfolio.prevMonth(prev), Double.NaN);
@@ -484,13 +509,13 @@ public class PortfolioJob extends JobService {
                     title = mon + ": net worth " + Portfolio.inr(a);
                     text = Double.isNaN(b) ? "Your first month on record. Next month shows the change." : Portfolio.signed(a - b) + " on the month before. Tap for where it sits.";
                 }
-                // 3. the March tax check, once a year
+                // 4. the March tax check, once a year
                 if (key == null && on.optBoolean("tax", true) && hasHoldings && Portfolio.taxWindow(today) && !done.has("tax:" + t.getYear())) {
                     key = "tax:" + t.getYear(); done.put(key, today); route = "tax";
                     title = "The financial year ends 31 March";
                     text = "Check your gains and losses: book long-term gains under the yearly exemption, or losses to set off, before it closes.";
                 }
-                // 4. Sunday evening: the week on your holdings
+                // 5. Sunday evening: the week on your holdings
                 JSONArray snaps = st.optJSONArray("snaps");
                 if (key == null && on.optBoolean("week", true) && hasHoldings && t.getDayOfWeek().getValue() == 7 && min >= 18 * 60 && snaps != null && !done.has("week:" + today)) {
                     long[] ts = new long[snaps.length()]; double[] vs = new double[snaps.length()];
@@ -503,7 +528,7 @@ public class PortfolioJob extends JobService {
                         text = Portfolio.signed(w[1] - w[0]) + " this week, " + Portfolio.inr(w[1]) + " now.";
                     }
                 }
-                // 5. balances not updated for 4 months, mid-month
+                // 6. balances not updated for 4 months, mid-month
                 JSONArray stale = en.optJSONArray("stale");
                 if (key == null && on.optBoolean("stale", true) && day >= 15 && stale != null && stale.length() > 0 && !done.has("stale:" + month)) {
                     key = "stale:" + month; done.put(key, today);
@@ -512,7 +537,7 @@ public class PortfolioJob extends JobService {
                     title = "Time to update: " + String.join(", ", names);
                     text = "Not updated for 4 months - a minute keeps your net worth honest.";
                 }
-                // 6. away for 2 weeks, then a month (once each per absence)
+                // 7. away for 2 weeks, then a month (once each per absence)
                 int away = Portfolio.awayStep(en.optString("opened", ""), today);
                 if (key == null && on.optBoolean("away", true) && away > 0 && !done.has("away:" + en.optString("opened") + ":" + away)) {
                     key = "away:" + en.optString("opened") + ":" + away; done.put(key, today);

@@ -483,6 +483,54 @@ final class Portfolio {
         return n >= 2 && prevMonth(today.substring(0, 7)).equals(through) && dom > len - 5 && dom >= Math.min(day, len);
     }
 
+    // ---- goal pace, reminders and spending (lib.js goalPace / spendWeek mirror these) ----
+
+    /** What a goal needs each day until its date (what's left over the days left); NaN when reached or not ahead. */
+    static double perDay(double have, double need, String on, String today) {
+        long d = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(today), java.time.LocalDate.parse(on));
+        return d > 0 && need > have ? Math.ceil((need - have) / d) : Double.NaN;
+    }
+
+    /** A reminder set for `at` (HH:MM) goes at minute-of-day `min`: from then, up to 3 hours late (Android runs jobs late). */
+    static boolean timeDue(String at, int min) {
+        int a = Integer.parseInt(at.substring(0, 2)) * 60 + Integer.parseInt(at.substring(3, 5));
+        return min >= a && min < a + 180;
+    }
+
+    /** Payday, or up to 2 days after it if the phone was off (day 31 in a 30-day month = the 30th). */
+    static boolean paydayDue(int day, String today) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        int from = Math.min(day, d.lengthOfMonth());
+        return d.getDayOfMonth() >= from && d.getDayOfMonth() <= from + 2;
+    }
+
+    /** ₹10 lakh / ₹1.05 crore, two decimals at most; plain rupees under a lakh. */
+    static String lakh(double v) {
+        if (v < 99999.5) return inr(v);
+        double n = v >= 1e7 - 500 ? v / 1e7 : v / 1e5;
+        return "₹" + new java.math.BigDecimal(n).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + (v >= 1e7 - 500 ? " crore" : " lakh");
+    }
+
+    /** This week's logged spending (Monday to `today`) against the usual: { total, days logged, total - usual }, the
+     *  last NaN until 3 days this week and 7 in the 8 weeks before are logged. */
+    static double[] spendWeek(List<String> days, List<Double> amts, String today) {
+        java.time.LocalDate t = java.time.LocalDate.parse(today), mon = t.minusDays(t.getDayOfWeek().getValue() - 1);
+        double now = 0, before = 0; int n = 0, b = 0;
+        for (int i = 0; i < days.size(); i++) {
+            java.time.LocalDate d = java.time.LocalDate.parse(days.get(i));
+            if (d.isAfter(t)) continue;
+            if (!d.isBefore(mon)) { now += amts.get(i); n++; }
+            else if (!d.isBefore(mon.minusDays(56))) { before += amts.get(i); b++; }
+        }
+        return new double[] { now, n, n >= 3 && b >= 7 ? now - before / b * n : Double.NaN };
+    }
+
+    /** 5-20 April: the new financial year, when pay usually rises. */
+    static boolean sipWindow(String today) {
+        java.time.LocalDate d = java.time.LocalDate.parse(today);
+        return d.getMonthValue() == 4 && d.getDayOfMonth() >= 5 && d.getDayOfMonth() <= 20;
+    }
+
     /** 10-25 March: time to book gains or losses before the financial year closes on 31 March. */
     static boolean taxWindow(String today) {
         java.time.LocalDate d = java.time.LocalDate.parse(today);
@@ -502,7 +550,7 @@ final class Portfolio {
 
     /** "Hide amounts": rupee figures in a message become ₹ •••• (percentages and the rest stay). */
     static final String MASK = "₹ ••••";
-    static String mask(String s, boolean hide) { return hide && s != null ? s.replaceAll("[−+-]?₹\\s?[0-9][0-9,]*(\\.[0-9]+)?", MASK) : s; }
+    static String mask(String s, boolean hide) { return hide && s != null ? s.replaceAll("[−+-]?₹\\s?[0-9][0-9,]*(\\.[0-9]+)?( (lakh|crore))?", MASK) : s; }
 
     static String money(double v, int decimals) {
         double a = Math.abs(v);

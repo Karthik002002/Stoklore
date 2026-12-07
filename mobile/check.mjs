@@ -213,11 +213,12 @@ const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '834
   alerts: [{ kind: 'below', value: 1000 }, { kind: 'pbelow', value: 5, sym: 'NOPE' }, { kind: 'pabove', value: 5, sym: 'TCS' }, { kind: 'rm -rf', value: 1 }, { kind: 'above', value: NaN }], notify: 'spam' })
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
 assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, hideNw: false, plan: L.cleanPlan(null), watchlists: [{ id: 'main', name: 'Watchlist' }], fmv: {}, fmvSrc: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true,
-  nudges: { goal: true, due: true, streak: true, month: true, week: true, stale: true, tax: true, away: true }, engage: { opened: null, rest: null, stale: [], streak: null, goals: [] } })
+  nudges: { goal: true, due: true, streak: true, sipup: true, infl: true, spend: true, month: true, week: true, stale: true, tax: true, away: true }, engage: { opened: null, rest: null, stale: [], streak: null, sip: null, goals: [] },
+  daily: { on: false, at: '09:00' }, payday: null, spends: [] })
 { // check-in switches and the job's inputs: off stays off, junk dropped
   const p = L.cleanPortfolio({ nudges: { week: false, x: false }, engage: { opened: '2026-12-06', rest: 12345.6, stale: ['EPF', 7, 'x'.repeat(60)] } })
   assert.equal(p.nudges.week, false); assert.equal(p.nudges.goal, true); assert.equal('x' in p.nudges, false)
-  assert.deepEqual(p.engage, { opened: '2026-12-06', rest: 12346, stale: ['EPF', 'x'.repeat(40)], streak: null, goals: [] })
+  assert.deepEqual(p.engage, { opened: '2026-12-06', rest: 12346, stale: ['EPF', 'x'.repeat(40)], streak: null, sip: null, goals: [] })
   assert.deepEqual(L.cleanPortfolio({ engage: { streak: { n: 3, through: '2026-11', day: 5, x: 1 } } }).engage.streak, { n: 3, through: '2026-11', day: 5 })
   assert.equal(L.cleanPortfolio({ engage: { streak: { n: 'x', through: '2026-11', day: 5 } } }).engage.streak, null)
   const dg = L.cleanPortfolio({ engage: { goals: [{ name: 'House', on: '2027-03-01', amount: 5e6, fixed: 100.4, pfs: ['main', 3] }, { name: 'T', on: '2027-01-01', amount: 9, whole: true },
@@ -449,6 +450,21 @@ assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].si
   assert.equal(st(it('2026-10', add('2026-10-05'), add('2026-11-05', 0), add('2026-12-05')))[0], 2, 'a skip pauses')
   assert.deepEqual(st(it('2026-11', add('2026-11-05'), add('2026-12-05')), it('2026-12')), [1, 1, '2026-11', 'sp'], 'every item counts, from its own first month')
   assert.deepEqual(st({ kind: 'ppf', sip: null, adds: [add('2025-12-05'), add('2026-01-05')] }).slice(0, 2), [2, 2], 'turned off: keeps its months, across a year end')
+}
+{ // goal pace, weekly spending, a SIP increase, and their saved settings
+  assert.deepEqual(L.goalPace(60000, 100000, '2027-03-17', '2026-12-07'), { days: 100, perDay: 400, pct: 60 })
+  assert.equal(L.goalPace(100000, 100000, '2027-03-17', '2026-12-07'), null); assert.equal(L.goalPace(0, 1, '2026-12-07', '2026-12-07'), null)
+  const d = (n) => new Date(Date.parse('2026-12-07') + n * 864e5).toISOString().slice(0, 10) // a Monday
+  const sp = [...Array.from({ length: 14 }, (_, i) => ({ d: d(-1 - i), amt: 500 })), ...[0, 1, 2].map((i) => ({ d: d(i), amt: 100 }))]
+  assert.deepEqual(L.spendWeek(sp, d(6)), { total: 300, days: 3, diff: -1200 }, 'only the logged days are compared')
+  assert.equal(L.spendWeek(sp, d(1)).diff, null); assert.equal(L.spendWeek(sp.slice(8), d(6)).diff, null)
+  assert.equal(L.sipSooner([{ value: 0, rate: 0, sip: 1000 }], 110000, 0), 10, '110 months -> 100 months')
+  assert.equal(L.sipSooner([{ value: 0, rate: 0, sip: 0, other: 1000 }], 110000, 0), null); assert.equal(L.sipSooner([{ value: 2e5, rate: 0, sip: 1 }], 110000, 0), null)
+  assert.equal(L.sipSooner([{ value: 0, rate: 0, sip: 1 }], 1e9, 6), null, 'never reached')
+  const p = L.cleanPortfolio({ plan: { goals: [{ name: 'House', amount: 1e6, on: '2032-06-30' }] }, daily: { on: true, at: '23:59' }, payday: { day: 1, amt: 15000, goal: 'House' },
+    spends: [{ d: '2026-12-02', amt: 5 }, { d: '2026-12-01', amt: 1 }, { d: '2026-12-01', amt: 2 }, { d: 'x', amt: 1 }, { d: '2026-12-03', amt: -1 }] })
+  assert.deepEqual([p.daily, p.payday, p.spends], [{ on: true, at: '23:30' }, { day: 1, amt: 15000, goal: 'House' }, [{ d: '2026-12-01', amt: 2 }, { d: '2026-12-02', amt: 5 }]])
+  assert.equal(L.cleanPortfolio({ payday: { day: 1, amt: 5, goal: 'Gone' } }).payday.goal, null); assert.equal(L.cleanPortfolio({ payday: { day: 40, amt: 5 } }).payday, null)
 }
 // tax filing: grandfathering, bonus at zero cost, equity only, Schedule 112A
 assert.equal(L.taxCost({ d: '2017-06-01', p: 100 }, 300, true, 250), 250, 'pre-2018 long term: the 31 Jan 2018 value when higher')

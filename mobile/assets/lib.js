@@ -717,6 +717,9 @@ const NUDGES = [
   ['goal', 'Goal milestones', 'Net worth passes 25, 50, 75 and 100% of your target or financial-independence number'],
   ['due', 'Goal deadlines', '90, 30 and 7 days before a goal\'s date, and once after it, while the goal isn\'t reached'],
   ['streak', 'Savings streak', 'The last days of a month, when a streak of 2+ months is waiting for this month\'s savings'],
+  ['sipup', 'Yearly SIP increase', 'In April: how much sooner a goal comes if you raise your monthly savings 10%'],
+  ['infl', 'Inflation check', 'Once a month: what one of your goals will cost a year from now'],
+  ['spend', 'Weekly spending', 'Sunday evening, if you log your spending: this week against your usual one'],
   ['month', 'Monthly net worth', 'Early each month: where net worth ended last month, and the change'],
   ['week', 'Weekly recap', 'Sunday evening: how your holdings did this week'],
   ['stale', 'Balances to update', 'Mid-month, when EPF, PPF, bank and other balances are 4+ months old'],
@@ -801,6 +804,12 @@ function cleanPortfolio(o) {
   // where each value came from: 'bse' (the bundled 31 Jan 2018 table), 'feed' (price feed, split / bonus adjusted), 'typed'
   const fmvSrc = Object.fromEntries(Object.entries(o?.fmvSrc && typeof o.fmvSrc === 'object' ? o.fmvSrc : {}).filter(([k, v]) => k in fmv && ['bse', 'feed', 'typed'].includes(v)))
   return { v: 1, hide: o?.hide === true, hideNw: o?.hideNw === true, plan: cleanPlan(o?.plan), watchlists, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false,
+    // the daily goal reminder (off until asked for), the payday one, and one spending total a day (400 days)
+    daily: { on: o?.daily?.on === true, at: /^([01]\d|2[0-3]):[0-5]\d$/.test(o?.daily?.at || '') ? (o.daily.at > '23:30' ? '23:30' : o.daily.at) : '09:00' },
+    payday: o?.payday && Number.isInteger(o.payday.day) && o.payday.day >= 1 && o.payday.day <= 31 && ok(o.payday.amt) && o.payday.amt > 0
+      ? { day: o.payday.day, amt: o.payday.amt, goal: cleanPlan(o?.plan).goals.some((g) => g.name === o.payday.goal) ? o.payday.goal : null } : null,
+    spends: [...new Map((Array.isArray(o?.spends) ? o.spends : []).filter((x) => x && date(x.d) && ok(x.amt) && x.amt >= 0).map((x) => [x.d, { d: x.d, amt: x.amt }])).values()]
+      .sort((a, b) => a.d < b.d ? -1 : 1).slice(-400),
     nudges: Object.fromEntries(NUDGES.map(([k]) => [k, o?.nudges?.[k] !== false])),
     // what the job needs for the check-ins, written by the page: the day the app was last opened, net worth
     // outside holdings (the job adds its live holdings value) and the balances due for an update
@@ -809,6 +818,9 @@ function cleanPortfolio(o) {
       // the savings streak: n months, unbroken through a month, and the first day one of the savings is due
       streak: Number.isInteger(o?.engage?.streak?.n) && o.engage.streak.n > 0 && /^\d{4}-\d{2}$/.test(o.engage.streak.through || '') && o.engage.streak.day >= 1 && o.engage.streak.day <= 31
         ? { n: o.engage.streak.n, through: o.engage.streak.through, day: o.engage.streak.day } : null,
+      // the goal a 10% higher SIP brings nearer: months sooner, the monthly amount now
+      sip: str(o?.engage?.sip?.name, 60) && Number.isInteger(o.engage.sip.months) && o.engage.sip.months > 0 && ok(o.engage.sip.amt) && o.engage.sip.amt > 0
+        ? { name: str(o.engage.sip.name, 60), months: o.engage.sip.months, amt: o.engage.sip.amt } : null,
       // dated goals for the deadline check-in: have = fixed + the job's live value of portfolios pfs (whole: net worth)
       goals: (Array.isArray(o?.engage?.goals) ? o.engage.goals : []).filter((g) => g && str(g.name, 60) && date(g.on) && ok(g.amount) && g.amount > 0).slice(0, 12)
         .map((g) => ({ name: str(g.name, 60), on: g.on, amount: g.amount, fixed: ok(g.fixed) ? Math.round(g.fixed) : 0,
@@ -1363,6 +1375,39 @@ function dueContributions(assets, today) {
   return assets.filter((a) => a.sip && !kindOf(a.kind)[3] && month >= a.sip.from && dom >= Math.min(a.sip.day, last)
     && !(a.adds || []).some((x) => x.sip && x.d.slice(0, 7) === month)).map((a) => ({ a, month, amt: a.sip.amt }))
 }
+// ---- goal pace and spending (the goal widget, reminders and "Before you spend"; Portfolio.java mirrors these) ----
+/** What a goal needs each day until its date, in today's money: what's left over the days left, with no growth or
+ *  inflation (about even when returns only match inflation). null when it's reached or the date isn't ahead. */
+function goalPace(have, need, on, today) {
+  const days = Math.round((dayMs(on) - dayMs(today)) / DAY)
+  return days > 0 && need > have ? { days, perDay: Math.ceil((need - have) / days), pct: Math.max(0, Math.floor(have / need * 100)) } : null
+}
+/** This week's logged spending (Monday to `today`) against your usual: the average logged day of the 8 weeks before,
+ *  times the days logged this week, so a day you didn't log isn't taken as a day you spent nothing.
+ *  { total, days, diff } - diff (this week - usual) null until 3 days this week and 7 before it are logged. */
+function spendWeek(spends, today) {
+  const t = dayMs(today), mon = t - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) * DAY
+  const now = spends.filter((x) => dayMs(x.d) >= mon && x.d <= today), before = spends.filter((x) => dayMs(x.d) < mon && dayMs(x.d) >= mon - 56 * DAY)
+  const sum = (a) => a.reduce((n, x) => n + x.amt, 0), total = sum(now)
+  return { total, days: now.length, diff: now.length >= 3 && before.length >= 7 ? total - sum(before) / before.length * now.length : null }
+}
+/** Months sooner a goal of `amount` (today's money) is reached when monthly savings go up `pct`% once, now, against
+ *  leaving them as they are. pots: [{ value, rate % a year, sip (raised), other (monthly, not raised) }].
+ *  null when there's nothing to raise, it's already reached, or it isn't reached within 50 years. */
+function sipSooner(pots, amount, inflation, pct = 10) {
+  if (!pots.some((p) => p.sip > 0) || pots.reduce((t, p) => t + p.value, 0) >= amount) return null
+  const months = (k) => {
+    const v = pots.map((p) => p.value), g = pots.map((p) => Math.pow(1 + p.rate / 100, 1 / 12)), add = pots.map((p) => (p.sip || 0) * k + (p.other || 0))
+    for (let m = 1; m <= 600; m++) {
+      let sum = 0
+      for (let i = 0; i < v.length; i++) sum += v[i] = v[i] * g[i] + add[i]
+      if (sum >= amount * Math.pow(1 + inflation / 100, m / 12)) return m
+    }
+    return null
+  }
+  const base = months(1)
+  return base == null ? null : base - months(1 + pct / 100)
+}
 /** Months in a row of monthly savings. Each month is:
  *  - 'saved': money went in and nothing set up by then is unanswered (a one-time add to the item also answers it);
  *  - 'skipped': every item skipped on purpose (or nothing set up) - the streak neither grows nor breaks;
@@ -1446,7 +1491,7 @@ const NETWORK = [
   ['github.com', 'GitHub', 'downloading an update', 'nothing - only when you tap Download', 'tap'],
 ]
 // what never leaves (said plainly on the screen)
-const NEVER_SENT = ['quantities, buy prices, values, P&L', 'net worth items, loans, contributions', 'sales, dividends, tax figures',
+const NEVER_SENT = ['quantities, buy prices, values, P&L', 'net worth items, loans, contributions, goals, your spending log', 'sales, dividends, tax figures',
   'alerts and notification settings', 'backups (they go only to the folder you pick, encrypted if you set a passphrase)', 'your name, phone number or any account - there is none']
 /** Network log entries ([{ t, host, status, src }]) -> per host for the day `today` (YYYY-MM-DD, IST), most first. */
 function netByHost(entries, today) {
@@ -1644,4 +1689,4 @@ function cleanPlan(p) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, goalPace, spendWeek, sipSooner, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

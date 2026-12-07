@@ -276,6 +276,25 @@ public class PortfolioCheck {
         eq(Portfolio.dueStage("2026-12-14", "2026-12-07"), 7, "due: 7 days");
         eq(Portfolio.dueStage("2026-12-07", "2026-12-07"), 7, "due: today");
         eq(Portfolio.dueStage("2026-12-06", "2026-12-07"), -1, "due: passed");
+        eq(Portfolio.perDay(60000, 100000, "2027-03-17", "2026-12-07"), 400.0, "pace: 40,000 over 100 days");
+        eq(Double.isNaN(Portfolio.perDay(100000, 100000, "2027-03-17", "2026-12-07")), true, "pace: reached");
+        eq(Double.isNaN(Portfolio.perDay(Double.NaN, 100000, "2027-03-17", "2026-12-07")), true, "pace: not priced yet");
+        eq(Double.isNaN(Portfolio.perDay(0, 100000, "2026-12-07", "2026-12-07")), true, "pace: no days left");
+        eq(Portfolio.timeDue("09:00", 539), false, "daily: before"); eq(Portfolio.timeDue("09:00", 545), true, "daily: just after");
+        eq(Portfolio.timeDue("09:00", 720), false, "daily: too late");
+        eq(Portfolio.paydayDue(31, "2027-02-28"), true, "payday: 31 in February"); eq(Portfolio.paydayDue(1, "2026-12-03"), true, "payday: 2 days late");
+        eq(Portfolio.paydayDue(1, "2026-12-04"), false, "payday: gone"); eq(Portfolio.paydayDue(7, "2026-12-06"), false, "payday: not yet");
+        eq(Portfolio.lakh(1000000), "₹10 lakh", "lakh"); eq(Portfolio.lakh(1050000), "₹10.5 lakh", "lakh: decimals"); eq(Portfolio.lakh(12500000), "₹1.25 crore", "crore");
+        eq(Portfolio.lakh(95000), "₹95,000", "under a lakh"); eq(Portfolio.mask("your ₹10.5 lakh goal", true), "your ₹ •••• goal", "mask: lakh");
+        eq(Portfolio.sipWindow("2027-04-05"), true, "SIP: April"); eq(Portfolio.sipWindow("2027-05-05"), false, "SIP: May");
+        {
+            List<String> sdays = new java.util.ArrayList<>(); List<Double> sa = new java.util.ArrayList<>();
+            for (int i = 1; i <= 14; i++) { sdays.add(java.time.LocalDate.parse("2026-12-07").minusDays(i).toString()); sa.add(500.0); }
+            for (int i = 0; i < 3; i++) { sdays.add(java.time.LocalDate.parse("2026-12-07").plusDays(i).toString()); sa.add(100.0); }
+            double[] w = Portfolio.spendWeek(sdays, sa, "2026-12-13");
+            eq(w[0], 300.0, "spend: this week"); eq(w[2], -1200.0, "spend: against the same 3 days usually");
+            eq(Double.isNaN(Portfolio.spendWeek(sdays, sa, "2026-12-08")[2]), true, "spend: 2 days is too few");
+        }
         eq(Portfolio.streakRisk(5, "2026-11", 5, "2026-12-27"), true, "streak: last 5 days, waiting");
         eq(Portfolio.streakRisk(5, "2026-11", 5, "2026-12-26"), false, "streak: too early");
         eq(Portfolio.streakRisk(5, "2026-12", 5, "2026-12-29"), false, "streak: this month done or skipped");

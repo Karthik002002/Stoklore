@@ -143,6 +143,30 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
       egh?.fixed > 0 && !egh.pfs.length && egt?.pfs.includes('main') && eg.some((g) => g.whole), JSON.stringify(eg))
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
+  if (process.env.ONLY === 'hooks') { // before you spend, the spend log, the SIP line, the daily and payday reminders
+    const day = (n) => w.eval(`new Date(Date.now() + 19800e3 + ${n} * 864e5).toISOString().slice(0, 10)`), saved = () => JSON.parse(files['portfolio.json'])
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b1', kind: 'bank', name: 'Bank', value: 60000, d: day(0), sip: { amt: 1000, day: 28, from: '2026-01' } }],
+      plan: { goals: [{ name: 'House', amount: 100000, on: day(100), from: ['b1'] }] } }); w.eval('hd.pf = null')
+    await go('#/holdings/goals', 2000)
+    const txt = () => $('#view').textContent.replace(/\s+/g, ' ')
+    step('goal card: a 10% higher SIP and how much sooner', /Raise your SIP 10%: it comes \d+ months? sooner/.test(txt()), txt().slice(0, 400))
+    click('[data-p="spendask"]'); await sleep(100); $('#spask').value = '2000'; $('#spask').dispatchEvent(new w.Event('input', { bubbles: true }))
+    step('before you spend: 2,000 at 400 a day', /That's 5 days of saving for House/.test($('#spout').textContent), $('#spout').textContent)
+    click('[data-p="spendtook"]'); await sleep(200)
+    click('[data-p="spendlog"]'); await sleep(100); const pre = $('#slamt').value; $('#slamt').value = '2500'; click('[data-p="spendsave"]'); await sleep(200)
+    step('spend log: added to today, then replaced by a new total', pre === '2000' && JSON.stringify(saved().spends) === JSON.stringify([{ d: day(0), amt: 2500 }]) && /Today ₹2,500/.test(txt()), JSON.stringify(saved().spends))
+    step('the job gets the SIP increase', saved().engage.sip?.name === 'House' && saved().engage.sip.amt === 1000, JSON.stringify(saved().engage.sip))
+    await go('#/settings', 800); const off = saved().daily.on
+    click('[data-p="daily"]'); await sleep(100); $('#dailyat').value = '07:30'; $('#dailyat').dispatchEvent(new w.Event('change', { bubbles: true }))
+    step('daily reminder: off until turned on, at the chosen time', off === false && saved().daily.on && saved().daily.at === '07:30')
+    click('[data-p="payday"]'); await sleep(100); $('#pdday').value = '1'; $('#pdamt').value = '15000'; click('[data-p="pdsave"]'); await sleep(200)
+    step('payday reminder saved for the goal', JSON.stringify(saved().payday) === '{"day":1,"amt":15000,"goal":"House"}' && /Day 1: move ₹15,000 to House first/.test(txt()), JSON.stringify(saved().payday))
+    await go('#/holdings/goals', 800); click('[data-p="gedit:0"]'); await sleep(100); $('#pgname').value = 'Flat'; click('[data-p="goalsave"]'); await sleep(300)
+    step('renaming the goal keeps its payday reminder', saved().payday.goal === 'Flat', JSON.stringify(saved().payday))
+    click('[data-h="hide:nw"]'); await sleep(200)
+    step('hide amounts covers spending', !/₹\d/.test(txt().split('Spending')[1].split('Progress')[0]), txt().slice(-500))
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'privacy') { // What leaves this phone, Network activity, Erase everything
     const t = Date.now()
     w.Native.netLog = () => JSON.stringify([{ t: t - 5000, host: 'priceapi.moneycontrol.com', status: 200, src: 'background' }, { t: t - 4000, host: 'api.mfapi.in', status: 0, src: 'app' },

@@ -15,4 +15,5 @@
     <string name="widget_sectors_desc">Today\'s best and worst sectors</string>
     <string name="widget_portfolios_desc">Each portfolio\'s value and today\'s move</string>
     <string name="widget_alerts_desc">The last alerts that fired</string>
+    <string name="widget_goal_desc">Your nearest goal: how far along, and what to save today</string>
 </resources>

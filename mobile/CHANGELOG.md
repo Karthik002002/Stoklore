@@ -4,6 +4,11 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.6
+- **Goal widget:** your nearest goal on the home screen, "House 62%" and "₹400 to save today".
+- **Before you spend** (Wealth → Goals): type a price and see it as days of saving for your goals.
+- **Spend log:** enter one total a day; on Sunday, see the week against your usual one.
+- **Goal reminders** (Settings → Notifications, off until you set them up): a daily one at the time you pick, and one on payday.
+- **Two more check-ins:** what a goal will cost next year with inflation (monthly), and how much sooner a goal comes if you raise your SIP 10% (April; goal cards show it all year).
 - **Savings streak** on Net worth: how many months in a row your monthly savings went in, your best run, and the last 12 months at a glance.
   - Skipping a month pauses the streak. A month left unconfirmed ends it; if the money did go in, add it to the item with that month's date and the streak comes back.
   - A check-in in the month's last days if a streak of 2 months or more is waiting (its own switch).

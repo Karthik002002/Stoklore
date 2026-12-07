@@ -61,6 +61,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - **Indices** and **Sectors**. While one is placed, the job fetches them in market hours (`marketWidgets`).
   - **Portfolios** (per-portfolio totals, `pfTotals`).
   - **Recent alerts**.
+  - **Goal**: the nearest goal still ahead, "House 62%" and "₹400 to save today" (hidden by either hide switch).
 
   **Hide amounts** has two switches: `hide` (portfolio, plus widgets and notifications) and `hideNw` (the net worth view,
   rendered under `withMask('nw', …)`). Each switches to percentages
@@ -98,12 +99,26 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
      `engage.goals`, and the job adds its live value of the portfolios that count (`pfVals`).
   3. **Savings streak** — the last 5 days of a month, when a streak of 2+ months is waiting for this month's savings
      (`engage.streak`, `Portfolio.streakRisk`) → the confirm prompt.
-  4. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
+  4. **Yearly SIP increase** — 5-20 April: how many months sooner the nearest goal it helps comes with 10% more a month
+     (`sipBoost`, `engage.sip`). Goal cards show it all year → Goals.
+  5. **Monthly net worth** — days 1-3: where net worth ended last month and the change (the job keeps its own
      month-end history, `nwHist`) → Net worth.
-  5. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
-  6. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
-  7. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
-  8. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
+  6. **Year-end tax check** — 10-25 March, once a year, with holdings → Tax.
+  7. **Weekly recap** — Sunday from 18:00: the week's holdings change from the job's snapshots (`Portfolio.weekChange`) → Holdings.
+     With logged spending it also says how the week compares with your usual one (`Portfolio.spendWeek`); without holdings
+     that goes out on its own → Goals.
+  8. **Inflation check** — days 8-14: what a goal at least a year off will cost next year at the plan's inflation, a
+     different goal each month → Goals.
+  9. **Balances to update** — from the 15th: items not updated for 4 months → Net worth.
+  10. **While you're away** — 14 and 30 days after the app was last opened (`Portfolio.awayStep`), once each.
+
+  **Goal reminders** (Settings → Notifications) are ones you set up, outside that limit (`PortfolioJob.goalReminders`):
+  - **Daily** (`daily`, off by default): "House: ₹400 to save today" at about the time you pick, up to 3 hours late.
+  - **Payday** (`payday`): "Salary day: move ₹15,000 to House first". A reminder only; the app can't move money.
+
+  **Spending** (Wealth → Goals): one total a day (`spends`), and **Before you spend**, which turns a price into days of
+  saving for each goal. A day of saving = what's left of the goal / the days to its date, without growth or inflation
+  (`goalPace` in `lib.js`, `Portfolio.perDay`); the goal widget and the daily reminder use the same number.
 
   Net worth in a check-in = the job's live holdings value + `engage.rest` (everything else minus loans), which the page
   writes on every save. Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide

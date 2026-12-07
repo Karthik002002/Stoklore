@@ -9,7 +9,7 @@ Stoklore is a portfolio tracker and calculator that keeps your data on your phon
 Everything you enter or import stays in the app's private storage on your device and is never sent to us:
 
 - holdings, buy prices, quantities, sales, dividends and tax figures;
-- net worth items, loans, monthly contributions, goals and projections;
+- net worth items, loans, monthly contributions, goals, projections and your spending log;
 - watchlists, alerts and app settings;
 - the network log and the crash record (both kept on the device only).
 

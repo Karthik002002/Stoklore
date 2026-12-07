@@ -56,7 +56,8 @@ public class PortfolioJob extends JobService {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         JSONObject pf = read(c, PORTFOLIO);
         boolean has = len(pf, "holdings") > 0 || len(pf, "watch") > 0;
-        boolean want = len(pf, "assets") > 0 || (has && (!"off".equals(pf.optString("notify", "hourly")) || len(pf, "alerts") > 0 || pf.optBoolean("filings", true)))
+        boolean want = len(pf, "assets") > 0 || len(obj(pf, "plan"), "goals") > 0 || len(pf, "spends") > 0 || pf.optJSONObject("payday") != null
+            || (has && (!"off".equals(pf.optString("notify", "hourly")) || len(pf, "alerts") > 0 || pf.optBoolean("filings", true)))
             || (!Store.PLAY && pf.optBoolean("updates", true)); // the daily update check (GitHub build) runs for everyone who leaves it on
         if (!want) { js.cancel(JOB_ID); return; }
         if (js.getPendingJob(JOB_ID) != null) return;
@@ -92,6 +93,9 @@ public class PortfolioJob extends JobService {
         }
         if (!now && min >= 9 * 60 && min <= 21 * 60) { // any day: savings don't wait for trading days
             try { savings(c, pf, today); } catch (Exception ignored) { /* next pass */ }
+        }
+        if (!now) {
+            try { goalReminders(c, pf, today, min); } catch (Exception ignored) { /* next pass */ }
         }
         if (!now && min >= 10 * 60 && min <= 20 * 60 + 30) { // check-ins: daytime only, any day
             try { nudges(c, pf, t); } catch (Exception ignored) { /* next pass */ }
@@ -436,8 +440,72 @@ public class PortfolioJob extends JobService {
             new Intent(c, MainActivity.class).putExtra("route", "networth").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
 
+    /** Net worth now: live holdings + the page's "engage.rest"; NaN when there's nothing or no price yet. */
+    static double worth(JSONObject pf, JSONObject st) {
+        boolean hs = len(pf, "holdings") > 0;
+        JSONObject en = obj(pf, "engage");
+        if (!hs && len(pf, "assets") == 0) return Double.NaN;
+        double rest = en.isNull("rest") ? 0 : en.optDouble("rest", 0);
+        return (hs ? st.optDouble("lastValue", Double.NaN) : 0) + rest;
+    }
+
+    /** What a goal (engage.goals) has now, as its card shows; NaN while its holdings aren't priced. */
+    static double goalHave(JSONObject pf, JSONObject st, JSONObject g) {
+        if (g.optBoolean("whole")) return worth(pf, st);
+        double have = g.optDouble("fixed", 0);
+        JSONArray gp = g.optJSONArray("pfs");
+        if (len(pf, "holdings") == 0 || gp == null || gp.length() == 0) return have;
+        JSONObject v = st.optJSONObject("pfVals");
+        if (v == null) return Double.NaN; // just updated: the next pass in market hours prices them
+        for (int j = 0; j < gp.length(); j++) have += v.optDouble(gp.optString(j), 0);
+        return have;
+    }
+
+    /** The nearest goal still ahead (dated after today, not reached), or null: the goal widget and daily reminder. */
+    static JSONObject nextGoal(JSONObject pf, JSONObject st, String today) {
+        JSONArray gs = obj(pf, "engage").optJSONArray("goals");
+        JSONObject best = null;
+        for (int i = 0; gs != null && i < gs.length(); i++) {
+            JSONObject g = gs.optJSONObject(i);
+            if (g == null || Double.isNaN(Portfolio.perDay(goalHave(pf, st, g), g.optDouble("amount", 0), g.optString("on"), today))) continue;
+            if (best == null || g.optString("on").compareTo(best.optString("on")) < 0) best = g;
+        }
+        return best;
+    }
+
+    /** The two reminders you set up yourself: the daily one at its time, and payday's (09:00-21:00). Each once a day /
+     *  month, outside the check-ins' limit. Amounts follow both hide switches. */
+    static void goalReminders(Context c, JSONObject pf, String today, int min) throws Exception {
+        JSONObject daily = obj(pf, "daily"), pay = pf.optJSONObject("payday");
+        String dTitle = null, dText = null, pTitle = null, month = today.substring(0, 7);
+        synchronized (LOCK) {
+            JSONObject st = read(c, STATE);
+            if (daily.optBoolean("on") && Portfolio.timeDue(daily.optString("at", "09:00"), min) && !today.equals(st.optString("dailySent"))) {
+                JSONObject g = nextGoal(pf, st, today);
+                if (g != null) {
+                    double have = goalHave(pf, st, g), need = g.optDouble("amount");
+                    long left = java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(today), java.time.LocalDate.parse(g.optString("on")));
+                    dTitle = g.optString("name") + ": " + Portfolio.inr(Portfolio.perDay(have, need, g.optString("on"), today)) + " to save today";
+                    dText = (int) Math.max(0, Math.floor(have / need * 100)) + "% there, " + left + " day" + (left == 1 ? "" : "s") + " left.";
+                    st.put("dailySent", today);
+                }
+            }
+            if (pay != null && min >= 9 * 60 && min <= 21 * 60 && Portfolio.paydayDue(pay.optInt("day", 1), today) && !month.equals(st.optString("paydaySent"))) {
+                String goal = pay.isNull("goal") ? "your savings" : pay.optString("goal", "your savings");
+                pTitle = "Salary day: move " + Portfolio.inr(pay.optDouble("amt")) + " to " + goal + " first";
+                st.put("paydaySent", month);
+            }
+            if (dTitle == null && pTitle == null) return;
+            write(c, STATE, st.toString());
+        }
+        boolean hide = pf.optBoolean("hideNw");
+        Intent open = new Intent(c, MainActivity.class).putExtra("route", "goals").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        if (dTitle != null) post(c, "daily", 8, Widgets.mask(dTitle, hide), dText, open);
+        if (pTitle != null) post(c, "savings", 9, Widgets.mask(pTitle, hide), "Before anything else gets spent. Tap for your goals.", open);
+    }
+
     /** Check-ins that bring you back to the app, each with its own switch (portfolio.json "nudges"): goal
-     *  milestones, goal deadlines, a savings streak at risk, last month's net worth, a Sunday recap, balances to update, the March tax check, and a
+     *  milestones, goal deadlines, a savings streak at risk, the yearly SIP increase, last month's net worth, a Sunday recap (holdings, spending), the inflation check, balances to update, the March tax check, and a
      *  reminder after 2 weeks / a month away. One a day and three a week at most (Portfolio.nudgeRoom); the
      *  first one due, in that order, goes. Net worth = the job's live holdings value + the page's "engage.rest"
      *  (everything else, minus loans). Each tap opens the screen it's about. */
@@ -481,18 +549,14 @@ public class PortfolioJob extends JobService {
                 }
                 // 2. goal deadlines: 90, 30 and 7 days out, then once after the date, while the goal isn't reached
                 JSONArray dg = en.optJSONArray("goals");
-                JSONObject pfV = obj(st, "pfVals");
                 for (int i = 0; key == null && on.optBoolean("due", true) && dg != null && i < dg.length(); i++) {
                     JSONObject g = dg.getJSONObject(i);
                     String gon = g.optString("on");
                     int s = Portfolio.dueStage(gon, today);
                     String dk = "due:" + g.optString("name") + ":" + gon + ":" + s;
                     if (s == 0 || done.has(dk)) continue;
-                    double have = g.optDouble("fixed", 0), need = g.optDouble("amount", 0);
-                    if (g.optBoolean("whole")) { if (!known) continue; have = nw; }
-                    JSONArray gp = g.optJSONArray("pfs");
-                    if (hasHoldings && gp != null && gp.length() > 0 && !st.has("pfVals")) continue; // not priced yet (just updated): a later pass
-                    for (int j = 0; hasHoldings && gp != null && j < gp.length(); j++) have += pfV.optDouble(gp.optString(j), 0);
+                    double have = goalHave(pf, st, g), need = g.optDouble("amount", 0);
+                    if (Double.isNaN(have)) continue; // not priced yet: a later pass
                     int pct = (int) Math.floor(have / need * 100);
                     if (!(need > 0) || pct >= 100) continue;
                     key = dk; done.put(dk, today); route = "goals";
@@ -509,7 +573,15 @@ public class PortfolioJob extends JobService {
                     title = "Keep your " + sk.optInt("n") + "-month savings streak";
                     text = "This month's savings aren't confirmed yet. Tap to confirm what went in, or skip the month without losing it.";
                 }
-                // 4. last month's net worth, early in the month
+                // 4. the yearly SIP increase, in April (worked out by the page: "engage.sip")
+                JSONObject up = en.optJSONObject("sip");
+                if (key == null && on.optBoolean("sipup", true) && up != null && Portfolio.sipWindow(today) && !done.has("sipup:" + t.getYear())) {
+                    key = "sipup:" + t.getYear(); done.put(key, today); route = "goals";
+                    int m = up.optInt("months");
+                    title = "Raise your SIP 10%: " + up.optString("name") + " comes " + m + " month" + (m == 1 ? "" : "s") + " sooner";
+                    text = Portfolio.inr(up.optDouble("amt")) + " → " + Portfolio.inr(up.optDouble("amt") * 1.1) + " a month, at the returns your plan expects.";
+                }
+                // 5. last month's net worth, early in the month
                 if (key == null && on.optBoolean("month", true) && day <= 3 && hist.has(prev) && !done.has("month:" + prev)) {
                     key = "month:" + prev; done.put(key, today);
                     double a = hist.optDouble(prev), b = hist.optDouble(Portfolio.prevMonth(prev), Double.NaN);
@@ -517,15 +589,27 @@ public class PortfolioJob extends JobService {
                     title = mon + ": net worth " + Portfolio.inr(a);
                     text = Double.isNaN(b) ? "Your first month on record. Next month shows the change." : Portfolio.signed(a - b) + " on the month before. Tap for where it sits.";
                 }
-                // 5. the March tax check, once a year
+                // 6. the March tax check, once a year
                 if (key == null && on.optBoolean("tax", true) && hasHoldings && Portfolio.taxWindow(today) && !done.has("tax:" + t.getYear())) {
                     key = "tax:" + t.getYear(); done.put(key, today); route = "tax";
                     title = "The financial year ends 31 March";
                     text = "Check your gains and losses: book long-term gains under the yearly exemption, or losses to set off, before it closes.";
                 }
-                // 6. Sunday evening: the week on your holdings
+                // 7. Sunday evening: the week on your holdings, and your spending (one message when both are due)
+                boolean sunday = t.getDayOfWeek().getValue() == 7 && min >= 18 * 60;
+                String spent = null, spentNow = null;
+                JSONArray sp = pf.optJSONArray("spends");
+                if (sunday && on.optBoolean("spend", true) && sp != null && !done.has("spend:" + today)) {
+                    List<String> sd = new ArrayList<>(); List<Double> sa = new ArrayList<>();
+                    for (int i = 0; i < sp.length(); i++) { sd.add(sp.getJSONObject(i).optString("d")); sa.add(sp.getJSONObject(i).optDouble("amt", 0)); }
+                    double[] w = Portfolio.spendWeek(sd, sa, today);
+                    if (!Double.isNaN(w[2])) {
+                        spent = Math.abs(w[2]) < 1 ? "About the same as your usual week" : Portfolio.inr(Math.abs(w[2])) + (w[2] < 0 ? " less" : " more") + " than your usual week";
+                        spentNow = Portfolio.inr(w[0]) + " spent over the " + (int) w[1] + " days you logged.";
+                    }
+                }
                 JSONArray snaps = st.optJSONArray("snaps");
-                if (key == null && on.optBoolean("week", true) && hasHoldings && t.getDayOfWeek().getValue() == 7 && min >= 18 * 60 && snaps != null && !done.has("week:" + today)) {
+                if (key == null && on.optBoolean("week", true) && hasHoldings && sunday && snaps != null && !done.has("week:" + today)) {
                     long[] ts = new long[snaps.length()]; double[] vs = new double[snaps.length()];
                     for (int i = 0; i < ts.length; i++) { ts[i] = snaps.getJSONArray(i).getLong(0); vs[i] = snaps.getJSONArray(i).getDouble(1); }
                     double[] w = Portfolio.weekChange(ts, vs, System.currentTimeMillis());
@@ -534,9 +618,27 @@ public class PortfolioJob extends JobService {
                         double pct = (w[1] - w[0]) / w[0] * 100;
                         title = "Your week: holdings " + String.format(java.util.Locale.US, "%+.1f%%", pct);
                         text = Portfolio.signed(w[1] - w[0]) + " this week, " + Portfolio.inr(w[1]) + " now.";
+                        if (spent != null) { text += " Spending: " + Widgets.mask(spent, pf.optBoolean("hideNw")) + "."; done.put("spend:" + today, today); }
                     }
                 }
-                // 7. balances not updated for 4 months, mid-month
+                if (key == null && spent != null) {
+                    key = "spend:" + today; done.put(key, today); route = "goals";
+                    title = "Spending: " + spent; text = spentNow;
+                }
+                // 8. what a goal will cost next year: once in days 8-14, a different goal each month
+                double infl = plan.optDouble("inflation", 6);
+                if (key == null && on.optBoolean("infl", true) && day >= 8 && day <= 14 && infl > 0 && dg != null && !done.has("infl:" + month)) {
+                    List<JSONObject> far = new ArrayList<>();
+                    for (int i = 0; i < dg.length(); i++) if (dg.getJSONObject(i).optString("on").compareTo(t.toLocalDate().plusYears(1).toString()) >= 0) far.add(dg.getJSONObject(i));
+                    if (!far.isEmpty()) {
+                        JSONObject g = far.get((t.getYear() * 12 + t.getMonthValue()) % far.size());
+                        double a = g.optDouble("amount");
+                        key = "infl:" + month; done.put(key, today); route = "goals";
+                        title = g.optString("name") + ": " + Portfolio.lakh(a) + " becomes " + Portfolio.lakh(a * (1 + infl / 100));
+                        text = "At " + Portfolio.trim(infl) + "% inflation, your " + Portfolio.lakh(a) + " goal needs " + Portfolio.lakh(a * (1 + infl / 100)) + " next year. Tap to see if your savings keep up.";
+                    }
+                }
+                // 9. balances not updated for 4 months, mid-month
                 JSONArray stale = en.optJSONArray("stale");
                 if (key == null && on.optBoolean("stale", true) && day >= 15 && stale != null && stale.length() > 0 && !done.has("stale:" + month)) {
                     key = "stale:" + month; done.put(key, today);
@@ -545,7 +647,7 @@ public class PortfolioJob extends JobService {
                     title = "Time to update: " + String.join(", ", names);
                     text = "Not updated for 4 months - a minute keeps your net worth honest.";
                 }
-                // 8. away for 2 weeks, then a month (once each per absence)
+                // 10. away for 2 weeks, then a month (once each per absence)
                 int away = Portfolio.awayStep(en.optString("opened", ""), today);
                 if (key == null && on.optBoolean("away", true) && away > 0 && !done.has("away:" + en.optString("opened") + ":" + away)) {
                     key = "away:" + en.optString("opened") + ":" + away; done.put(key, today);
@@ -706,11 +808,12 @@ public class PortfolioJob extends JobService {
         title = Widgets.mask(title, hide); text = Widgets.mask(text, hide);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm.getNotificationChannel(channel) == null) {
-            boolean alerts = "alerts".equals(channel), filings = "filings".equals(channel), updates = "updates".equals(channel), savings = "savings".equals(channel), nudges = "nudges".equals(channel);
-            NotificationChannel ch = new NotificationChannel(channel, alerts ? "Holding alerts" : filings ? "Filings & results" : updates ? "App updates" : savings ? "Savings reminders" : nudges ? "Goals & check-ins" : "Holdings updates",
+            boolean alerts = "alerts".equals(channel), filings = "filings".equals(channel), updates = "updates".equals(channel), savings = "savings".equals(channel), daily = "daily".equals(channel), nudges = "nudges".equals(channel);
+            NotificationChannel ch = new NotificationChannel(channel, alerts ? "Holding alerts" : filings ? "Filings & results" : updates ? "App updates" : savings ? "Savings reminders" : daily ? "Daily goal reminder" : nudges ? "Goals & check-ins" : "Holdings updates",
                 alerts ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_DEFAULT);
             ch.setDescription(alerts ? "Your price and portfolio alerts" : filings ? "Results, board meetings, dividends and other filings for stocks you hold or watch"
-                : updates ? "A new version of Stoklore is out" : savings ? "Monthly contributions to PPF, NPS, EPF and other savings, on their day"
+                : updates ? "A new version of Stoklore is out" : savings ? "Monthly contributions to PPF, NPS, EPF and other savings on their day, and your payday reminder"
+                : daily ? "What to save today for your nearest goal, at the time you picked"
                 : nudges ? "Goal milestones, monthly net worth, a weekly recap and other check-ins - at most one a day" : "Open, hourly and close summaries of your holdings");
             nm.createNotificationChannel(ch);
         }

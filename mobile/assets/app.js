@@ -1336,7 +1336,7 @@ function engageOf(pf) {
     ...pf.plan.goals.filter((g) => g.on).map((g) => ({ name: g.name, on: g.on, amount: g.amount,
       ...inSet(g.from.length ? (k) => g.from.includes(k) : (k) => !used.has(k)) }))]
   const sk = savingsStreak(pf.assets, todayIST())
-  return { ...pf.engage, streak: sk?.active && sk.n && sk.through ? { n: sk.n, through: sk.through, day: sk.day } : null, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals }
+  return { ...pf.engage, streak: sk?.active && sk.n && sk.through ? { n: sk.n, through: sk.through, day: sk.day } : null, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals, sip: sipBoost(pf) }
 }
 /** Once a day (at start, or back from the background on a new day): tells the job the app was opened. */
 function markOpened() {
@@ -1364,6 +1364,8 @@ async function priceHoldings(force) {
       hd.prices.set(h.sym, { price: last.c, prev: lastDay === today ? prior?.c ?? null : last.c })
     }).catch(() => {})))
   hd.val = valuePortfolio(pf.holdings, priceOf)
+  // the SIP-increase check-in needs live prices: save when they change its answer
+  if (JSON.stringify(sipBoost(portfolio())) !== JSON.stringify(portfolio().engage.sip ?? null)) savePortfolio(portfolio())
   return hd.val
 }
 
@@ -2165,6 +2167,7 @@ function notifySettingsHtml() {
       ${perm === 'on' ? '' : '<button class="pill" data-h="perm">allow</button>'}</div>
       <div class="li"><div class="grow"><div class="t1">Filings &amp; results alerts</div><div class="t2" style="white-space:normal">Results, board meetings, dividends, splits… for stocks you hold or watch, checked every 2 hours</div></div>
       <button class="pill" data-h="filings">${pf.filings ? 'on' : 'off'}</button></div></div>
+    ${goalRemindersHtml()}
     <div class="fxh setpad">Check-ins<span class="mute"> · 1 a day, 3 a week at most</span></div>
     <div class="panel">${NUDGES.map(([k, l, d]) => `<div class="li"><div class="grow"><div class="t1">${l}</div><div class="t2" style="white-space:normal">${d}</div></div>
       <button class="pill" data-h="nudge:${k}">${pf.nudges[k] ? 'on' : 'off'}</button></div>`).join('')}</div>
@@ -2368,7 +2371,7 @@ function renderSettings() {
       <div class="li"><div class="grow"><div class="t1">App lock ${lock === 'on' ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
       <div class="t2" style="white-space:normal">${lock === 'unavailable' ? 'Set a screen lock (PIN, pattern or fingerprint) on the phone first' : 'Fingerprint, face or your screen lock when Stoklore opens, and after 30 seconds away. Hides the app in the recent-apps preview.'}</div></div>
       ${lock === 'unavailable' ? '' : `<button class="pill" data-act="lock" data-v="${lock === 'on' ? '0' : '1'}">${lock === 'on' ? 'turn off' : 'turn on'}</button>`}</div></div>
-    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %) and <b>Recent alerts</b>. They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
+    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %), <b>Recent alerts</b> and <b>Goal</b> (your nearest goal: how far along, and what to save today). They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
 
     <div class="sec" id="set-data">Data</div>
     ${holdingsDataHtml()}

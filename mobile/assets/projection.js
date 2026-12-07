@@ -129,6 +129,32 @@ function startFor(keys, loans) {
   const on = (k) => !keys || keys.has(k)
   return projectionStart(rows.filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) || (loans && kindOf(a.kind)[3])), todayIST(), rp.gold)
 }
+/** Months sooner each goal comes with 10% more a month: [{ name, on, months, amt (monthly now) }], goals it moves only.
+ *  null while holdings aren't priced. A goal counts what its card's chance does: its earmarked items, or for the others
+ *  everything not earmarked except property and retirement money. */
+function sipBoosts(pf) {
+  if (pf.holdings.length && !hd.val) return null
+  const p = pf.plan, used = new Set(p.goals.flatMap((g) => g.from)), out = []
+  if (p.flow === 'none') return out
+  for (const g of p.goals) {
+    const own = g.from.length > 0, on = (k) => own ? g.from.includes(k) : !used.has(k)
+    const st = projectionStart((hd.val?.rows || []).filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) && !kindOf(a.kind)[3]), todayIST(), rp.gold)
+    const surplus = !own && p.flow === 'cashflow' ? Math.max(0, p.income - p.expenses) : 0, eq = surplus * p.investShare / 100
+    const pots = [...PROJ_CLASSES.map(([c]) => c).filter((c) => own || !['realestate', 'other'].includes(c)).map((c) => ({ value: st.classes[c], rate: p.returns[c][0],
+      sip: (st.classMonthly[c] || 0) + (!own && c === 'equity' && p.flow === 'sip' ? p.sip : 0), other: c === 'equity' ? eq : c === 'debt' ? surplus - eq : 0 })),
+    ...st.fixed.filter((f) => own || !f.locked).map((f) => ({ value: f.value, rate: f.rate, sip: f.monthly, other: 0 }))]
+    const months = sipSooner(pots, g.amount, p.inflation)
+    if (months > 0) out.push({ name: g.name, on: g.on, months, amt: Math.round(pots.reduce((t, x) => t + x.sip, 0)) })
+  }
+  return out
+}
+/** The one the yearly check-in names: the nearest-dated goal (the last answer while prices are loading). */
+function sipBoost(pf) {
+  const all = sipBoosts(pf)
+  if (!all) { const s = pf.engage.sip; return s && pf.plan.goals.some((g) => g.name === s.name) ? s : null }
+  const b = all.sort((a, c) => a.on < c.on ? -1 : 1)[0]
+  return b ? { name: b.name, months: b.months, amt: b.amt } : null
+}
 const MILES = [25, 50, 75, 100]
 /** The soft deadline: a warning once the date is 90 days away or past and the goal isn't reached - nothing stops. */
 function dueWarn(on, pct) {
@@ -138,7 +164,7 @@ function dueWarn(on, pct) {
   return `<div class="t2" style="white-space:normal;margin-top:6px;color:var(--warning)">⚠ ${days < 0 ? `The date passed (${dayText(on)}) at ${Math.floor(pct)}% - keep going, or tap to move the date`
     : days === 0 ? `Due today at ${Math.floor(pct)}%` : `${days} day${days === 1 ? '' : 's'} left, ${Math.floor(pct)}% there`}</div>`
 }
-function goalCard({ name, by, on, have, need, chance, sip, from, edit, line }) {
+function goalCard({ name, by, on, have, need, chance, sip, from, edit, line, boost }) {
   const pct = need > 0 ? Math.max(0, Math.min(100, have / need * 100)) : 0, c = chance == null ? null : Math.round(chance * 100)
   if (on) by = dayText(on)
   const cls = c == null ? 'mute' : c >= 80 ? 'up' : c >= 50 ? 'acc' : 'down'
@@ -148,6 +174,7 @@ function goalCard({ name, by, on, have, need, chance, sip, from, edit, line }) {
     <div class="t2" style="display:flex;justify-content:space-between"><span>${inr(have)} of ${inr(need)}</span><span>${MILES.map((m) => `<span class="${pct >= m ? 'up' : 'mute'}">${m}${pct >= m ? '✓' : ''}</span>`).join(' · ')}</span></div>
     <div class="t2" style="white-space:normal;margin-top:6px">${line || `${c == null ? `Beyond the ${plan().years} years projected` : `<b class="${cls}">${plan().mode === 'bands' ? `${c}% chance` : c === 100 ? 'On track' : 'Falls short'}</b> by ${by}`}
       · ${sip > 0 ? `about ${inr(sip)} a month more would get it there` : 'on course at today\'s contributions'}`}</div>
+    ${boost ? `<div class="t2" style="white-space:normal">Raise your SIP 10%: it comes <b class="up">${monthsText(boost.months)} sooner</b></div>` : ''}
     <div class="t2" style="white-space:normal">${from}</div>${dueWarn(on, pct)}</div>`
 }
 function goalsHtml() {
@@ -160,6 +187,7 @@ function goalsHtml() {
     const sharedStart = used.size ? startFor(shared, true) : all
     const whole = projectPlan({ ...p, goals: p.goals.filter((g) => !g.from.length) }, all, 2000)
     const sharedRes = used.size ? projectPlan({ ...p, target: null, retire: null, goals: p.goals.filter((g) => !g.from.length) }, sharedStart, 2000) : whole
+    const boosts = sipBoosts(portfolio()) || [], boostOf = (g) => boosts.find((b) => b.name === g.name && b.on === g.on)
     let si = 0
     const cards = [
       p.target ? goalCard({ name: `Reach ${inr(p.target.amount)}`, on: p.target.on, have: n.total, need: p.target.amount, chance: whole.target?.chance ?? null,
@@ -170,22 +198,91 @@ function goalsHtml() {
       ...p.goals.map((g, i) => {
         if (!g.from.length) {
           const r = sharedRes.goals[si++]
-          return goalCard({ name: g.name, on: g.on, have: sharedHave, need: g.amount, chance: r?.chance ?? null, sip: sipFor(p, sharedStart, g.amount, g.year),
+          return goalCard({ name: g.name, on: g.on, have: sharedHave, need: g.amount, chance: r?.chance ?? null, sip: sipFor(p, sharedStart, g.amount, g.year), boost: boostOf(g),
             from: `From everything not earmarked to another goal${g.spend ? ' · spent that year' : ''}`, edit: `gedit:${i}` })
         }
         const keys = new Set(g.from.filter((k) => byKey.has(k))), st = startFor(keys)
         const r = projectPlan({ ...p, flow: p.flow === 'cashflow' ? 'sip' : p.flow, sip: 0, retire: null, goals: [], target: { amount: g.amount, year: g.year } }, st, 2000)
         return goalCard({ name: g.name, on: g.on, have: [...keys].reduce((t, k) => t + byKey.get(k).now, 0), need: g.amount, chance: r.target?.chance ?? null,
-          sip: sipFor(p, st, g.amount, g.year), from: `Paid from ${[...keys].map((k) => esc(byKey.get(k).name)).join(', ') || 'items since removed'}`, edit: `gedit:${i}` })
+          sip: sipFor(p, st, g.amount, g.year), boost: boostOf(g), from: `Paid from ${[...keys].map((k) => esc(byKey.get(k).name)).join(', ') || 'items since removed'}`, edit: `gedit:${i}` })
       }),
     ].filter(Boolean)
     return `<div style="display:flex;justify-content:flex-end;padding:8px 10px 0">${eyeBtn()}</div>
       ${cards.join('') || '<div class="state" style="padding:16px">No goals yet. Add what you\'re saving for - a house, education, retirement - with its year, and pick what pays for it.</div>'}
       <div class="btnrow"><button class="btn primary" data-p="goaladd">+ Add a goal</button>${p.target ? '' : '<button class="btn" data-p="targetadd">+ Net worth target</button>'}</div>
       <div class="btnrow"><button class="btn" data-p="fi">${p.fi ? 'Edit' : 'Set'} financial independence</button><button class="btn" data-push="projection">Full projection ›</button></div>
+      ${spendingHtml()}
       <div class="note">Progress is today's value against the amount in today's money; the chance and the extra SIP come from the projection (${p.mode === 'bands' ? `${(2000).toLocaleString('en-IN')} market paths` : 'the simple path'}) with its assumptions. A goal paid from chosen items counts only those (with their monthly contributions); the rest share everything not earmarked. Guidance, not a prediction.</div>`
   })
 }
+
+// ---- spending and reminders: before you spend, the spend log, the daily and payday reminders ----
+/** Goals still ahead (a date to come, not reached), nearest first, each with its daily pace. */
+function goalPaces() {
+  const p = plan(), src = goalSources(), used = new Set(p.goals.flatMap((g) => g.from)), v = shownVal()
+  const have = (g) => src.filter((x) => g.from.length ? g.from.includes(x.key) : !used.has(x.key)).reduce((t, x) => t + x.now, 0)
+  return [...p.goals.map((g) => ({ name: g.name, on: g.on, have: have(g), need: g.amount })),
+    ...(p.target ? [{ name: 'your net worth target', on: p.target.on, have: netWorth(v ? v.rows : [], portfolio().assets, todayIST(), rp.gold).total, need: p.target.amount }] : [])]
+    .map((g) => ({ ...g, pace: goalPace(g.have, g.need, g.on, todayIST()) })).filter((g) => g.pace).sort((a, b) => a.on < b.on ? -1 : 1)
+}
+function spendingHtml() {
+  const s = portfolio().spends, w = spendWeek(s, todayIST()), t = s.find((x) => x.d === todayIST())
+  return `<div class="sec">Spending<span class="act mute">on this phone only</span></div><div class="panel" style="padding:10px"><div class="t1">${t ? `Today ${inr(t.amt)}` : 'Today not logged'}${w.days ? ` · this week ${inr(w.total)}` : ''}</div>
+      <div class="t2" style="white-space:normal">${w.diff != null ? spendDiffText(w.diff) : 'Log one total a day; after about two weeks you see each week against your usual one.'}</div></div>
+    <div class="btnrow" style="padding-top:8px"><button class="btn" data-p="spendask">Before you spend</button><button class="btn" data-p="spendlog">Log today's spend</button></div>`
+}
+const spendDiffText = (d) => Math.abs(d) < 1 ? 'About the same as your usual week' : `${inr(Math.abs(d))} ${d < 0 ? 'less' : 'more'} than your usual week`
+function spendAskSheet() {
+  $('sheet').innerHTML = `<h3>Before you spend</h3><div class="fxh">How much? (₹)</div><input class="in hin" id="spask" inputmode="decimal" placeholder="e.g. 2000">
+    <div id="spout" style="padding:10px 0" aria-live="polite"></div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn" data-p="spendtook">I spent it: add to today</button></div>
+    <div class="note" style="padding:6px 0 0">A day of saving is what's left of the goal divided by the days to its date.</div>`
+  $('sheet').classList.add('on', 'big'); spendAskOut(); $('spask').focus()
+}
+function spendAskOut() {
+  const amt = parseNum($('spask').value), gs = withMask('nw', goalPaces)
+  $('spout').innerHTML = !gs.length ? '<div class="t2" style="white-space:normal">Add a goal with a date ahead to see what a purchase costs it.</div>' : !(amt > 0) ? ''
+    : gs.map((g, i) => { const n = amt / g.pace.perDay, d = Math.round(n)
+      return `<div class="${i ? 't2' : 't1'}" style="white-space:normal">That's ${n < 0.95 ? 'less than a day' : `${fmt(d, 0)} day${d === 1 ? '' : 's'}`} of saving for ${esc(g.name)}</div>` }).join('')
+}
+function spendLogSheet() {
+  const s = portfolio().spends, t = s.find((x) => x.d === todayIST())
+  $('sheet').innerHTML = withMask('nw', () => `<h3>Spending</h3><div class="fxh">Total for the day (₹) <span class="mute">· 0 for a no-spend day</span></div><input class="in hin" id="slamt" inputmode="decimal" value="${t && !hidden() ? t.amt : ''}">
+    <div class="fxh">Day</div><input class="in hin" id="sld" type="date" max="${todayIST()}" value="${todayIST()}">
+    ${s.length ? `<div class="fxh">Last days logged</div><div class="panel">${s.slice(-7).reverse().map((x) => `<div class="li"><div class="grow"><div class="t1">${inr(x.amt)}</div><div class="t2">${dayText(x.d)}</div></div><button class="pill" data-p="spenddel:${x.d}">remove</button></div>`).join('')}</div>` : ''}
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn primary" data-p="spendsave">Save</button></div>`)
+  $('sheet').classList.add('on', 'big')
+}
+/** One total per day: a new one replaces that day's. */
+function setSpend(d, amt) {
+  const pf = portfolio()
+  return savePortfolio({ ...pf, spends: [...pf.spends.filter((x) => x.d !== d), ...(amt == null ? [] : [{ d, amt }])] })
+}
+/** Settings → Notifications: the two reminders you set up yourself (outside the check-ins' daily / weekly limit). */
+function goalRemindersHtml() {
+  const { daily, payday } = portfolio()
+  return `<div class="fxh setpad">Goal reminders</div><div class="panel">
+    <div class="li"><div class="grow"><div class="t1">Daily goal reminder</div><div class="t2" style="white-space:normal">What to save today for your nearest goal, once a day at about this time</div></div>
+      ${daily.on ? `<input class="in" type="time" id="dailyat" aria-label="Reminder time" max="23:30" value="${daily.at}" style="flex:none;width:104px">` : ''}<button class="pill" data-p="daily">${daily.on ? 'on' : 'off'}</button></div>
+    <div class="li"><div class="grow"><div class="t1">Payday reminder</div><div class="t2" style="white-space:normal">${payday ? `Day ${payday.day}: move ${withMask('nw', () => inr(payday.amt))} to ${esc(payday.goal || 'your savings')} first` : 'On salary day: move money to a goal before spending'}</div></div>
+      <button class="pill" data-p="payday">${payday ? 'edit' : 'set up'}</button></div></div>`
+}
+function paydaySheet() {
+  const pd = portfolio().payday, g = withMask('nw', goalPaces).find((x) => plan().goals.some((y) => y.name === x.name))
+  pj.payGoal = pd ? pd.goal : plan().goals.length ? g?.name || plan().goals[0].name : null
+  $('sheet').innerHTML = `<h3>Payday reminder</h3><div class="fxh">Salary day of the month</div><input class="in hin" id="pdday" inputmode="numeric" value="${pd?.day ?? 1}">
+    <div class="fxh">Move this much first (₹)</div><input class="in hin" id="pdamt" inputmode="decimal" placeholder="e.g. 15000" value="${pd?.amt ?? ''}">
+    <div class="fxh">To</div><div class="fchips">${[...plan().goals.map((x) => x.name), ''].map((n) => `<button data-p="pdgoal:${esc(n)}" class="${(pj.payGoal || '') === n ? 'on' : ''}">${esc(n || 'Savings')}</button>`).join('')}</div>
+    <div class="note" style="padding:6px 0 0">Only a reminder: Stoklore can't move money.</div>
+    <div class="btnrow fxbtns">${pd ? '<button class="btn" data-p="pddel">Turn off</button>' : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="pdsave">Save</button></div>`
+  $('sheet').classList.add('on', 'big')
+}
+const askNotify = () => { if (window.Native && Native.notifyState() !== 'on') Native.requestNotify() }
+document.addEventListener('input', (e) => { if (e.target.id === 'spask') spendAskOut() })
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'dailyat' || !e.target.value) return
+  const pf = portfolio(); savePortfolio({ ...pf, daily: { ...pf.daily, at: e.target.value.slice(0, 5) } })
+})
 
 // ---- editing the plan ----
 function setPlan(patch) {
@@ -260,6 +357,8 @@ function projTap(el) {
       if (!name) return toast('Name the goal')
       if (!g) return
       const goal = { name, ...g, spend: !!$('gs1')?.classList.contains('on') || !$('gs0'), from: [...pj.from] }
+      const was = pj.edit != null ? p.goals[pj.edit]?.name : null, pf = portfolio()
+      if (was && was !== name && pf.payday?.goal === was) pf.payday = { ...pf.payday, goal: name } // a renamed goal keeps its payday reminder
       closeSheet(); return setPlan({ goals: pj.edit != null ? p.goals.map((x, i) => i === pj.edit ? goal : x) : [...p.goals, goal] })
     }
     case 'targetsave': { const g = readGoal(); if (!g) return; closeSheet(); return setPlan({ target: g }) }
@@ -277,6 +376,33 @@ function projTap(el) {
       closeSheet(); return setPlan({ retire: { year, monthly: m }, years: Math.max(p.years, Math.min(50, year + 25)) })
     }
     case 'retdel': closeSheet(); return setPlan({ retire: null })
+    case 'spendask': return spendAskSheet()
+    case 'spendtook': {
+      const amt = parseNum($('spask').value)
+      if (!(amt > 0)) return toast('Type the amount')
+      if (setSpend(todayIST(), (portfolio().spends.find((x) => x.d === todayIST())?.amt || 0) + amt)) { closeSheet(); toast('Added to today'); reHold() }
+      return
+    }
+    case 'spendlog': return spendLogSheet()
+    case 'spendsave': {
+      const raw = $('slamt').value.trim(), amt = parseNum(raw), d = $('sld').value
+      if (raw === '' || !(amt >= 0)) return toast('Type the day\'s total')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > todayIST()) return toast('Pick today or an earlier day')
+      if (setSpend(d, amt)) { closeSheet(); toast('Saved'); reHold() }
+      return
+    }
+    case 'spenddel': setSpend(v, null); spendLogSheet(); return reHold()
+    case 'daily': { const pf = portfolio(), on = !pf.daily.on; savePortfolio({ ...pf, daily: { ...pf.daily, on } }); if (on) askNotify(); return reHold() }
+    case 'payday': return paydaySheet()
+    case 'pdgoal': pj.payGoal = v || null; for (const b of el.parentNode.children) b.classList.toggle('on', b === el); return
+    case 'pdsave': {
+      const day = parseNum($('pdday').value), amt = parseNum($('pdamt').value)
+      if (!Number.isInteger(day) || day < 1 || day > 31) return toast('Type a day from 1 to 31')
+      if (!(amt > 0)) return toast('Type the amount')
+      if (savePortfolio({ ...portfolio(), payday: { day, amt, goal: pj.payGoal } })) { closeSheet(); askNotify(); reHold() }
+      return
+    }
+    case 'pddel': savePortfolio({ ...portfolio(), payday: null }); closeSheet(); return reHold()
   }
 }
 // numbers save as you type (redrawn after a short pause, so typing isn't interrupted)

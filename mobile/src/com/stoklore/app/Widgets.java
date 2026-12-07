@@ -15,7 +15,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** The smaller widgets, all drawn from the last background pass (portfolio_state.json):
- *  Today (1x1), Movers, Watchlist, Indices, Sectors, Portfolios and Recent alerts (five rows each).
+ *  Today (1x1), Goal, Movers, Watchlist, Indices, Sectors, Portfolios and Recent alerts (five rows each).
  *  "Hide amounts" (portfolio.json "hide") turns every rupee figure of your own into ₹ ••••; percentages stay,
  *  and market numbers (index levels, stock prices) are public so they stay too. A row tap opens what it shows. */
 final class Widgets {
@@ -46,6 +46,7 @@ final class Widgets {
     static void updateAll(Context c, JSONObject pf, JSONObject st) {
         boolean hide = pf.optBoolean("hide");
         today(c, st, hide);
+        goal(c, pf, st, hide || pf.optBoolean("hideNw"));
         JSONObject px = st.optJSONObject("lastPx"), pct = st.optJSONObject("lastPct");
         list(c, MoversWidget.class, "HOLDINGS · TODAY'S MOVERS", stocks(movers(pf, pct), px, pct), "Prices arrive with the next update", 20);
         list(c, WatchWidget.class, "WATCHLIST", stocks(watched(pf), px, pct), "Star stocks in Stoklore to follow them here", 40);
@@ -67,6 +68,26 @@ final class Widgets {
             v.setTextViewText(R.id.w_day, hide ? "today" : Portfolio.signed(day));
         }
         v.setOnClickPendingIntent(R.id.w_root, open(c, "holdings", 8));
+        AppWidgetManager.getInstance(c).updateAppWidget(ids, v);
+    }
+
+    /** The nearest goal still ahead: "House 62%", its bar, "₹400 to save today". */
+    private static void goal(Context c, JSONObject pf, JSONObject st, boolean hide) {
+        int[] ids = ids(c, GoalWidget.class);
+        if (ids.length == 0) return;
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_goal);
+        String today = java.time.LocalDate.now(PortfolioJob.IST).toString();
+        JSONObject g = PortfolioJob.nextGoal(pf, st, today);
+        v.setViewVisibility(R.id.w_bar, g == null ? View.GONE : View.VISIBLE);
+        if (g == null) { v.setTextViewText(R.id.w_value, "No goal ahead"); v.setTextViewText(R.id.w_day, "Add one with a date in Wealth → Goals"); }
+        else {
+            double have = PortfolioJob.goalHave(pf, st, g), need = g.optDouble("amount");
+            int pct = (int) Math.max(0, Math.floor(have / need * 100));
+            v.setTextViewText(R.id.w_value, g.optString("name") + " " + pct + "%");
+            v.setProgressBar(R.id.w_bar, 100, pct, false);
+            v.setTextViewText(R.id.w_day, mask(Portfolio.inr(Portfolio.perDay(have, need, g.optString("on"), today)), hide) + " to save today");
+        }
+        v.setOnClickPendingIntent(R.id.w_root, open(c, "goals", 140));
         AppWidgetManager.getInstance(c).updateAppWidget(ids, v);
     }
 

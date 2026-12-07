@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Savings checklist: this month's contributions (rows: widget_savings_row), the streak, Undo. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="THIS MONTH\'S SAVINGS" android:textColor="#FF5B9CF5" android:textSize="10sp" android:letterSpacing="0.1" android:maxLines="1" />
+    <TextView android:id="@+id/w_empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="8dp"
+        android:text="" android:textColor="#FF7D848D" android:textSize="12sp" android:visibility="gone" />
+    <LinearLayout android:id="@+id/w_rows" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <TextView android:id="@+id/w_day" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="" android:textColor="#FF7D848D" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/b5" android:layout_width="wrap_content" android:layout_height="match_parent" android:paddingStart="14dp" android:paddingEnd="14dp" android:maxWidth="150dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="Undo" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

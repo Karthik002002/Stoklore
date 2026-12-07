@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
-    private String exportText;
+    private byte[] exportBytes;
     // app lock (Settings): the page stays hidden until fingerprint / face / screen lock says yes
     private boolean locked, authenticating;
     private long stoppedAt;
@@ -136,6 +136,7 @@ public class MainActivity extends Activity {
                 if (updateTap) { updateTap = false; web.evaluateJavascript("window.onUpdateTap && window.onUpdateTap()", null); }
             }
         });
+        Taps.live = () -> runOnUiThread(applyTaps);
         sharedUri = incomingFile(getIntent());
         updateTap = isUpdateTap(getIntent());
         frame = new android.widget.FrameLayout(this);
@@ -149,6 +150,28 @@ public class MainActivity extends Activity {
         if (!safeMode) { // keeps the background job in step after an update; never allowed to stop the app opening
             try { PortfolioJob.schedule(this); } catch (Throwable e) { android.util.Log.w("Stoklore", "job not scheduled", e); }
         }
+    }
+
+    private final Runnable applyTaps = () -> { if (web != null) web.evaluateJavascript("window.onTaps && window.onTaps()", null); };
+    
+    @Override
+    protected void onDestroy() { Taps.live = null; super.onDestroy(); }
+
+    /** What was entered on widgets, the tile or the evening notification and isn't in portfolio.json yet (Taps). */
+    @JavascriptInterface
+    public String taps() { return Taps.pending(this).toString(); }
+
+    /** portfolio.json now has every tap up to this id. */
+    @JavascriptInterface
+    public void tapsDone(String id) { try { Taps.done(this, Long.parseLong(id)); } catch (NumberFormatException ignored) { /* not an id */ } }
+
+    /** Android 13+: asks to add the pull-down tile. false = it has to be added by hand. */
+    @JavascriptInterface
+    public boolean addTile() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        runOnUiThread(() -> getSystemService(android.app.StatusBarManager.class).requestAddTileService(new android.content.ComponentName(this, SpendTile.class), "Stoklore",
+            android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_stat), getMainExecutor(), r -> {}));
+        return true;
     }
 
     // ---- app lock ----
@@ -307,7 +330,9 @@ public class MainActivity extends Activity {
         if ("networth".equals(r)) return "#/reports/networth/due"; // the savings reminder: opens the confirm prompt
         if ("nw".equals(r)) return "#/holdings/nw"; // check-ins: Wealth → Net worth / Goals, Reports → Tax
         if ("goals".equals(r)) return "#/holdings/goals";
+        if ("life/calendar".equals(r) || "games/year".equals(r) || "games/guess".equals(r) || "games/split".equals(r)) return "#/" + r;
         if ("tax".equals(r)) return "#/reports/tax";
+        if (r != null && r.matches("fund/[0-9]{1,8}")) return "#/" + r;
         if (r != null && r.matches("index/in;[A-Za-z]{2,6}")) return "#/" + r.replace(";", "%3B"); // a widget row
         return r != null && r.matches("stock/[A-Z0-9&.\\-]{1,20}") ? "#/" + r.replace("&", "%26") : "";
     }
@@ -678,6 +703,7 @@ public class MainActivity extends Activity {
         try {
             synchronized (PortfolioJob.LOCK) {
                 for (String n : new String[]{PortfolioJob.PORTFOLIO, PortfolioJob.STATE, "netlog.tsv"}) new java.io.File(getFilesDir(), n).delete();
+                Taps.erase(this);
             }
             for (String p : new String[]{"app", "ask", BACKUP_PREFS, BROKER_PREFS}) getSharedPreferences(p, MODE_PRIVATE).edit().clear().commit();
             getSystemService(android.app.job.JobScheduler.class).cancelAll();
@@ -751,17 +777,49 @@ public class MainActivity extends Activity {
 
     /** Saves `text` to a file the user picks (backup export); answers window.onExported(ok). */
     @JavascriptInterface
-    public void exportFile(final String fileName, final String text) {
+    public void exportFile(final String fileName, final String text) { export(fileName, text.getBytes(java.nio.charset.StandardCharsets.UTF_8)); }
+
+    /** The family file: `lines` ([[style, text], ...]) as a PDF locked with `pass`, saved where the user picks; "" or the error. */
+    @JavascriptInterface
+    public String exportPdf(String fileName, String lines, String pass) {
+        try {
+            if (pass == null || pass.length() < 8) return "the password is too short";
+            org.json.JSONArray a = new org.json.JSONArray(lines);
+            java.util.List<String[]> out = new java.util.ArrayList<>();
+            for (int i = 0; i < a.length(); i++) out.add(new String[] { a.getJSONArray(i).getString(0), a.getJSONArray(i).getString(1) });
+            export(fileName, LockedPdf.make(out, pass, MainActivity::drawText));
+            return "";
+        } catch (Exception e) {
+            android.util.Log.e("Stoklore", "pdf failed", e);
+            return String.valueOf(e.getMessage());
+        }
+    }
+
+    /** Text in a script the PDF's own fonts don't have, drawn with the phone's. */
+    private static LockedPdf.Image drawText(String text, float size, boolean bold, float width) {
+        final int k = 3; // pixels a point
+        android.text.TextPaint p = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setTextSize(size * k); p.setFakeBoldText(bold); p.setColor(android.graphics.Color.BLACK);
+        android.text.StaticLayout l = android.text.StaticLayout.Builder.obtain(text, 0, text.length(), p, (int) (width * k)).build();
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap((int) (width * k), Math.max(1, l.getHeight()), android.graphics.Bitmap.Config.ARGB_8888);
+        b.eraseColor(android.graphics.Color.WHITE);
+        l.draw(new android.graphics.Canvas(b));
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, o);
+        return new LockedPdf.Image(o.toByteArray(), b.getWidth(), b.getHeight(), b.getWidth() / (float) k, b.getHeight() / (float) k);
+    }
+
+    private void export(final String fileName, final byte[] bytes) {
         runOnUiThread(() -> {
-            exportText = text;
+            exportBytes = bytes;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType(fileName.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, fileName);
+                .setType(fileName.endsWith(".pdf") ? "application/pdf" : fileName.endsWith(".csv") ? "text/csv" : "application/json").putExtra(Intent.EXTRA_TITLE, fileName);
             try { startActivityForResult(i, REQ_EXPORT); } catch (ActivityNotFoundException e) { exported(false); }
         });
     }
 
     private void exported(boolean ok) {
-        exportText = null;
+        exportBytes = null;
         web.evaluateJavascript("window.onExported && window.onExported(" + ok + ")", null);
     }
 
@@ -806,9 +864,9 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(uri == null ? null : new Uri[]{uri});
             fileCallback = null;
         } else if (req == REQ_EXPORT) {
-            if (uri == null || exportText == null) { exported(false); return; }
+            if (uri == null || exportBytes == null) { exported(false); return; }
             try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-                out.write(exportText.getBytes("UTF-8"));
+                out.write(exportBytes);
                 exported(true);
             } catch (Exception e) {
                 exported(false);
@@ -827,6 +885,7 @@ public class MainActivity extends Activity {
         super.onResume();
         // back from the system's notification / battery settings: let the page re-read the state
         if (web != null) web.evaluateJavascript("window.onNotifyState && window.onNotifyState()", null);
+        applyTaps.run();
     }
 
     /** Back closes a card, then goes back a screen; the page answers "true" when it handled it. Otherwise the

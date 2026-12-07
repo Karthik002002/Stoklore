@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A widget / dialog button: the ripple is its press feedback. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#40FFFFFF">
+    <item><shape android:shape="rectangle"><solid android:color="#FF2F6FD0" /><corners android:radius="10dp" /></shape></item>
+</ripple>

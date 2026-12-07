@@ -4,6 +4,31 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.6
+- **Search everything:** the magnifier is on every screen and finds stocks, mutual funds, your holdings, goals and net worth items, and any screen, setting or action in the app.
+- **Mutual fund pages:** NAV, chart, returns, the fund's other plans and what you hold, with a button to add it to your holdings, ☆ to add it to your watchlists, and research links.
+- **Things you own** on Net worth: add a phone, laptop, car, bike or furniture, and it counts at an estimate of what it would sell for today. Enter a real resale price any time. Goals and the projection leave these out.
+- **Freedom days** (Wealth → Goals): how many days you could live without a salary. Saving adds days and spending removes them.
+- **Wish freezer:** freeze something you want for 7 days. Then Stoklore asks if you still want it: buy or skip, and see how much you've skipped so far.
+- **What if:** drag "Save more a month" or "Retire in" and watch a goal's date move.
+- **Games** (Wealth → Goals → Games):
+  - **100 envelopes:** open one, save 10× its number. All 100 come to ₹50,500.
+  - **Loan boss fight:** every extra payment hits your loan's health bar and shows the interest saved.
+  - **Crash drill:** replay 2008 or 2020 on your own holdings. Hold, sell or buy more, then see how it ended.
+  - **Guess your week:** guess your spending, and find out on Sunday how much went unnoticed.
+  - **Payday split:** drag your salary into jars for bills, goals and fun. Only a plan: no money moves.
+- **Price in work hours:** Before you spend shows a price in hours of your work.
+- **Small habit, big number:** see what a little a day becomes over the years.
+- **Inflation race:** stocks, gold and your FD against rising prices, year by year.
+- **Net worth levels:** a badge at ₹1 lakh, ₹5 lakh, ₹10 lakh and on.
+- **Your year in money:** a December story with your best month, longest streak and total skipped.
+- **Sector heatmap:** tap anywhere in a sector to open it, not just its header.
+- **Money calendar** (Wealth → Goals → More): card bills, insurance, EMIs, FD maturities and advance tax on one screen, with a reminder before each.
+- **Subscriptions:** what they cost a month, a year and in days of saving. Keep or cancel each, with a reminder before it renews.
+- **Family file:** nominees, insurance, loans and who to call, with a warning when an account has no nominee. Export it as a locked PDF for your family.
+- **Quick spend widget:** today's spending on the home screen; tap +50, +100, +500 or Other to add, Undo to take it back. Set a daily limit and the bar turns red past it.
+- **Savings checklist widget:** this month's savings; tap ☐ once the money has gone in. It keeps your streak going.
+- **Before you spend, from any app:** add the Stoklore tile to your pull-down panel, type the price, and see it in days of saving before you pay.
+- **Evening question** (off until you turn it on): "How much did you spend today?" Type the answer in the notification.
 - **Goals, redesigned:** simpler cards, nearest goal first; tap one for the details, its statement and Edit. Spending shows the week day by day.
 - **Statements:** every time money went in, monthly or one-time, listed by month with totals and a CSV export. Find it on Net worth, on each item, on Goals and on each goal.
 - **Goal widget:** your nearest goal on the home screen, "House 62%" and "₹400 to save today".

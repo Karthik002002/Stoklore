@@ -81,12 +81,22 @@ const newsFor = (force) => cached('news', 300e3, async () => mergeNews((await Pr
   const r = await nget(url); if (r.status !== 200) throw new Error(`HTTP ${r.status}`); return rssItems(r.body, src)
 }))).filter((x) => x.status === 'fulfilled').map((x) => x.value)), force)
 const ago = (t) => { const m = Math.max(0, Math.round((Date.now() - t) / 60e3)); return !t ? '' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago` }
-// funds: AMFI's daily file maps ISIN -> scheme (imports only); mfapi gives a scheme's last two NAVs and search
-const amfiMap = () => cached('amfi', 12 * 3600e3, async () => {
+// funds: AMFI's daily file maps ISIN -> scheme (imports) and is the fund search; mfapi has a scheme's NAVs (and search, if AMFI fails)
+const amfi = () => cached('amfi', 12 * 3600e3, async () => {
   const r = await nget('https://portal.amfiindia.com/spages/NAVAll.txt')
   if (r.status !== 200) throw new Error(r.status ? `AMFI answered HTTP ${r.status}` : 'offline?')
-  return parseAmfiNav(r.body)
+  const funds = parseFunds(r.body)
+  if (!funds.length) throw new Error('AMFI sent no funds')
+  return { map: parseAmfiNav(r.body), funds }
 })
+const amfiMap = () => amfi().then((x) => x.map)
+const fundFor = (code, force) => cached(`fund:${code}`, 3 * 3600e3, async () => {
+  const j = await getJson(`https://api.mfapi.in/mf/${encodeURIComponent(code)}`)
+  return { meta: j.meta || {}, navs: fundNavs(j.data) }
+}, force)
+/** Funds for what was typed, best first (one per fund, with its plans). */
+const fundSearch = (q) => amfi().then((x) => searchFunds(x.funds, q), () => mfSearch(q).then((l) => l.map((x) => ({ name: x.schemeName, house: '', cat: '', plans: [{ code: String(x.schemeCode), plan: '', option: '', nav: null, date: null }] }))))
+const fundTitle = (g, p) => [g.name, p.plan, p.option].filter((x) => x && x !== '-').join(' - ')
 const mfNavFor = (code, force) => cached(`mfnav:${code}`, 3 * 3600e3, async () => {
   const d = (await getJson(`https://api.mfapi.in/mf/${encodeURIComponent(code)}`)).data || []
   if (!d.length) throw new Error('no NAV')
@@ -208,12 +218,13 @@ function beatTap(el) {
 }
 const spin = (on) => $('refresh')?.classList.toggle('spin', on)
 function setTop({ title, small = '', back = false, right = '', sub = '' }) {
+  if (current.name !== 'search' && !right.includes('data-push="search"')) right = searchBtn + right // search is on every screen
   $('top').innerHTML = `<div class="bar">${back ? `<button class="back" data-back aria-label="Back">${I.back}</button>` : '<div class="logo"><img src="logo.svg" alt=""></div>'}
     <h1>${esc(title)}<small id="top-small">${small}</small></h1>${right}</div>${sub ? `<div class="sub">${sub}</div>` : ''}`
 }
 const setSmall = (html) => { const s = $('top-small'); if (s) s.innerHTML = html }
 
-let nav = 0, navDir = null, current = { name: '' }, lastTab = 'feed', chart = null
+let nav = 0, navDir = null, afterRoute = null, current = { name: '' }, lastTab = 'feed', chart = null
 const scrollMem = {}
 function goTab(t) {
   if (location.hash === `#/${t}`) { window.scrollTo({ top: 0, behavior: 'smooth' }); return }
@@ -225,24 +236,32 @@ function route() {
   const arg = decodeURIComponent(rest.join('/'))
   const dir = navDir || 'pop'; navDir = null
   nav++; chart = null; closeSheet(); closeZoom()
-  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection', 'statement'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
+  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection', 'statement', 'fund', 'games', 'life'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
   document.body.classList.toggle('feed-on', current.name === 'feed')
   if (TAB_IDS.includes(current.name)) lastTab = current.name
   store.set('nav.last', location.hash || '#/feed'); store.set('nav.tab', lastTab)
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === lastTab)
-  view.className = ''; void view.offsetWidth; view.className = dir
+  view.className = ''; void view.offsetWidth; view.className = current.name === 'search' && dir === 'push' ? '' : dir // search opens at once: you're about to type
   if (current.name === 'stock' && arg) stockScreen(arg.toUpperCase())
   else if (current.name === 'index' && arg) indexScreen(arg)
   else if (current.name === 'sectors') sectorsScreen()
-  else if (current.name === 'search') searchScreen()
+  else if (current.name === 'search') searchScreen(dir === 'push')
+  else if (current.name === 'fund') fundScreen(arg)
   else if (current.name === 'reports') reportsScreen(arg)
   else if (current.name === 'projection') projectionScreen()
   else if (current.name === 'statement') statementScreen(arg)
+  else if (current.name === 'games') gamesScreen(arg)
+  else if (current.name === 'life') lifeScreen(arg)
   else if (current.name === 'holdings') { if (['pf', 'nw', 'goals'].includes(arg)) { hd.view = arg; store.set('holdings.view', arg) } holdingsScreen() }
   else if (current.name === 'settings') settingsScreen()
   else if (current.name === 'markets') marketsScreen()
   else feedScreen()
   window.scrollTo(0, dir === 'pop' ? scrollMem[location.hash || '#/feed'] || 0 : 0)
+  if (afterRoute) { // a place picked in search: its section, or the button to tap there
+    const el = document.querySelector(afterRoute), tap = afterRoute[0] !== '#'
+    afterRoute = null
+    if (tap) el?.click(); else el?.scrollIntoView({ block: 'start' })
+  }
 }
 window.addEventListener('hashchange', (e) => {
   scrollMem[new URL(e.oldURL).hash || '#/feed'] = window.scrollY
@@ -286,7 +305,7 @@ async function openMember(id, el) {
 const IST = (o) => new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', ...o })
 const F = { time: IST({ hour: '2-digit', minute: '2-digit', hour12: false }), day: IST({ day: '2-digit', month: 'short' }), mon: IST({ month: 'short', year: '2-digit' }),
   full: IST({ day: '2-digit', month: 'short', year: 'numeric' }), fullT: IST({ day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) }
-const xLabel = (t, r) => (r === '1D' ? F.time : r === '1Y' || r === '5Y' ? F.mon : F.day).format(new Date(t * 1000))
+const xLabel = (t, r) => (r === '1D' ? F.time : ['1Y', '3Y', '5Y', 'Max'].includes(r) ? F.mon : F.day).format(new Date(t * 1000))
 const fullDate = (t, r) => (r === '1D' || r === '5D' ? F.fullT : F.full).format(new Date(t * 1000))
 const onColor = (hex) => luminance(hexRgb(hex)) > 0.45 ? '#0b0b0b' : '#f5f5f5'
 const AXIS = 54
@@ -333,7 +352,7 @@ function drawChart(cv, bars, o) {
     g.strokeStyle = T['muted-foreground']; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, top); g.lineTo(x, top + ph + volH); g.stroke(); g.setLineDash([])
     g.fillStyle = T.foreground; g.beginPath(); g.arc(x, Y(b.c), 3, 0, 7); g.fill()
     // the bar's values as a tooltip beside the crosshair (flips side near the right edge)
-    const rows = [[fullDate(b.t, o.range), T['muted-foreground']], [`O ${fmt(b.o)}   H ${fmt(b.h)}`, T.foreground],
+    const rows = o.nav ? [[fullDate(b.t, o.range), T['muted-foreground']], [`NAV ${fmt(b.c, 4)}`, T.foreground]] : [[fullDate(b.t, o.range), T['muted-foreground']], [`O ${fmt(b.o)}   H ${fmt(b.h)}`, T.foreground],
       [`L ${fmt(b.l)}   C ${fmt(b.c)}`, b.c >= b.o ? T.up : T.down], ...(b.v ? [[`Vol ${compact(b.v)}`, T['muted-foreground']]] : [])]
     g.font = `11px ${canvasFont}`; g.textAlign = 'left'; g.textBaseline = 'top'
     const tw = Math.max(...rows.map(([t]) => g.measureText(t).width)) + 16, th = rows.length * 15 + 9
@@ -347,6 +366,7 @@ function drawChart(cv, bars, o) {
     g.textBaseline = 'middle'
   }
 }
+const fundRange = () => FUND_RANGES[store.get('fund.range', '3Y')] ? store.get('fund.range', '3Y') : '3Y'
 const chartRange = () => RANGES[store.get('chart.range', '6M')] ? store.get('chart.range', '6M') : '6M'
 const chartType = () => store.get('chart.type', 'line')
 const typeSeg = () => `<div class="seg">${[['line', 'Line'], ['candle', 'Candles']].map(([t, l]) => `<button data-ctype="${t}" class="${t === chartType() ? 'on' : ''}">${l}</button>`).join('')}</div>`
@@ -354,13 +374,13 @@ const chartBlock = () => `<div class="chips" id="ranges">${Object.keys(RANGES).m
   <div class="chartbox"><canvas></canvas></div><div class="chartinfo" id="cinfo"></div><div class="ctype">${typeSeg()}</div>`
 function mountChart(kind, sym) {
   const cv = view.querySelector('.chartbox canvas'), info = $('cinfo'), tok = nav
-  const c = { bars: [], range: chartRange(), hover: null, msg: 'Loading…' }
+  const fund = kind === 'fund', c = { key: fund ? 'fund.range' : 'chart.range', bars: [], range: fund ? fundRange() : chartRange(), hover: null, msg: 'Loading…' }
   const summary = () => { const s = barStats(c.bars); info.innerHTML = s ? `${c.range} ${pctSpan(s.change_pct)} · H ${fmt(s.hi)} · L ${fmt(s.lo)}` : '' }
-  c.draw = () => drawChart(cv, c.bars, { range: c.range, type: chartType(), hover: c.hover, msg: c.msg })
+  c.draw = () => drawChart(cv, c.bars, { range: c.range, type: fund ? 'line' : chartType(), nav: fund, hover: c.hover, msg: c.msg })
   c.load = async (force, quiet) => { // quiet (auto-refresh): keep the chart up while the new bars load
     if (!quiet || !c.bars.length) { c.bars = []; c.msg = 'Loading…'; c.hover = null; c.draw(); info.textContent = '' }
     const range = c.range
-    try { const b = await barsFor(kind, sym, range, force); if (tok !== nav || range !== c.range) return; if (quiet && !b.length) return; c.bars = b; c.msg = b.length ? '' : 'No bars for this range' }
+    try { const b = fund ? fundBars((await fundFor(sym, force)).navs, range) : await barsFor(kind, sym, range, force); if (tok !== nav || range !== c.range) return; if (quiet && !b.length) return; c.bars = b; c.msg = b.length ? '' : 'No bars for this range' }
     catch (e) { if (tok !== nav || (quiet && c.bars.length)) return; c.msg = `Chart unavailable (${e.message})` }
     if (c.hover == null) { c.draw(); summary() } // mid-drag, the next move redraws
   }
@@ -569,7 +589,7 @@ function sectorChart(sectors, bc) {
     ${sx.chart === 'heat' ? `<div class="btnrow" style="padding:2px 10px 6px"><div class="seg full">${[['mcap', 'Size: market cap'], ['equal', 'Size: equal']].map(([k, l]) => `<button data-act="tsize" data-v="${k}" class="${sx.tsize === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>` : ''}${body}</div>`
 }
 /** TradingView-style heatmap: the 450 largest stocks as a squarified treemap (area = market cap, colour = the
- *  day's move), each inside its sector's block (area = the sector's market cap) under a header. */
+ *  day's move), each inside its sector's block (area = the sector's market cap) under a header. A tap anywhere in a block opens that sector. */
 const shortName = (n) => String(n || '').replace(/\b(ltd|limited|corporation|corp|company|co)\b\.?/gi, '').replace(/\s+/g, ' ').trim()
 const tvLabel = (name, pct, w, h) => {
   if (w < 26 || h < 14) return ''
@@ -590,14 +610,14 @@ function drawTreemap() {
   let html = ''
   for (const r of squarify(secs.map((s) => sx.tsize === 'equal' ? 1 : s.mcap_cr), 0, 0, W, H, keepOrder)) {
     const s = secs[r.i], head = r.w > 44 && r.h > 32 ? 15 : 0
-    const ms = s.members.map((m, i) => ({ m, i })).filter((x) => top.has(x.m.id) && (x.m.mcap_cr || 0) > 0)
-    const inner = squarify(ms.map((x) => x.m.mcap_cr), 1, head + 1, r.w - 2, r.h - head - 2)
+    const ms = s.members.filter((m) => top.has(m.id) && (m.mcap_cr || 0) > 0)
+    const inner = squarify(ms.map((m) => m.mcap_cr), 1, head + 1, r.w - 2, r.h - head - 2)
     html += `<div class="tvsec${sx.open.has(s.id) ? ' open' : ''}" style="left:${r.x.toFixed(1)}px;top:${r.y.toFixed(1)}px;width:${r.w.toFixed(1)}px;height:${r.h.toFixed(1)}px">`
     if (head) html += `<button class="tvhead" data-open="${esc(s.id)}" data-map>${esc(s.name)} <span>${pctText(s.change_pct, 1)}</span></button>`
     if (!inner.length) html += `<button class="tvcell" data-open="${esc(s.id)}" data-map style="left:1px;top:${head + 1}px;width:${(r.w - 2).toFixed(1)}px;height:${(r.h - head - 2).toFixed(1)}px;${tileStyle(s.change_pct)}">${tvLabel(s.name, s.change_pct, r.w, r.h - head)}</button>`
     for (const q of inner) {
-      const { m, i } = ms[q.i]
-      html += `<button class="tvcell" data-m="${esc(s.id)}:${i}" style="left:${q.x.toFixed(1)}px;top:${q.y.toFixed(1)}px;width:${q.w.toFixed(1)}px;height:${q.h.toFixed(1)}px;${tileStyle(m.change_pct)}">${tvLabel(m.name, m.change_pct, q.w, q.h)}</button>`
+      const m = ms[q.i]
+      html += `<button class="tvcell" data-open="${esc(s.id)}" data-map style="left:${q.x.toFixed(1)}px;top:${q.y.toFixed(1)}px;width:${q.w.toFixed(1)}px;height:${q.h.toFixed(1)}px;${tileStyle(m.change_pct)}">${tvLabel(m.name, m.change_pct, q.w, q.h)}</button>`
     }
     html += '</div>'
   }
@@ -770,7 +790,7 @@ function membersHtml(s) {
 
 // ---- bottom card: a sector member, with chart / TradingView / Dhan ------------------------------------
 const sheetOn = () => $('sheet').classList.contains('on')
-const closeSheet = () => $('sheet').classList.remove('on', 'big')
+const closeSheet = () => { $('sheet').classList.remove('on', 'big'); setTimeout(mergeTaps) } // what was tapped meanwhile
 const tvUrl = (sym) => `https://www.tradingview.com/chart/?symbol=NSE:${encodeURIComponent(sym)}`
 const TV_APP = 'com.tradingview.tradingviewapp'
 function memberLinks(m, sym, note) {
@@ -799,45 +819,156 @@ function showMember(s, m) {
 }
 
 // ---- Search ----------------------------------------------------------------------------------------
-const sr = { q: '', hits: null, err: null, timer: 0, seq: 0 }
-function searchScreen() {
-  setTop({ title: 'Search', small: 'NSE stocks by name or symbol', back: true, sub: `<input class="in" id="q" type="search" placeholder="Reliance, TCS, HDFC Bank…" value="${esc(sr.q)}" autocomplete="off" spellcheck="false">` })
+// One box for everything: places in the app, what's yours, NSE stocks and mutual funds. The first two are on the phone
+// and answer as you type; stocks and funds follow, each on its own, so one slow or failed site doesn't hold up the rest.
+const sr = { q: '', filter: 'all', stocks: null, funds: null, busy: false, timer: 0, seq: 0 }
+const SFILTERS = [['all', 'All'], ['stocks', 'Stocks'], ['funds', 'Funds'], ['app', 'App']]
+function searchScreen(fresh) {
+  if (fresh) Object.assign(sr, { q: '', filter: 'all', stocks: null, funds: null, busy: false, seq: sr.seq + 1 }), clearTimeout(sr.timer)
+  setTop({ title: 'Search', small: 'Stocks, funds, anything in the app', back: true, sub: `<input class="in" id="q" type="search" enterkeyhint="go" placeholder="Stock, mutual fund, goals, tax…" aria-label="Search" value="${esc(sr.q)}" autocomplete="off" autocapitalize="off" spellcheck="false">` })
   renderSearch(); endIntro()
-  if (!sr.q) setTimeout(() => { if (current.name === 'search') $('q')?.focus() }, 300)
+  if (!sr.q) { $('q').focus(); setTimeout(() => { if (current.name === 'search' && !sr.q) $('q')?.focus() }, 300) } // again once the screen is up: some phones drop the first
+  amfi().catch(() => {}) // the fund list, ready by the time a name is typed
+}
+function searchTyped(q) {
+  sr.q = q; sr.seq++; clearTimeout(sr.timer)
+  sr.busy = q.trim().length > 0
+  if (!sr.busy) { sr.stocks = sr.funds = null; sr.filter = 'all' }
+  renderSearch()
+  if (sr.busy) sr.timer = setTimeout(runSearch, 250)
 }
 async function runSearch() {
   const q = sr.q.trim(), seq = ++sr.seq
-  if (!q) { sr.hits = null; renderSearch(); return }
-  try {
-    const [hits, sym] = await Promise.all([etSearch(q), symbolHit(q)])
-    if (seq !== sr.seq) return
-    sr.hits = hits.filter((x) => x.entityType === 'company' && x.symbol)
-    if (sym && !sr.hits.some((x) => x.symbol.toUpperCase() === sym)) sr.hits.unshift({ symbol: sym, tagName: 'ETF / exchange symbol (Moneycontrol prices)', tagId: '' })
-    sr.err = null
-  }
-  catch (e) { if (seq !== sr.seq) return; sr.err = `ET search: ${e.message}` }
-  renderSearch()
+  if (!q) return
+  const done = (k) => (v) => { if (seq !== sr.seq) return; sr[k] = v; renderSearch() }
+  const fail = (e) => ({ err: e?.message || String(e) })
+  await Promise.all([
+    Promise.all([etSearch(q), symbolHit(q)]).then(([hits, sym]) => {
+      const out = hits.filter((x) => x.entityType === 'company' && x.symbol)
+      if (sym && !out.some((x) => x.symbol.toUpperCase() === sym)) out.unshift({ symbol: sym, tagName: 'ETF / exchange symbol', tagId: '' })
+      return out
+    }).catch(fail).then(done('stocks')),
+    (q.length < 3 ? Promise.resolve([]) : fundSearch(q)).catch(fail).then(done('funds')),
+  ])
+  if (seq === sr.seq) { sr.busy = false; renderSearch() }
 }
+/** Places, indices, and your own goals and net worth items: what search can open inside the app. */
+const places = () => [...PLACES, ...MC_INDICES.map((x) => ({ id: `ix:${x.code}`, title: x.name, sub: 'Index', icon: 'markets', to: `index/${encodeURIComponent(x.code)}`, more: 'index nse bse' })),
+  ...portfolio().plan.goals.map((g, i) => ({ id: `goal:${i}`, title: g.name, sub: 'Your goal', icon: 'wallet', to: 'holdings/goals', more: 'goal' })),
+  ...portfolio().assets.map((a) => ({ id: `nw:${a.id}`, title: a.name, sub: `Net worth · ${kindLabel(a.kind)}`, icon: 'wallet', to: 'holdings/nw', more: kindLabel(a.kind), then: `[data-r="nwedit:${a.id}"]` }))]
+/** Opens a place in search's stead, so Back returns to where you were before searching. */
+function goPlace(id) {
+  const p = places().find((x) => x.id === id)
+  if (!p) return
+  if (!/^(goal|nw):/.test(id)) rememberIn({ go: id, name: p.title })
+  afterRoute = p.then || null
+  const tab = TAB_IDS.includes(p.to.split('/')[0])
+  navDir = tab ? 'tab' : 'push'; location.replace(`#/${p.to}`)
+}
+const planHeld = (g) => g.plans.find((p) => portfolio().holdings.some((h) => h.kind === 'mf' && h.code === p.code))
 function renderSearch() {
   if (current.name !== 'search') return
-  const row = (sym, name, right) => `<button class="li" data-push="stock/${encodeURIComponent(sym)}"><div class="grow"><div class="t1">${esc(name)}</div><div class="t2">NSE:${esc(sym)}</div></div><div class="r">${right}</div><span class="chev">›</span></button>`
-  if (!sr.q.trim()) {
-    const recent = store.json('search.recent', [])
-    view.innerHTML = recent.length
-      ? `<div class="sec">Recent<span class="act"><button class="pill" data-act="clear-recent">clear</button></span></div><div class="panel">${recent.map((r) => row(r.sym, r.name, '')).join('')}</div>`
-      : '<div class="state">Type a company name or NSE symbol.</div>'
+  const q = sr.q.trim(), f = sr.filter, show = (k) => f === 'all' || f === k
+  const row = (attr, icon, name, sub, right = '') => `<button class="li st-row gs-hit" ${attr}><span class="st-ico${attr.startsWith('data-go') ? ' off' : ''}" aria-hidden="true">${icon}</span><div class="grow"><div class="t1">${esc(name)}</div><div class="t2">${sub}</div></div>${right ? `<div class="r">${right}</div>` : ''}<span class="chev" aria-hidden="true">›</span></button>`
+  const stock = (sym, name, right) => row(`data-push="stock/${encodeURIComponent(sym)}"`, I.trend, name, `NSE:${esc(sym)}`, right)
+  const fund = (code, name, sub, right) => row(`data-push="fund/${esc(code)}"`, '<b>MF</b>', name, sub, right)
+  const place = (p) => row(`data-go="${esc(p.id)}"`, I[p.icon], p.title, esc(p.sub))
+  const block = (title, rows, act = '') => rows.length ? `<div class="sec">${title}${act}</div><div class="panel">${rows.join('')}</div>` : ''
+  if (!q) {
+    const all = places(), recent = store.json('search.recent', []).map((r) => r.go ? all.filter((p) => p.id === r.go).map(place)[0] : r.code ? fund(r.code, r.name, 'Mutual fund') : r.sym ? stock(r.sym, r.name) : '').filter(Boolean).slice(0, 6)
+    view.innerHTML = block('Recent', recent, '<span class="act"><button class="pill" data-act="clear-recent">clear</button></span>')
+      + block('Go to', ['portfolio', 'networth', 'goals', 'markets', 'tax', 'notify'].map((id) => place(PLACES.find((p) => p.id === id))))
     return
   }
-  if (sr.err) { view.innerHTML = errState(sr.err); return }
-  if (!sr.hits) { view.innerHTML = '<div class="state">Searching…</div>'; return }
-  view.innerHTML = sr.hits.length ? `<div class="panel" style="margin-top:10px">${sr.hits.map((x) => {
+  const chips = `<div class="chips" role="group" aria-label="Show">${SFILTERS.map(([k, l]) => `<button data-sf="${k}" aria-pressed="${f === k}" class="${f === k ? 'on' : ''}">${l}</button>`).join('')}</div>`
+  // on the phone already: places, then holdings
+  const app = show('app') ? findPlaces(places(), q).slice(0, f === 'app' ? 40 : 4).map(place) : []
+  const seen = new Set(), mineRows = f === 'app' ? [] : findPlaces(portfolio().holdings.map((h) => ({ h, title: h.kind === 'mf' ? h.name : h.sym, more: h.name })), q).map((x) => x.h)
+    .filter((h) => show(h.kind === 'mf' ? 'funds' : 'stocks') && !seen.has(h.sym) && seen.add(h.sym)).slice(0, 4)
+    .map((h) => h.kind === 'mf' ? fund(h.code, h.name, 'You hold this') : stock(h.sym, h.name || h.sym))
+  const remote = (k, title, make, limit) => {
+    if (!show(k)) return ''
+    const v = sr[k]
+    if (v?.err) return `<div class="sec">${title}</div><div class="note">Couldn't search ${title.toLowerCase()} (${esc(v.err)}).</div>`
+    if (!v) return sr.busy ? `<div class="sec">${title}</div><div class="panel"><div class="li st-row mute">Searching…</div></div>` : ''
+    const rows = v.map(make).filter(Boolean)
+    return block(title, rows.slice(0, limit), f === 'all' && rows.length > limit ? `<span class="act"><button class="pill" data-sf="${k}">all ${rows.length}</button></span>` : '')
+  }
+  const stocks = remote('stocks', 'Stocks', (x) => {
+    if (seen.has(x.symbol)) return ''
     const m = memberIndex.get(String(x.tagId))
-    return row(x.symbol, x.tagName, `${m ? `<div class="b">₹${fmt(m.price)}</div><div class="t2">${pctSpan(m.change_pct)}</div>` : `<div class="t2">${croreShort(num(x.marketCap))}</div>`}`)
-  }).join('')}</div>` : `<div class="state">No NSE company matches “${esc(sr.q)}”.</div>`
+    return stock(x.symbol, x.tagName, m ? `<div class="b">₹${fmt(m.price)}</div><div class="t2">${pctSpan(m.change_pct)}</div>` : `<div class="t2">${croreShort(num(x.marketCap))}</div>`)
+  }, f === 'stocks' ? 40 : 5)
+  const funds = remote('funds', 'Mutual funds', (g) => {
+    const p = planHeld(g) || g.plans[0]
+    return seen.has(`MF${p.code}`) ? '' : fund(p.code, g.name, esc([planText(p), g.cat].filter(Boolean).join(' · ') || 'Mutual fund'), p.nav ? `<div class="b">₹${fmt(p.nav)}</div>` : '')
+  }, f === 'funds' ? 60 : 5)
+  const body = block('In the app', app) + block('Yours', mineRows) + stocks + funds
+  view.innerHTML = chips + `<div class="${sr.busy ? 'gs-busy' : ''}">${body || `<div class="gx-empty"><b>Nothing for “${esc(q)}”</b>${f === 'funds' && q.length < 3 ? 'Type three letters or more to search funds.' : 'Try fewer words, or the stock\'s NSE symbol.'}</div>`}</div>`
 }
-function remember(sym, name) {
-  const list = store.json('search.recent', []).filter((r) => r.sym !== sym)
-  list.unshift({ sym, name }); store.set('search.recent', JSON.stringify(list.slice(0, 12)))
+/** The keyboard's Go: the first result - for stocks and funds, only once they match what's typed. */
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.target.id !== 'q' || current.name !== 'search') return
+  e.preventDefault()
+  const first = view.querySelector('.gs-hit')
+  if (sr.q.trim() && first && (!sr.busy || first.dataset.go)) { e.target.blur(); first.click() }
+})
+/** Recent picks, newest first: a stock { sym, name }, a fund { code, name } or a place { go, name }. */
+function rememberIn(r) {
+  const key = (x) => x.go ? `go:${x.go}` : x.code ? `mf:${x.code}` : x.sym
+  store.set('search.recent', JSON.stringify([r, ...store.json('search.recent', []).filter((x) => key(x) !== key(r))].slice(0, 12)))
+}
+const remember = (sym, name) => rememberIn({ sym, name })
+
+// ---- Mutual fund (#/fund/<AMFI code>): NAV, chart, returns, its other plans, what you hold -------------------------
+async function fundScreen(code) {
+  if (!/^\d{1,8}$/.test(code)) return goTab('feed')
+  const tok = nav
+  const watching = portfolio().watch.some((w) => w.sym === `MF${code}`)
+  setTop({ title: 'Mutual fund', small: '', back: true, right: `<button class="icon${watching ? ' on' : ''}" id="wbtn" data-act="watch" data-v="MF${code}" aria-label="Watchlist">${watching ? I.starOn : I.star}</button>${refreshBtn()}` })
+  view.innerHTML = `<div class="quote"><div class="gx-name" id="fname">&nbsp;</div><div id="fq"><div class="p">—</div><div class="c mute">Loading…</div></div></div><div id="fplans"></div>
+    <div class="chips" id="ranges">${Object.keys(FUND_RANGES).map((r) => `<button data-range="${r}" class="${r === fundRange() ? 'on' : ''}">${r}</button>`).join('')}</div>
+    <div class="chartbox"><canvas></canvas></div><div class="chartinfo" id="cinfo"></div><div id="fown"></div>
+    <div class="sec">Returns</div><div class="panel"><div class="kv" id="frets">${kvHtml([['1 year', '—'], ['3 years, a year', '—']])}</div></div><div id="fnote"></div>
+    <div class="sec">About</div><div class="panel"><div class="kv" id="fabout">${kvHtml([['Fund house', '—'], ['Category', '—']])}</div></div>
+    <div class="sec">Research</div><div class="links" id="rl"></div>`
+  mountChart('fund', code)
+  let g = null, p = null, d = null, err = null
+  const own = () => { // also after adding to it from here
+    if (tok !== nav) return
+    const hs = portfolio().holdings.filter((h) => h.kind === 'mf' && h.code === code), units = hs.reduce((t, h) => t + h.qty, 0), px = d?.navs.at(-1)?.nav ?? p?.nav
+    const cost = hs.length && hs.every((h) => h.avg != null) ? hs.reduce((t, h) => t + h.qty * h.avg, 0) : null, val = px ? units * px : null
+    $('fown').innerHTML = `${hs.length ? `<div class="sec">You hold</div><div class="panel"><div class="kv">${kvHtml([['Units', qtyText(units)], ['Value', inr(val)],
+      ['P&L', cost != null && val != null ? `<span class="${pctClass(val - cost)}">${sinr(val - cost)}</span>` : '—'], ['Invested', inr(cost)]])}</div></div>` : ''}
+      <div class="btnrow" style="padding-top:10px"><button class="btn primary" data-h="addmf:${esc(code)}">${hs.length ? 'Add more units' : 'Add to holdings'}</button></div>`
+  }
+  const paint = () => {
+    if (tok !== nav) return
+    const name = g?.name || d?.meta.scheme_name || (err ? `Fund ${code}` : ''), last = d?.navs.at(-1), prev = d?.navs.at(-2), nv = last?.nav ?? p?.nav, date = last?.d ?? p?.date
+    current.fund = name ? { code, name: g ? fundTitle(g, p) : name } : null
+    if (current.fund) $('rl').innerHTML = fundLinks(current.fund.name).map((l) => `<button class="go" data-ext="${esc(l.url)}" data-pkg="">${l.name}<span>${l.hint}</span></button>`).join('')
+    if (name) { $('fname').textContent = name; setSmall(esc(g?.house || d?.meta.fund_house || '')) }
+    $('fq').innerHTML = nv ? `<div class="p">₹${fmt(nv, 4)}</div>${prev ? `<div class="c ${pctClass(nv - prev.nav)}">${nv >= prev.nav ? '+' : ''}${fmt(nv - prev.nav, 4)} (${pctText((nv / prev.nav - 1) * 100)})</div>` : ''}
+        <div class="when">NAV on ${dayText(date)}${Date.now() - Date.parse(date) > 45 * 864e5 ? ' · no NAV since: this plan may have closed' : ''}</div>`
+      : `<div class="p">—</div><div class="c ${err ? 'down' : 'mute'}">${err ? esc(err) : 'Loading…'}</div>`
+    $('fplans').innerHTML = g && g.plans.length > 1 ? `<div class="chips" role="group" aria-label="Plan">${g.plans.map((x) => `<button data-fplan="${esc(x.code)}" aria-pressed="${x.code === code}" class="${x.code === code ? 'on' : ''}">${esc(planText(x) || x.code)}</button>`).join('')}</div>` : ''
+    if (d?.navs.length) $('frets').innerHTML = kvHtml(fundReturns(d.navs).map(([k, v]) => [k, v == null ? '<b class="mute" style="font-weight:400">—</b>' : pctSpan(v)]))
+    const growth = /growth/i.test(p ? `${p.plan} ${p.option}` : d?.meta.scheme_name || '')
+    $('fnote').innerHTML = (d || p) && !growth ? '<div class="note">This plan pays out (IDCW), and its NAV falls by each payout. These returns leave the payouts out.</div>' : ''
+    $('fabout').innerHTML = kvHtml([['Fund house', esc(g?.house || d?.meta.fund_house || '—')], ['Category', esc(g?.cat || d?.meta.scheme_category || '—')], ['Plan', esc((p && planText(p)) || '—')], ['AMFI code', esc(code)]])
+    own()
+  }
+  const load = async (force) => {
+    err = null
+    await Promise.all([
+      fundFor(code, force).then((x) => { d = x; if (!x.navs.length) err = 'No NAV for this fund' }, (e) => { err = e.message }).then(paint),
+      amfi().then((x) => { g = x.funds.find((y) => y.plans.some((z) => z.code === code)) || null; p = g?.plans.find((z) => z.code === code) || null }, () => {}).then(paint),
+    ])
+    if (tok === nav && current.fund) rememberIn(current.fund)
+  }
+  current.refresh = (f, auto) => { if (auto) return; chart?.load(f); load(f) } // a NAV moves once a day: nothing to auto-refresh
+  current.repaint = own
+  own(); endIntro(); load()
 }
 
 // ---- Stock: quote, chart, stats, sector + peers, research links -----------------------------------------
@@ -1314,8 +1445,33 @@ function portfolio() {
   }
   return hd.pf
 }
+/** Widget / tile / notification entries waiting in their own files (Taps.java). Kept for the session too, so a save that
+ *  started from an older copy of the portfolio gets them again (applyTaps skips the ones it has). */
+const tapped = []
+function waitingTaps() {
+  let list = []
+  try { list = JSON.parse(window.Native?.taps?.() || '[]') } catch {}
+  for (const t of list) if (!tapped.some((x) => x.id === t.id)) tapped.push(t)
+  return list
+}
+/** Puts waiting entries in. Not under an open sheet: its form may hold an older copy of what they change. */
+function mergeTaps() {
+  if (sheetOn()) return
+  const list = waitingTaps()
+  if (!list.length || !savePortfolio(portfolio())) return
+  if (current.name === 'holdings' && !hd.review) renderHoldings()
+  else if (current.name === 'statement') renderStatement()
+  else if (current.name === 'games') renderGames()
+  else if (current.name === 'life') renderLife()
+  // gold is worth what it was bought at: note the price, as confirming it in the app does
+  const gold = list.filter((t) => t.k === 'sip' && portfolio().assets.some((a) => a.id === t.a && a.kind === 'gold'))
+  if (gold.length) goldPrice(false).then((ref) => ref && savePortfolio({ ...portfolio(), assets: portfolio().assets.map((a) => gold.some((t) => t.a === a.id)
+    ? { ...a, adds: a.adds.map((x) => x.sip && x.amt > 0 && !x.ref && gold.some((t) => t.a === a.id && t.d === x.d) ? { ...x, ref } : x) } : a) })).catch(() => {})
+}
+window.onTaps = mergeTaps
 function savePortfolio(pf) {
-  hd.pf = cleanPortfolio(pf)
+  const waiting = waitingTaps()
+  hd.pf = cleanPortfolio(applyTaps(pf, tapped))
   hd.pf.engage = engageOf(hd.pf)
   hd.val = hd.val ? valuePortfolio(hd.pf.holdings, priceOf) : null // revalue from the prices already loaded
   const text = JSON.stringify(hd.pf)
@@ -1326,13 +1482,13 @@ function savePortfolio(pf) {
     err = r === true || r === '' || r == null ? '' : r === false ? 'unknown error' : String(r)
   } catch (e) { err = e?.message || String(e) }
   if (err) toast(`Could not save on the phone: ${err}`)
-  else autoBackup(3000)
+  else { if (waiting.length) window.Native?.tapsDone?.(String(hd.pf.tapSeen)); autoBackup(3000) }
   return !err
 }
 /** The job's check-in inputs: net worth outside holdings (all portfolios, gold at its entered value) and up to 5
  *  balances not updated for 4 months, dated goals and the savings streak. */
 function engageOf(pf) {
-  const n = netWorth([], pf.assets, todayIST(), null), items = n.items.filter((a) => !a.liability)
+  const n = netWorth([], pf.assets, todayIST(), null), items = n.items.filter((a) => !a.liability && !isThing(a)) // things you own don't pay for goals
   // dated goals, valued as their Goals card does: earmarked items only, or everything not earmarked elsewhere
   const used = new Set(pf.plan.goals.flatMap((g) => g.from)), inSet = (keys) => ({
     fixed: items.filter((a) => keys(a.id)).reduce((t, a) => t + a.now, 0), pfs: pf.portfolios.map((x) => x.id).filter((id) => keys(`pf:${id}`)) })
@@ -1340,7 +1496,7 @@ function engageOf(pf) {
     ...pf.plan.goals.filter((g) => g.on).map((g) => ({ name: g.name, on: g.on, amount: g.amount,
       ...inSet(g.from.length ? (k) => g.from.includes(k) : (k) => !used.has(k)) }))]
   const sk = savingsStreak(pf.assets, todayIST())
-  return { ...pf.engage, streak: sk?.active && sk.n && sk.through ? { n: sk.n, through: sk.through, day: sk.day } : null, rest: Math.round(n.total), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals, sip: sipBoost(pf) }
+  return { ...pf.engage, streak: sk?.active && sk.n && sk.through ? { n: sk.n, through: sk.through, day: sk.day } : null, rest: Math.round(n.total), things: Math.round(n.things), cal: calendarAhead(pf, todayIST()), stale: n.items.filter((a) => a.stale).map((a) => a.name).slice(0, 5), goals, sip: sipBoost(pf) }
 }
 /** Once a day (at start, or back from the background on a new day): tells the job the app was opened. */
 function markOpened() {
@@ -1423,19 +1579,20 @@ async function resolveScr() {
   scrBusy = true
   try {
     const pf = portfolio()
-    let changed = false
+    const found = new Map()
     for (const h of [...pf.holdings, ...pf.watch]) {
       if (h.scr || h.kind === 'mf') continue
       const hits = await queued(() => getJson(`https://www.screener.in/api/company/search/?q=${encodeURIComponent(h.sym)}&v=3&fts=1`)).catch(() => [])
       const hit = (Array.isArray(hits) ? hits : []).find((x) => x.id && String(x.url || '').toUpperCase().startsWith(`/COMPANY/${h.sym}/`))
-      if (hit) { h.scr = String(hit.id); changed = true }
+      if (hit) found.set(h.sym, String(hit.id))
     }
-    if (changed) savePortfolio(pf)
+    const now = portfolio(), put = (list) => list.map((h) => found.has(h.sym) ? { ...h, scr: found.get(h.sym) } : h) // it took a while: don't undo what changed meanwhile
+    if (found.size) savePortfolio({ ...now, holdings: put(now.holdings), watch: put(now.watch) })
   } finally { scrBusy = false }
 }
 const filingsHtml = () => {
   const pf = portfolio()
-  if (!pf.holdings.some((h) => h.kind !== 'mf') && !pf.watch.length) return ''
+  if (![...pf.holdings, ...pf.watch].some((h) => h.kind !== 'mf')) return ''
   const ev = hdF.events || pf.events.filter((e) => e.d >= todayIST())
   const soon = ev.length ? `<div class="sec">Coming up<span class="act mute">reminder the evening before</span></div><div class="panel">${ev.slice(0, 8).map((e) =>
     `<button class="li"${e.url ? ` data-ext="${esc(e.url)}" data-pkg=""` : ''}><div class="grow"><div class="t1">${esc(new Date(`${e.d}T00:00:00+05:30`).toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short' }))} · ${esc(e.sym)} · ${esc(e.kind)}</div>
@@ -1558,7 +1715,7 @@ function holdForm(h) {
 }
 function renderForm() {
   const f = hd.form, mf = f.kind === 'mf'
-  $('sheet').innerHTML = `<h3>${f.id ? `Edit ${esc(f.sym)}` : 'Add a stock'}</h3>
+  $('sheet').innerHTML = `<h3>${f.id ? `Edit ${esc(mf ? f.name : f.sym)}` : mf ? 'Add a mutual fund' : 'Add a stock or fund'}</h3>
     ${f.id ? `<div class="mute">${esc(f.name)}</div>` : `<div class="fxh">Stock</div>
     <input class="in hin" id="hq" placeholder="Company, NSE symbol, ETF or mutual fund" autocomplete="off" spellcheck="false" value="${esc(f.sym && !mf ? `${f.sym}` : '')}">
     <div id="hres" class="hres">${f.sym ? `<div class="mute">Picked: <b>${esc(mf ? 'Mutual fund' : f.sym)}</b> · ${esc(f.name)}</div>` : ''}</div>`}
@@ -1575,13 +1732,13 @@ async function holdSearch(q) {
   if (!q.trim()) { box.innerHTML = ''; return }
   try {
     const Q = q.trim()
-    const [et, sym, funds] = await Promise.all([etSearch(Q).catch(() => []), symbolHit(Q), Q.length >= 3 ? mfSearch(Q).catch(() => []) : []])
+    const [et, sym, funds] = await Promise.all([etSearch(Q).catch(() => []), symbolHit(Q), Q.length >= 3 ? fundSearch(Q).catch(() => []) : []])
     const hits = et.filter((x) => x.entityType === 'company' && x.symbol).slice(0, 6)
     if ($('hq')?.value !== q) return
     const rows = [
       ...(sym && !hits.some((x) => x.symbol.toUpperCase() === sym) ? [`<button class="li" data-h="pick:${esc(sym)}||${esc(sym)}"><div class="grow"><div class="t1">${esc(sym)}</div><div class="t2">ETF / exchange symbol · priced from Moneycontrol</div></div></button>`] : []),
       ...hits.map((x) => `<button class="li" data-h="pick:${esc(x.symbol)}|${esc(x.tagId)}|${esc(x.tagName)}"><div class="grow"><div class="t1">${esc(x.symbol)}</div><div class="t2">${esc(x.tagName)}</div></div></button>`),
-      ...funds.slice(0, 6).map((x) => `<button class="li" data-h="pickmf:${esc(x.schemeCode)}|${esc(x.schemeName)}"><div class="grow"><div class="t1"><span class="pill" style="margin:0 4px 0 0">MF</span>${esc(x.schemeName)}</div><div class="t2">Mutual fund · priced at NAV</div></div></button>`),
+      ...funds.slice(0, 6).flatMap((g) => g.plans.slice(0, 2).map((p) => `<button class="li" data-h="pickmf:${esc(p.code)}|${esc(fundTitle(g, p))}"><div class="grow"><div class="t1"><span class="pill" style="margin:0 4px 0 0">MF</span>${esc(g.name)}</div><div class="t2">${esc(planText(p) || 'Mutual fund')}</div></div></button>`)),
     ]
     box.innerHTML = rows.length ? rows.join('') : '<div class="mute">No NSE company, ETF or fund matches.</div>'
   } catch (e) { box.innerHTML = `<div class="down">${esc(e.message)}</div>` }
@@ -1598,7 +1755,7 @@ function saveForm() {
   // adding a stock you already hold adds to it (quantity-weighted price), editing replaces it
   const list = same ? [...others, ...mergeHoldings([same, h])] : [...others, h]
   if (!savePortfolio({ ...pf, holdings: list })) return
-  closeSheet(); toast(same ? `Added to your ${f.kind === 'mf' ? 'fund' : f.sym}` : `${f.kind === 'mf' ? f.name : f.sym} saved`); loadHoldings(); renderHoldings()
+  closeSheet(); toast(same ? `Added to your ${f.kind === 'mf' ? 'fund' : f.sym}` : `${f.kind === 'mf' ? f.name : f.sym} saved`); loadHoldings(); renderHoldings(); current.repaint?.()
 }
 function holdSheet(id) {
   const r = (hd.val?.rows || []).find((x) => x.id === id) || portfolio().holdings.find((x) => x.id === id)
@@ -1611,7 +1768,7 @@ function holdSheet(id) {
     <span>Value</span><span>${inr(r.value)}</span><span>P&amp;L</span><span class="${pctClass(r.pnl)}">${r.pnl != null ? `${sinr(r.pnl)} (${pctText(r.pnlPct)})` : '—'}</span>
     <span>Today</span><span class="${pctClass(r.day)}">${r.day != null ? `${sinr(r.day)} (${pctText(r.dayPct)})` : '—'}</span>
     ${held ? `<span>Held</span><span>${held.text}${held.long ? ' · long term' : ' · short term'}</span>` : ''}</div>
-    <div class="links">${r.kind === 'mf' ? `<div class="note" style="grid-column:span 2;padding:0">Mutual fund · priced at its latest NAV (AMFI / mfapi.in); funds move once a day.</div>`
+    <div class="links">${r.kind === 'mf' ? `<div class="note" style="grid-column:span 2;padding:0">Mutual fund · priced at its latest NAV (AMFI / mfapi.in); funds move once a day.</div><button class="go primary" style="grid-column:span 2" data-push="fund/${esc(r.code)}">Fund page<span>NAV chart and returns</span></button>`
       : `<button class="go primary" style="grid-column:span 2" data-push="stock/${encodeURIComponent(r.sym)}">Chart &amp; research<span>NSE:${esc(r.sym)}</span></button>`}
     <button class="go" data-r="sell:${esc(r.id)}">Sell<span>record a sale, see the tax</span></button><button class="go" data-h="buy:${esc(r.id)}">Buy more<span>kept as its own buy</span></button>
     ${r.kind === 'mf' ? '' : `<button class="go" data-r="div:${esc(r.id)}">Dividend<span>log one received</span></button><button class="go" data-r="act:${esc(r.id)}">Split / bonus<span>adjust the shares</span></button>`}
@@ -2076,7 +2233,7 @@ function setPass() {
     closeSheet(); toast('Backups are encrypted from now on'); autoBackup(); if (current.name === 'settings') route()
   }, 50)
 }
-window.onExported = (ok) => toast(ok ? 'File saved' : 'File not saved')
+window.onExported = (ok) => { toast(ok ? 'File saved' : 'File not saved'); familyExported(ok) }
 function importBackup(text) {
   let o
   try { o = JSON.parse(text) } catch { return toast('That file is not a Stoklore backup') }
@@ -2184,7 +2341,7 @@ const holdingsDataHtml = () => `<div class="fxh setpad">Holdings</div>
     <div class="btnrow"><button class="btn" data-h="cas">Import CAS PDF</button><button class="btn" data-r="broker">Sync from Dhan</button></div>
     ${portfolio().holdings.length ? `<div class="btnrow"><button class="btn" data-h="clear" style="color:var(--down)">${hd.del === 'all' ? 'Tap again: delete all holdings' : 'Delete all holdings'}</button></div>` : ''}`
 /** Re-draw after a data-h tap on whichever screen shows it (Wealth, or Settings for notifications / data). */
-const reHold = () => current.name === 'settings' ? renderSettings() : renderHoldings()
+const reHold = () => current.name === 'settings' ? renderSettings() : current.name === 'life' ? renderLife() : current.name === 'games' ? renderGames() : renderHoldings()
 
 /** Every data-h tap (Holdings screen and its cards). */
 function holdTap(el) {
@@ -2201,6 +2358,9 @@ function holdTap(el) {
     }
     case 'close': hd.alert = null; return closeSheet()
     case 'save': return saveForm()
+    case 'addmf': // from the fund's page
+      hd.form = { sym: `MF${v}`, code: v, kind: 'mf', et: null, name: current.fund?.name || `Fund ${v}`, qty: null, avg: null, date: null, pf: selPf() === 'all' ? 'main' : hd.sel }
+      renderForm(); return $('sheet').classList.add('on', 'big')
     case 'pick': case 'pickmf': {
       const mf = k === 'pickmf', parts = v.split('|')
       const pick = mf ? { sym: `MF${parts[0]}`, code: parts[0], kind: 'mf', et: null, name: parts.slice(1).join('|') }
@@ -2288,7 +2448,7 @@ function holdTap(el) {
       if (v === 'nw') {
         const on = !pf.hideNw
         savePortfolio({ ...pf, hideNw: on }); toast(on ? 'Net worth amounts hidden' : 'Net worth amounts shown')
-        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : current.name === 'statement' ? renderStatement() : undefined
+        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : current.name === 'statement' ? renderStatement() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : undefined
       }
       const on = !pf.hide
       savePortfolio({ ...pf, hide: on }); toast(on ? 'Portfolio amounts hidden - percentages only, also in widgets and notifications' : 'Portfolio amounts shown')
@@ -2375,7 +2535,7 @@ function renderSettings() {
       <div class="li"><div class="grow"><div class="t1">App lock ${lock === 'on' ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
       <div class="t2" style="white-space:normal">${lock === 'unavailable' ? 'Set a screen lock (PIN, pattern or fingerprint) on the phone first' : 'Fingerprint, face or your screen lock when Stoklore opens, and after 30 seconds away. Hides the app in the recent-apps preview.'}</div></div>
       ${lock === 'unavailable' ? '' : `<button class="pill" data-act="lock" data-v="${lock === 'on' ? '0' : '1'}">${lock === 'on' ? 'turn off' : 'turn on'}</button>`}</div></div>
-    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %), <b>Recent alerts</b> and <b>Goal</b> (your nearest goal: how far along, and what to save today). They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
+    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %), <b>Recent alerts</b>, <b>Goal</b> (your nearest goal: how far along, and what to save today), <b>Quick spend</b> (today's spending against your daily limit; tap +50, +100, +500 or Other to add, Undo to take back) and <b>Savings checklist</b> (this month's contributions; tap ☐ when the money has gone in). They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
 
     <div class="sec" id="set-data">Data</div>
     ${holdingsDataHtml()}
@@ -2505,7 +2665,12 @@ document.addEventListener('click', (e) => {
     if (err) { toast(`Opening in the browser (${err})`); extOpen('', el.dataset.url) } else toast('Downloading - tap the notification when it finishes to install')
     return closeSheet()
   }
+  if ((el = q('[data-go]'))) return goPlace(el.dataset.go)
+  if ((el = q('[data-fplan]'))) { navDir = 'tab'; return location.replace(`#/fund/${el.dataset.fplan}`) } // another plan of the fund, not a step deeper
+  if ((el = q('[data-sf]'))) { sr.filter = el.dataset.sf; return renderSearch() }
   if ((el = q('[data-p]')) && !el.disabled) return projTap(el)
+  if ((el = q('[data-gm]')) && !el.disabled) return gmTap(el)
+  if ((el = q('[data-lf]')) && !el.disabled) return lfTap(el)
   if ((el = q('[data-w]')) && !el.disabled) return watchTap(el)
   if ((el = q('[data-r]')) && !el.disabled) return repTap(el)
   if ((el = q('[data-h]')) && !el.disabled) return holdTap(el)
@@ -2520,7 +2685,7 @@ document.addEventListener('click', (e) => {
   if ((el = q('[data-stab]'))) { store.set('stock.tab', el.dataset.stab); return showStab(el.dataset.stab) }
   if ((el = q('[data-fin]'))) { sv.fin = el.dataset.fin; store.set('stock.fin', sv.fin); return renderFin() }
   if ((el = q('[data-range]'))) {
-    store.set('chart.range', el.dataset.range)
+    store.set(chart?.key || 'chart.range', el.dataset.range)
     for (const b of $('ranges').children) b.classList.toggle('on', b === el)
     if (chart) { chart.range = el.dataset.range; chart.load() }
     return
@@ -2549,7 +2714,7 @@ document.addEventListener('click', (e) => {
       case 'beat-menu': return beatMenu()
       case 'schart': sx.chart = v; store.set('sectors.chart', v); return renderSectors()
       case 'tsize': sx.tsize = v; store.set('sectors.tsize', v); return renderSectors()
-      case 'watch': return watchSheet(v, sv.sym === v ? sv.meta?.name : null, sv.sym === v ? sv.meta?.id : null) // which lists (any number)
+      case 'watch': return /^MF\d+$/.test(v) ? watchSheet(v, current.fund?.name) : watchSheet(v, sv.sym === v ? sv.meta?.name : null, sv.sym === v ? sv.meta?.id : null) // which lists (any number)
       case 'lock': return window.Native?.setLock(v === '1')
       case 'upd-check': toast('Checking for updates…'); return checkUpdate(true)
       case 'upd-auto': { const pf = portfolio(); savePortfolio({ ...pf, updates: !pf.updates }); return renderSettings() }
@@ -2627,7 +2792,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'sfilter') { sx.filter = t.value; return renderSectors() }
   if (t.id === 'ifilter') { mk.ifilter = t.value; return renderIndices() }
   if (t.id === 'hq') { clearTimeout(hqTimer); hqTimer = setTimeout(() => holdSearch(t.value), 250); return }
-  if (t.id === 'q') { sr.q = t.value; clearTimeout(sr.timer); sr.timer = setTimeout(runSearch, 250); return }
+  if (t.id === 'q') return searchTyped(t.value)
   if (t.dataset?.color && setColor(t.dataset.color, t.value)) { // live while the picker is open
     const row = t.closest('.tok'); row.querySelector('.cur').style.background = t.value; row.querySelector('.hex').value = t.value
   }
@@ -2661,11 +2826,12 @@ applyFonts()
 if (!location.hash) {
   const last = store.get('nav.last', ''), tab = store.get('nav.tab', 'feed')
   try {
-    if (/^#\/(stock|index|search)(\/|$)/.test(last)) { history.replaceState(null, '', `#/${TAB_IDS.includes(tab) ? tab : 'feed'}`); history.pushState(null, '', last) }
+    if (/^#\/(stock|index|search|fund)(\/|$)/.test(last)) { history.replaceState(null, '', `#/${TAB_IDS.includes(tab) ? tab : 'feed'}`); history.pushState(null, '', last) }
     else if (/^#\/[a-z]+$/.test(last) && TAB_IDS.includes(last.slice(2))) history.replaceState(null, '', last)
   } catch {}
   lastTab = TAB_IDS.includes(tab) ? tab : 'feed'
 }
+try { mergeTaps() } catch {}
 route()
 markOpened()
 // a newer release on GitHub? checked at most every 12 hours (the background job also checks daily and notifies)

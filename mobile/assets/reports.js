@@ -47,7 +47,7 @@ function netWorthNow() {
   return netWorth(v ? v.rows : [], mine(pf.assets), todayIST(), rp.gold)
 }
 const kindLabel = (k) => ASSET_KINDS.find(([x]) => x === k)?.[1] || k
-const CLASS_COLORS = () => ({ equity: T.accent, debt: T.up, gold: T.warning, cash: T['muted-foreground'], realestate: T.down, other: T.border })
+const CLASS_COLORS = () => ({ equity: T.accent, debt: T.up, gold: T.warning, cash: T['muted-foreground'], realestate: T.down, other: T.border, things: `color-mix(in srgb, ${T.accent} 50%, ${T.down})` })
 const splitBar = (split) => `<div class="breadthbar" style="height:12px;margin:0">${split.map((x) => `<div style="width:${x.pct}%;background:${CLASS_COLORS()[x.cls]}"></div>`).join('')}</div>
   <div class="legend" style="padding:8px 0 0">${split.map((x) => `<span><i style="background:${CLASS_COLORS()[x.cls]}"></i>${esc(x.label)} ${fmt(x.pct, 1)}%</span>`).join('')}</div>`
 const networthHtml = () => withMask('nw', networthBody) // its own hide-amounts switch
@@ -69,18 +69,82 @@ function streakHtml() {
 }
 function networthBody() {
   const n = netWorthNow(), v = shownVal()
-  const items = [...n.items].sort((a, b) => (a.liability - b.liability) || (b.now - a.now))
-  return `<div class="panel hsum">${sumHead(`Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}`)}<div class="fbig">${inr(n.total)}</div>
+  const things = n.items.filter(isThing), items = n.items.filter((a) => !isThing(a)).sort((a, b) => (a.liability - b.liability) || (b.now - a.now))
+  return `<div class="panel hsum">${sumHead(`Net worth${v?.total.missing ? ` · ${v.total.missing} holdings without a price` : ''}`)}<div class="fbig">${inr(n.total)}</div>${things.length ? `<div class="gx-sub" style="margin:0">Without things you own: ${inr(n.total - n.things)}</div>` : ''}
     <div class="kv">${kvHtml([['Holdings (live)', inr(n.holdings)], ['Other assets', inr(n.other)], ['Loans & cards', n.owed ? `<span class="down">−${inr(n.owed).replace('−', '')}</span>` : inr(0)], ['Liquid', inr(n.liquid)]])}</div></div>
     ${n.split.length ? `<div class="sec">Where it is<span class="act mute">by asset class</span></div><div class="panel" style="padding:10px">${splitBar(n.split)}</div>` : ''}
     ${streakHtml()}
+    ${levelsHtml()}
     <div class="btnrow"><button class="btn primary" data-r="nwadd">+ Add an asset or loan</button><button class="btn" data-push="projection">Projection ›</button></div>
     <div class="sec">Everything else you own or owe<button class="pill" data-r="st:nw">statement</button></div><div class="panel">${items.length ? items.map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow">
       <div class="t1">${esc(a.name)}${a.stale ? ' <span class="pill">update?</span>' : ''}</div>
       <div class="t2">${esc(kindLabel(a.kind))}${a.grows ? ` · ${fmt(a.rate, 2)}% a year` : ''}${a.kind === 'gold' && a.ref ? ' · follows gold' : ''}${a.d ? ` · ${a.grows || (a.kind === 'gold' && a.ref) ? 'from' : 'as of'} ${dayText(a.d)}` : ''}${a.maturity ? ` · matures ${dayText(a.maturity)}` : ''}</div></div>
       <div class="r b ${a.liability ? 'down' : ''}">${a.liability ? '−' : ''}${inr(a.now).replace('−', '')}</div></button>`).join('')
       : '<div class="state" style="padding:16px">Nothing yet. Add your EPF, PPF, FDs, gold, NPS, property, bank balance - and loans - to see everything in one number. It all stays on this phone.</div>'}</div>
+    ${thingsHtml(things)}
     <div class="note">Holdings are live. FDs, EPF and PPF grow by their rate from the date you enter (FDs stop at maturity), gold moves with the gold ETF's price, everything else stays as entered - update a balance when it changes ("update?" marks ones older than 4 months). Mutual funds count as debt or gold when their name says so (liquid, gilt, gold…), else equity.</div>`
+}
+/** Things you own: each at today's estimate, what was paid and how much of it is gone. */
+function thingsHtml(list) {
+  if (!list.length) return ''
+  const now = list.reduce((t, a) => t + a.now, 0), paid = list.reduce((t, a) => t + a.cost, 0), gone = paid - now
+  const age = (d) => { const y = d ? yearsSince(d, todayIST()) : 0, m = Math.floor(y * 12 + 1e-6); return m < 1 ? 'new' : y < 1 ? monthsText(m) : `${Math.floor(y)} yr${y < 2 ? '' : 's'}` }
+  const lost = (c, v) => { const p = c > 0 ? Math.round((1 - v / c) * 100) : 0; return p > 0 ? `lost ${p}%` : p < 0 ? `up ${-p}%` : 'kept its value' }
+  return `<div class="sec">Things you own<button class="pill" data-r="nwadd:thing">+ add</button></div><div class="panel hsum" style="margin-top:0"><div class="kv">${kvHtml([['Worth now', inr(now)], ['Paid', inr(paid)],
+      [gone < 0 ? 'Value gained' : 'Value lost', inr(Math.abs(gone))], ['Of what you paid', paid > 0 ? `${Math.round(now / paid * 100)}%` : '—']])}</div></div>
+    <div class="panel">${[...list].sort((a, b) => b.now - a.now).map((a) => `<button class="li" data-r="nwedit:${esc(a.id)}"><div class="grow"><div class="t1">${esc(a.name)}</div>
+      <div class="t2" style="white-space:normal">Paid ${inr(a.cost)} · ${age(a.bought)} · ${lost(a.cost, a.now)}</div></div><div class="r b">${inr(a.now)}</div></button>`).join('')}</div>
+    <div class="note">Estimated resale values. They count in net worth, but not towards goals or the projection.</div>`
+}
+// ---- a thing you own: add / edit, a real resale price, sold ----
+const nwHidden = () => withMask('nw', hidden)
+function readThing() {
+  const f = rp.form, num = (id, was) => { const raw = $(id).value.trim(); return raw === '' && f.id && nwHidden() ? was : parseNum(raw) } // hidden: an empty box is the price it has
+  Object.assign(f, { name: $('naname').value, cost: num('tcost', f.cost), bought: $('tbought').value, dep: parseNum($('tdep').value) })
+  if ($('tsell')) f.sell = $('tsell').value.trim()
+}
+function renderThingSheet() {
+  const f = rp.form, old = f.id && portfolio().assets.find((x) => x.id === f.id), multi = portfolio().portfolios.length > 1
+  f.type ||= 'phone'; f.dep ??= thingDep(f.type); f.bought ??= todayIST()
+  $('sheet').innerHTML = withMask('nw', () => `<h3>${f.id ? `Edit ${esc(old.name)}` : 'Add to net worth'}</h3>
+    ${f.id ? `<div class="mute">Worth about ${inr(assetValue(old, todayIST()))} today (an estimate)</div>`
+      : `<div class="fxh">What</div><div class="fchips">${ASSET_KINDS.map(([x, l]) => `<button data-r="nakind:${x}" class="${x === 'thing' ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>`}
+    <div class="fxh">Type</div><div class="fchips">${THING_TYPES.map(([t, l]) => `<button data-r="ttype:${t}" aria-pressed="${f.type === t}" class="${f.type === t ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    <div class="fxh">Name</div><input class="in hin" id="naname" maxlength="40" value="${esc(f.name || '')}" placeholder="${esc(THING_TYPES.find(([t]) => t === f.type)[1])}">
+    <div class="fxh">Price paid (₹)</div><input class="in hin" id="tcost" inputmode="decimal" value="${f.id && hidden() ? '' : f.cost ?? ''}" placeholder="${f.id && hidden() ? '₹ •••• (unchanged)' : 'e.g. 10000'}">
+    <div class="fxh">Date bought</div><input class="in hin" id="tbought" type="date" max="${todayIST()}" value="${f.bought || ''}">
+    <div class="fxh">Loses a year (%) <span class="mute">· 0 if it keeps its value</span></div><input class="in hin" id="tdep" inputmode="decimal" value="${f.dep}">
+    ${f.id ? '' : `<div class="fxh">Sells for now (₹) <span class="mute">· optional</span></div><input class="in hin" id="tsell" inputmode="decimal" value="${esc(f.sell || '')}" placeholder="If you know today's resale price">`}
+    ${multi ? `<div class="fxh">Portfolio</div><div class="fchips">${portfolio().portfolios.map((p) => `<button data-r="napf:${esc(p.id)}" class="${(f.pf || 'main') === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}
+    <div class="note" style="padding:8px 0 0">Net worth counts an estimate of what it would sell for today, not what you paid. It stops falling at a tenth of the price.</div>
+    ${f.id ? `<div class="btnrow" style="padding:8px 0 0"><button class="btn" data-r="tprice">Update resale price</button></div>` : ''}
+    <div class="btnrow fxbtns">${f.id ? '<button class="btn" data-r="tsold">Sold</button>' : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-r="nasave">Save</button></div>`)
+}
+function saveThing() {
+  readThing()
+  const f = rp.form, pf = portfolio(), old = pf.assets.find((x) => x.id === f.id), sell = f.sell ? parseNum(f.sell) : null
+  if (!(f.cost > 0)) return toast('Type the price you paid')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.bought) || f.bought > todayIST()) return toast('Pick the day you bought it, today or earlier')
+  if (f.dep == null || f.dep < 0 || f.dep > 100) return toast('Type the % it loses a year, 0 to 100')
+  if (f.sell && !(sell >= 0)) return toast('Type the resale price, or leave it empty')
+  // the last known value: today's resale price, one entered before, or what was paid
+  const known = !old && f.sell ? { value: sell, d: todayIST() } : old && !(old.value === old.cost && old.d === old.bought) ? { value: old.value, d: old.d } : { value: f.cost, d: f.bought }
+  const a = { id: f.id || `n${Date.now().toString(36)}`, pf: f.pf || 'main', kind: 'thing', name: (f.name || '').trim() || THING_TYPES.find(([t]) => t === f.type)[1], ...known, type: f.type, cost: f.cost, bought: f.bought, dep: f.dep }
+  if (!savePortfolio({ ...pf, assets: old ? pf.assets.map((x) => x.id === f.id ? a : x) : [...pf.assets, a] })) return
+  closeSheet(); toast(`${a.name} saved`); rerender()
+}
+function thingPriceSheet() {
+  const a = portfolio().assets.find((x) => x.id === rp.form.id)
+  $('sheet').innerHTML = withMask('nw', () => `<h3>Resale price of ${esc(a.name)}</h3><div class="mute">Estimated at ${inr(assetValue(a, todayIST()))} today</div>
+    <div class="fxh">Sells for now (₹)</div><input class="in hin" id="tnow" inputmode="decimal">
+    <div class="note" style="padding:8px 0 0">It keeps losing ${fmt(a.dep, Number.isInteger(a.dep) ? 0 : 1)}% a year from this price.</div>
+    <div class="btnrow fxbtns"><button class="btn" data-r="nwedit:${esc(a.id)}">Back</button><button class="btn primary" data-r="tpricesave">Save</button></div>`)
+  $('tnow').focus()
+}
+function thingSoldSheet() {
+  const a = portfolio().assets.find((x) => x.id === rp.form.id)
+  $('sheet').innerHTML = `<h3>Sold ${esc(a.name)}?</h3><div class="gx-lines"><div>It leaves your net worth. The money you got isn't added by itself: update your bank balance with it.</div></div>
+    <div class="btnrow fxbtns"><button class="btn" data-r="nwedit:${esc(a.id)}">Back</button><button class="btn primary" data-r="tsoldyes">Yes, remove it</button></div>`
 }
 function assetSheet(id, kind) {
   const a = id ? portfolio().assets.find((x) => x.id === id) : null
@@ -89,15 +153,17 @@ function assetSheet(id, kind) {
   renderAssetSheet(); $('sheet').classList.add('on', 'big')
 }
 function readAssetForm() {
+  if ($('tcost')) return readThing()
   const f = rp.form
   Object.assign(f, { name: $('naname')?.value ?? f.name, value: parseNum($('naval')?.value), d: $('nad')?.value || f.d, rate: parseNum($('narate')?.value), maturity: $('namat')?.value || null })
   if ($('naemi')) f.emi = parseNum($('naemi').value)
   if ($('nasamt')) Object.assign(f, { sipAmt: parseNum($('nasamt').value), sipDay: Math.min(31, Math.max(1, Math.round(parseNum($('nasday').value) || 1))) })
 }
 function renderAssetSheet() {
+  if (isThing(rp.form)) return renderThingSheet()
   const f = rp.form, k = ASSET_KINDS.find(([x]) => x === f.kind), multi = portfolio().portfolios.length > 1
   $('sheet').innerHTML = `<h3>${f.id ? `Edit ${esc(f.name)}` : 'Add to net worth'}</h3>
-    <div class="fxh">What</div><div class="fchips">${ASSET_KINDS.map(([x, l]) => `<button data-r="nakind:${x}" class="${f.kind === x ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    <div class="fxh">What</div><div class="fchips">${ASSET_KINDS.filter(([x]) => !f.id || x !== 'thing').map(([x, l]) => `<button data-r="nakind:${x}" class="${f.kind === x ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
     <div class="fxh">Name</div><input class="in hin" id="naname" maxlength="40" value="${esc(f.name || '')}" placeholder="${esc(k[1])}${f.kind === 'fd' ? ' (e.g. SBI 2-year)' : ''}">
     <div class="fxh">${k[3] ? 'Outstanding amount (₹)' : f.kind === 'gold' ? 'What it is worth today (₹)' : 'Value / balance (₹)'}</div><input class="in hin" id="naval" inputmode="decimal" value="${f.value ?? ''}">
     <div class="fxh">${k[4] ? 'On (the date of that balance - it grows from here)' : 'As of'}</div><input class="in hin" id="nad" type="date" value="${f.d || ''}">
@@ -105,7 +171,7 @@ function renderAssetSheet() {
       <div class="note" style="padding:4px 0 0">Optional - with both, Projection pays the loan down month by month and shows when it's cleared.</div>` : ''}
     ${k[4] ? `<div class="fxh">Interest rate (% a year)</div><input class="in hin" id="narate" inputmode="decimal" value="${f.rate ?? ''}" placeholder="${{ epf: '8.25', ppf: '7.1', fd: 'e.g. 7' }[f.kind] || 'optional'}">` : ''}
     ${f.kind === 'fd' ? `<div class="fxh">Matures on (optional)</div><input class="in hin" id="namat" type="date" value="${f.maturity || ''}">` : ''}
-    ${k[3] ? '' : `<div class="fxh">Counts as</div><div class="fchips">${ASSET_CLASSES.map(([c, l]) => `<button data-r="nacls:${c}" class="${(f.cls || k[2]) === c ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
+    ${k[3] ? '' : `<div class="fxh">Counts as</div><div class="fchips">${PICK_CLASSES.map(([c, l]) => `<button data-r="nacls:${c}" class="${(f.cls || k[2]) === c ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
     <div class="fxh">Liquid (money you can use within days)</div><div class="seg full"><button data-r="naliq:0" class="${!f.liquid ? 'on' : ''}">No</button><button data-r="naliq:1" class="${f.liquid ? 'on' : ''}">Yes</button></div>`}
     ${multi ? `<div class="fxh">Portfolio</div><div class="fchips">${portfolio().portfolios.map((p) => `<button data-r="napf:${esc(p.id)}" class="${(f.pf || 'main') === p.id ? 'on' : ''}">${esc(p.name)}</button>`).join('')}</div>` : ''}
     ${f.kind === 'gold' ? '<div class="note" style="padding:8px 0 0">From here it moves with the price of gold (a gold ETF), so you only enter it once.</div>' : ''}
@@ -563,7 +629,7 @@ async function brokerSync() {
   setTimeout(() => { reviewRows(rows, 'Dhan'); if (hd.review && inPortfolio(portfolio().holdings, hd.review.pf).length) { hd.review.mode = 'replace'; renderReview() } }, 50)
 }
 
-const rerender = () => current.name === 'reports' ? renderReports() : current.name === 'holdings' && renderHoldings()
+const rerender = () => current.name === 'reports' ? renderReports() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : current.name === 'holdings' && renderHoldings()
 
 function repTap(el) {
   const [k, v] = el.dataset.r.split(/:(.*)/s)
@@ -598,13 +664,30 @@ function repTap(el) {
       if (!savePortfolio({ ...pf, holdings: pf.holdings.map((x) => x.id === h.id ? withLots(h, lots) : x) })) return
       closeSheet(); toast(`${h.sym}: buys saved`); hd.val = null; return rerender()
     }
-    case 'nwadd': rp.del = null; return assetSheet(null)
+    case 'nwadd': rp.del = null; return assetSheet(null, v)
+    case 'ttype': { // its yearly loss follows the type, unless you changed it
+      readThing()
+      const f = rp.form, own = f.dep != null && f.dep !== thingDep(f.type)
+      f.type = v; if (!own) f.dep = thingDep(v)
+      return renderThingSheet()
+    }
+    case 'tprice': return thingPriceSheet()
+    case 'tpricesave': {
+      const now = parseNum($('tnow').value)
+      if (!(now >= 0) || now === null) return toast('Type the price')
+      if (savePortfolio({ ...pf, assets: pf.assets.map((x) => x.id === rp.form.id ? { ...x, value: now, d: todayIST() } : x) })) { closeSheet(); toast('Resale price saved'); rerender() }
+      return
+    }
+    case 'tsold': return thingSoldSheet()
+    case 'tsoldyes':
+      if (savePortfolio({ ...pf, assets: pf.assets.filter((x) => x.id !== rp.form.id) })) { closeSheet(); toast('Removed. Now update your bank balance with what you got'); rerender() }
+      return
     case 'nwedit': rp.del = null; return assetSheet(v)
     case 'nakind': readAssetForm(); rp.form.kind = v; rp.form.cls = null; return renderAssetSheet()
     case 'nacls': readAssetForm(); rp.form.cls = v; return renderAssetSheet()
     case 'naliq': readAssetForm(); rp.form.liquid = v === '1'; return renderAssetSheet()
     case 'napf': readAssetForm(); rp.form.pf = v; return renderAssetSheet()
-    case 'nasave': return saveAsset()
+    case 'nasave': return isThing(rp.form) ? saveThing() : saveAsset()
     case 'nasip': readAssetForm(); rp.form.sipOn = v === '1'; return renderAssetSheet()
     case 'naonce': return onceSheet(rp.form.id)
     case 'nooksave': {
@@ -616,7 +699,7 @@ function repTap(el) {
       const [d, amt, sip] = v.split('|'), i = (rp.form.adds || []).findIndex((x) => x.d === d && x.amt === +amt && x.sip === (sip === '1'))
       if (i < 0) return
       const adds = rp.form.adds.filter((_, j) => j !== i)
-      savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = adds; return renderAssetSheet()
+      savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = portfolio().assets.find((y) => y.id === rp.form.id)?.adds || adds; return renderAssetSheet()
     }
     case 'st': return push(`statement/${encodeURIComponent(v)}`)
     case 'stf': // only the list changes: the filter keeps its place (and focus) while it swaps

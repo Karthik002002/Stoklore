@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SpendActivity: an amount, what it costs in days of saving, two answers. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="20dp" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/s_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFD5D9DE" android:textSize="18sp" android:textStyle="bold" />
+    <EditText android:id="@+id/s_amt" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="8dp" android:inputType="numberDecimal" android:imeOptions="actionDone"
+        android:maxLength="12" android:hint="Amount in ₹" android:textColor="#FFFFFFFF" android:textColorHint="#FF7D848D" android:textSize="26sp" android:importantForAutofill="no" />
+    <TextView android:id="@+id/s_out" android:layout_width="match_parent" android:layout_height="wrap_content" android:minLines="2" android:layout_marginTop="8dp" android:lineSpacingExtra="3dp"
+        android:accessibilityLiveRegion="polite" android:textColor="#FFD5D9DE" android:textSize="15sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp" android:orientation="horizontal">
+        <Button android:id="@+id/s_left" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_btn" android:stateListAnimator="@null" android:textAllCaps="false" android:textColor="#FFFFFFFF" android:textSize="15sp" />
+        <Button android:id="@+id/s_right" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="4dp"
+            android:background="@drawable/widget_btn_primary" android:stateListAnimator="@null" android:textAllCaps="false" android:textColor="#FFFFFFFF" android:textSize="15sp" />
+    </LinearLayout>
+</LinearLayout>

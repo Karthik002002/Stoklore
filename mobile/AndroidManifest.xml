@@ -110,6 +110,29 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_goal_info" />
         </receiver>
+        <receiver android:name=".SpendWidget" android:exported="false" android:label="Stoklore quick spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_spend_info" />
+        </receiver>
+        <receiver android:name=".SavingsWidget" android:exported="false" android:label="Stoklore savings checklist">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_savings_info" />
+        </receiver>
+        <!-- taps on widgets and the evening notification -->
+        <receiver android:name=".TapReceiver" android:exported="false" />
+        <!-- the small box the tile and the spend widget's "Other" open: its own task, so the app doesn't come up behind it -->
+        <activity android:name=".SpendActivity" android:exported="false" android:theme="@style/SpendDialog" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:windowSoftInputMode="stateVisible|adjustResize" />
+        <!-- only the system may bind it -->
+        <service android:name=".SpendTile" android:exported="true" android:label="Stoklore" android:icon="@drawable/ic_stat" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".PortfolioJob"
             android:exported="false"

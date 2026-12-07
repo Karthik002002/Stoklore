@@ -39,12 +39,17 @@ Setup, every feature, the stack, the CLI and the CI pipeline are in **[docs/WEB.
 ## 📱 Android app
 
 A WebView app that reads public market feeds straight from the phone. It has no login and no backend.
+- **Search:** one box for stocks, mutual funds, your own items and anything in the app.
 - **Market screens:** a swipeable market feed, Markets with named watchlists, sectors, and stock and index screens.
 - **Wealth:** Portfolio, Net worth and Goals in one tab. Holdings come in from a CAS PDF, CSV or broker sync, with price, portfolio and filings alerts plus home-screen widgets.
 - **Net worth:** EPF, PPF, NPS, FDs, gold, property and loans, with monthly contribution reminders.
 - **Tax:** an ITR capital-gains report (Schedule 112A, with grandfathering).
 - **Goals:** one card per goal with progress, milestones, the chance by its year and the SIP it needs; earmark what pays for each. A Monte Carlo projection behind it.
-- **Everyday goals:** a goal widget, daily and payday reminders, and what a purchase costs in days of saving.
+- **Everyday goals:** goal, quick-spend and savings-checklist widgets, a "before you spend" pull-down tile, daily and payday reminders, and what a purchase costs in days of saving.
+- **Freedom days, a wish freezer and what-if sliders:** how long you could live without a salary, a 7-day wait before buying, and how saving more moves a goal's date.
+- **Games:** 100 envelopes, a loan boss fight, a crash drill, guess your week and a payday split.
+- **Eye-openers and rewards:** a price in work hours, what a daily habit becomes, an inflation race, net worth badges and your year in money.
+- **Money calendar, subscriptions and a family file:** reminders before every bill and renewal, what subscriptions really cost, and a locked PDF for your family.
 - **Check-ins:** goal milestones and deadlines, savings streaks, spending, inflation, monthly net worth, a weekly recap, and the March tax check.
 - **Privacy:** an app lock, encrypted backups, hide-amounts switches, and a "What leaves this phone" screen.
 

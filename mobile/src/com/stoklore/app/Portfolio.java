@@ -450,6 +450,60 @@ final class Portfolio {
         return best > done ? best : 0;
     }
 
+    /** Net worth that counts towards the target and financial independence: without `things` (phones, cars... - they're in
+     *  net worth, but won't pay for a goal). As the Goals cards show. */
+    static double towardGoals(double worth, double things) { return worth - Math.max(0, things); }
+
+    /** Net worth levels, each a badge (lib.js LEVELS is the same list). */
+    static final double[] LEVELS = { 1e5, 5e5, 1e6, 2.5e6, 5e6, 1e7, 2e7, 5e7, 1e8 };
+    /** The highest level `nw` has reached above `had` (the highest badge); 0 = none. */
+    static double level(double nw, double had) {
+        double best = 0;
+        for (double l : LEVELS) if (nw >= l && l > had) best = l;
+        return best;
+    }
+
+    /** "20 hours", "1.5 hours", "45 minutes" of work for a price (lib.js hoursText). */
+    static String hoursText(double price, double perHour) {
+        double h = price / perHour;
+        long m = Math.round(h * 60);
+        if (m < 1) return "Less than a minute";
+        if (m < 60) return m + " minute" + (m == 1 ? "" : "s");
+        double x = h < 10 ? Math.round(h * 10) / 10.0 : Math.round(h);
+        return (x == Math.floor(x) ? inr(x).replace("₹", "") : String.valueOf(x)) + " hour" + (x == 1 ? "" : "s");
+    }
+
+    /** Which reminder a calendar date is at, `days` away: "soon" (within its notice), "day", "late" (up to 3 days, and not
+     *  something paid automatically), or null. */
+    static String dateStage(long days, int before, boolean auto) { return days == 0 ? "day" : days > 0 ? (days <= before ? "soon" : null) : days >= -3 && !auto ? "late" : null; }
+
+    /** One calendar date in words: "Car insurance: ₹12,000 due in 3 days". kind: fd, sub or a bill. */
+    static String dateText(String name, String kind, double amt, long days, boolean cancel) {
+        String when = days == 0 ? "today" : days == 1 ? "tomorrow" : days > 0 ? "in " + days + " days" : -days + " day" + (days == -1 ? "" : "s") + " ago";
+        String a = amt > 0 ? inr(amt) + " " : "";
+        if (kind.equals("fd")) return name + (days < 0 ? " matured " : " matures ") + when;
+        if (kind.equals("sub")) return cancel ? "Cancel " + name + ": " + a + "renews " + when : name + ": " + a + "renews " + when;
+        return name + ": " + a + (days < 0 ? "was due " : "due ") + when;
+    }
+
+    /** Sunday's answer to the weekly guess. */
+    static String guessText(double guess, double spent) { return "You guessed " + inr(guess) + ", it was " + inr(spent); }
+
+    /** The payday split in one line: "Bills ₹20,000, House ₹15,000". keys: bills, fun, savings or g:<goal>. */
+    static String splitText(List<String> keys, List<Double> amts) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i++) {
+            String k = keys.get(i);
+            out.add((k.startsWith("g:") ? k.substring(2) : k.substring(0, 1).toUpperCase(java.util.Locale.ENGLISH) + k.substring(1)) + " " + inr(amts.get(i)));
+        }
+        return String.join(", ", out);
+    }
+
+    /** The wish freezer's question, once a frozen wish's days are up; names and prices of the ones to ask about. */
+    static String wishTitle(List<String> names, List<Double> amts) {
+        return names.size() == 1 ? "Still want " + names.get(0) + "? " + inr(amts.get(0)) : "Still want these " + names.size() + " things?";
+    }
+
     /** Room for a check-in today: none sent today, fewer than 3 in the last 7 days. days: dates sent (YYYY-MM-DD). */
     static boolean nudgeRoom(List<String> days, String today) {
         java.time.LocalDate t = java.time.LocalDate.parse(today);
@@ -481,6 +535,28 @@ final class Portfolio {
         java.time.LocalDate d = java.time.LocalDate.parse(today);
         int len = d.lengthOfMonth(), dom = d.getDayOfMonth();
         return n >= 2 && prevMonth(today.substring(0, 7)).equals(through) && dom > len - 5 && dom >= Math.min(day, len);
+    }
+
+    /** Streak months when only this month's answers may be newer than the page's count (`n`, unbroken `through` a month):
+     *  `all` = every saving answered this month, `in` = money went in. Mirrors lib.js savingsStreak from there on. */
+    static int streakNow(int n, String through, boolean all, boolean in, String month) {
+        if (month.equals(through)) return all ? n : Math.max(0, n - 1); // an undo takes this month back out
+        if (prevMonth(month).equals(through)) return all && in ? n + 1 : n;
+        return all && in ? 1 : 0;
+    }
+
+    /** A typed amount ("450", "₹1,200.50", "rs 90") in rupees, or NaN. */
+    static double amount(String s) {
+        String t = s == null ? "" : s.trim().toLowerCase(Locale.US).replaceAll("^(₹|rs\\.?|inr)|[,\\s]", "").replaceAll("^\\s+", "");
+        return t.matches("[0-9]{1,9}(\\.[0-9]{0,2})?") ? Double.parseDouble(t) : Double.NaN;
+    }
+
+    /** A price in days of saving ("5 days"), as in lib.js's Before you spend. */
+    static String daysText(double price, double perDay) {
+        double n = price / perDay;
+        if (n < 0.95) return "Less than a day";
+        long d = Math.round(n);
+        return inr(d).substring(1) + (d == 1 ? " day" : " days");
     }
 
     // ---- goal pace, reminders and spending (lib.js goalPace / spendWeek mirror these) ----

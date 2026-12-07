@@ -76,7 +76,7 @@ function renderProjection() {
           <input class="in" data-pf="ret:${c}:0" inputmode="decimal" style="flex:1" value="${p.returns[c][0]}"><input class="in" data-pf="ret:${c}:1" inputmode="decimal" style="flex:1" value="${p.returns[c][1]}"></div>`).join('')}
         <div class="note" style="padding:6px 0 0">PPF, EPF, FDs and other items with a rate grow at their own rate, without swings. PPF takes at most ₹1.5 lakh a year (the rest goes to debt); PPF and EPF pay for retirement, not for goals along the way. NPS counts as equity here and is also meant for retirement. Defaults: equity 11% (swing 18), debt 7%, gold 8%, cash 3.5% - long-run Indian figures; change them to yours. <button class="pill" data-p="defaults">reset</button></div>
       </div>
-      <div class="note">Starts from today: ${inr(startTotal)} (${[...Object.entries(start.classes).filter(([, v]) => v > 0).map(([c, v]) => `${PROJ_CLASSES.find(([x]) => x === c)?.[1]} ${inr(v)}`), ...start.fixed.map((f) => `${esc(f.name)} ${inr(f.value)}`), ...start.loans.map((l) => `${esc(l.name)} −${inr(l.value).replace('−', '')}`)].join(', ') || 'nothing yet - add holdings or net worth items'}).
+      <div class="note">Starts from today: ${inr(startTotal)} (${[...Object.entries(start.classes).filter(([, v]) => v > 0).map(([c, v]) => `${PROJ_CLASSES.find(([x]) => x === c)?.[1]} ${inr(v)}`), ...start.fixed.map((f) => `${esc(f.name)} ${inr(f.value)}`), ...start.loans.map((l) => `${esc(l.name)} −${inr(l.value).replace('−', '')}`)].join(', ') || 'nothing yet - add holdings or net worth items'}).${mine(portfolio().assets).some(isThing) ? ' Things you own aren\'t counted.' : ''}
         ${p.mode === 'bands' ? `Range: ${res.runs.toLocaleString('en-IN')} random market paths; the middle line is the median, the band holds 8 in 10 of them.` : p.mode === 'crash' ? 'Crash test: the real Nifty 50 years replayed (2008: −51.8% then +75.8%; FY2020: −26.0% then +70.9%), everything else at its expected return.' : 'Simple: every year at the expected return - real markets wobble, see Range.'}
         Guidance, not a prediction - markets, rates and your life will differ.</div>`
     drawProjection(res, p)
@@ -117,11 +117,11 @@ function drawProjection(res, p) {
 }
 
 // ---- Goals (Wealth → Goals): one card per goal - progress, milestones, the chance, the SIP it needs ----
-/** What can pay for a goal: net worth items (not loans) and portfolios, with today's value. key: item id or 'pf:<id>'. */
+/** What can pay for a goal: net worth items (not loans or things you own) and portfolios, with today's value. key: item id or 'pf:<id>'. */
 function goalSources() {
   const pf = portfolio(), v = shownVal(), rows = v ? v.rows : [], n = netWorth(rows, pf.assets, todayIST(), rp.gold)
   return [...pf.portfolios.map((x) => ({ key: `pf:${x.id}`, name: x.name, now: rows.filter((r) => r.pf === x.id && r.value != null).reduce((t, r) => t + r.value, 0) })),
-    ...n.items.filter((a) => !a.liability).map((a) => ({ key: a.id, name: a.name, now: a.now }))]
+    ...n.items.filter((a) => !a.liability && !isThing(a)).map((a) => ({ key: a.id, name: a.name, now: a.now }))]
 }
 /** projectionStart over only the given sources (null = all); loans only with `loans` (the shared pool carries them). */
 function startFor(keys, loans) {
@@ -129,20 +129,25 @@ function startFor(keys, loans) {
   const on = (k) => !keys || keys.has(k)
   return projectionStart(rows.filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) || (loans && kindOf(a.kind)[3])), todayIST(), rp.gold)
 }
+/** What pays for a goal, as pots for goalMonth: a goal's earmarked items, or what isn't earmarked except property and
+ *  retirement money; `whole`: 'nw' (the target: everything, minus loans) or 'spend' (FI: everything but property). Priced holdings only. */
+function goalPots(pf, g) {
+  const p = pf.plan, used = new Set(p.goals.flatMap((x) => x.from)), own = !g.whole && g.from.length > 0, on = (k) => g.whole ? true : own ? g.from.includes(k) : !used.has(k)
+  const st = projectionStart((hd.val?.rows || []).filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) && (g.whole === 'nw' || !kindOf(a.kind)[3])), todayIST(), rp.gold)
+  const sip = p.flow !== 'none' ? 1 : 0, surplus = !own && p.flow === 'cashflow' ? Math.max(0, p.income - p.expenses) : 0, eq = surplus * p.investShare / 100, all = own || g.whole === 'nw'
+  return { own, loans: st.loans, pots: [...PROJ_CLASSES.map(([c]) => ({ cls: c, value: st.classes[c], rate: p.returns[c][0], add: sip * (st.classMonthly[c] || 0) + (!own && c === 'equity' && p.flow === 'sip' ? p.sip : 0),
+      flat: c === 'equity' ? eq : c === 'debt' ? surplus - eq : 0, draw: !['realestate', 'other'].includes(c), counts: all || !['realestate', 'other'].includes(c) })),
+    ...st.fixed.map((f) => ({ value: f.value, rate: f.rate, add: sip * f.monthly, flat: 0, draw: true, counts: all || g.whole === 'spend' || !f.locked }))] }
+}
 /** Months sooner each goal comes with 10% more a month: [{ name, on, months, amt (monthly now) }], goals it moves only.
  *  null while holdings aren't priced. A goal counts what its card's chance does: its earmarked items, or for the others
  *  everything not earmarked except property and retirement money. */
 function sipBoosts(pf) {
   if (pf.holdings.length && !hd.val) return null
-  const p = pf.plan, used = new Set(p.goals.flatMap((g) => g.from)), out = []
+  const p = pf.plan, out = []
   if (p.flow === 'none') return out
   for (const g of p.goals) {
-    const own = g.from.length > 0, on = (k) => own ? g.from.includes(k) : !used.has(k)
-    const st = projectionStart((hd.val?.rows || []).filter((r) => on(`pf:${r.pf}`)), pf.assets.filter((a) => on(a.id) && !kindOf(a.kind)[3]), todayIST(), rp.gold)
-    const surplus = !own && p.flow === 'cashflow' ? Math.max(0, p.income - p.expenses) : 0, eq = surplus * p.investShare / 100
-    const pots = [...PROJ_CLASSES.map(([c]) => c).filter((c) => own || !['realestate', 'other'].includes(c)).map((c) => ({ value: st.classes[c], rate: p.returns[c][0],
-      sip: (st.classMonthly[c] || 0) + (!own && c === 'equity' && p.flow === 'sip' ? p.sip : 0), other: c === 'equity' ? eq : c === 'debt' ? surplus - eq : 0 })),
-    ...st.fixed.filter((f) => own || !f.locked).map((f) => ({ value: f.value, rate: f.rate, sip: f.monthly, other: 0 }))]
+    const pots = goalPots(pf, g).pots.filter((x) => x.counts).map((x) => ({ value: x.value, rate: x.rate, sip: x.add, other: x.flat }))
     const months = sipSooner(pots, g.amount, p.inflation)
     if (months > 0) out.push({ name: g.name, on: g.on, months, amt: Math.round(pots.reduce((t, x) => t + x.sip, 0)) })
   }
@@ -192,7 +197,7 @@ function goalOpenSheet(i) {
     return `<div class="gx-top"><div><h3 class="gx-name">${esc(g.name)}</h3><div class="gx-sub">${f.by}</div></div><div class="gx-pct">${f.pctText}</div></div>${f.bar}${f.status}
       <div class="kv gx-box">${kvHtml([['Saved', f.wait ? '…' : inr(g.have)], ['Goal', inr(g.need)], ['Left', f.wait ? '…' : inr(Math.max(0, g.need - g.have))], ['To save a day', f.pace ? inr(f.pace.perDay) : '—']])}</div>
       <div class="gx-lines">${lines.map((l) => `<div>${l}</div>`).join('')}</div>
-      <div class="btnrow fxbtns" style="margin-top:8px"><button class="btn" data-r="st:${g.st}">Statement</button><button class="btn primary" data-p="${g.edit}">Edit</button></div>`
+      <div class="btnrow fxbtns" style="margin-top:8px"><button class="btn" data-r="st:${g.st}">Statement</button>${f.done ? '' : `<button class="btn" data-p="whatif:${g.edit}">What if</button>`}<button class="btn primary" data-p="${g.edit}">Edit</button></div>`
   })
   $('sheet').classList.add('on', 'big'); $('sheet').scrollTop = 0
 }
@@ -207,13 +212,14 @@ function goalsHtml() {
     const whole = projectPlan({ ...p, goals: p.goals.filter((g) => !g.from.length) }, all, 2000)
     const sharedRes = used.size ? projectPlan({ ...p, target: null, retire: null, goals: p.goals.filter((g) => !g.from.length) }, sharedStart, 2000) : whole
     const boosts = sipBoosts(portfolio()) || [], boostOf = (g) => boosts.find((b) => b.name === g.name && b.on === g.on)
+    const except = n.things ? ', without things you own' : ''
     let si = 0
     const cards = [
-      ...(p.target ? [{ name: `Reach ${inr(p.target.amount)}`, on: p.target.on, have: n.total, need: p.target.amount, chance: whole.target?.chance ?? null,
-        sip: sipFor(p, all, p.target.amount, p.target.year), from: 'Counts your whole net worth', edit: 'targetadd', st: 'all' }] : []),
-      ...(p.fi ? [{ name: 'Financial independence', by: whole.fiYear ? `Around ${new Date().getFullYear() + whole.fiYear}` : 'No date yet', have: n.total, need: p.fi.monthly * 12 * p.fi.multiple,
+      ...(p.target ? [{ name: `Reach ${inr(p.target.amount)}`, on: p.target.on, have: n.total - n.things, need: p.target.amount, chance: whole.target?.chance ?? null,
+        sip: sipFor(p, all, p.target.amount, p.target.year), from: `Counts your whole net worth${except}`, edit: 'targetadd', st: 'all' }] : []),
+      ...(p.fi ? [{ name: 'Financial independence', by: whole.fiYear ? `Around ${new Date().getFullYear() + whole.fiYear}` : 'No date yet', have: n.total - n.things, need: p.fi.monthly * 12 * p.fi.multiple,
         line: whole.fiYear ? 'On the middle path' : `Not within ${p.years} years at this pace`,
-        from: `${p.fi.multiple}× a year of ${inr(p.fi.monthly)}/month expenses · your whole net worth`, edit: 'fi', st: 'all' }] : []),
+        from: `${p.fi.multiple}× a year of ${inr(p.fi.monthly)}/month expenses · your whole net worth${except}`, edit: 'fi', st: 'all' }] : []),
       ...p.goals.map((g, i) => {
         const base = { name: g.name, on: g.on, need: g.amount, boost: boostOf(g), edit: `gedit:${i}`, st: `g:${i}` }
         if (!g.from.length) {
@@ -228,11 +234,17 @@ function goalsHtml() {
     ].sort((a, b) => (a.have >= a.need) - (b.have >= b.need) || (a.on || '9999').localeCompare(b.on || '9999')) // nearest first, undated then reached last
     pj.cards = cards
     const row = (attr, title, sub) => `<button class="li" ${attr}><div class="grow"><div class="t1">${title}</div><div class="t2">${sub}</div></div><span class="chev">›</span></button>`
-    return `${cards.length ? `<div class="gx-head"><span>${cards.length} goal${cards.length === 1 ? '' : 's'} · nearest first</span>${eyeBtn()}</div>${cards.map(goalCard).join('')}`
+    return `${wishesDueHtml()}${yearCard()}${freedomHtml()}${cards.length ? `<div class="gx-head"><span>${cards.length} goal${cards.length === 1 ? '' : 's'} · nearest first</span>${eyeBtn()}</div>${cards.map(goalCard).join('')}`
       : `<div class="gx-empty"><b>What are you saving for?</b>A house, a car, education. Give it an amount and a date, and see how far along you are.</div>`}
       <div class="btnrow"><button class="btn primary" data-p="goaladd">${cards.length ? '+ Add a goal' : 'Add your first goal'}</button></div>
       ${spendingHtml()}
+      ${wishesHtml()}
       <div class="sec">More</div><div class="panel">
+        ${row('data-push="life/calendar"', 'Money calendar', 'Bills, renewals, EMIs and FD maturities')}
+        ${row('data-push="life/subs"', 'Subscriptions', 'Find what leaks: keep or cancel')}
+        ${row('data-push="life/family"', 'Family file', 'Nominees, insurance and who to call')}
+        ${row('data-push="games"', 'Games', 'Envelopes, a loan boss, a crash drill and more')}
+        ${row('data-p="whatif"', 'What if', 'Save more or retire earlier: see the date move')}
         ${row('data-r="st:all"', 'Statement', 'All the money you\'ve put in')}
         ${p.target ? '' : row('data-p="targetadd"', 'Net worth target', 'A total to reach by a date')}
         ${p.fi ? '' : row('data-p="fi"', 'Financial independence', 'When your investments could pay your expenses')}
@@ -245,36 +257,52 @@ function goalsHtml() {
 // ---- spending and reminders: before you spend, the spend log, the daily and payday reminders ----
 /** Goals still ahead (a date to come, not reached), nearest first, each with its daily pace. */
 function goalPaces() {
-  const p = plan(), src = goalSources(), used = new Set(p.goals.flatMap((g) => g.from)), v = shownVal()
+  const p = plan(), src = goalSources(), used = new Set(p.goals.flatMap((g) => g.from)), v = shownVal(), nw = netWorth(v ? v.rows : [], portfolio().assets, todayIST(), rp.gold)
   const have = (g) => src.filter((x) => g.from.length ? g.from.includes(x.key) : !used.has(x.key)).reduce((t, x) => t + x.now, 0)
   return [...p.goals.map((g) => ({ name: g.name, on: g.on, have: have(g), need: g.amount })),
-    ...(p.target ? [{ name: 'your net worth target', on: p.target.on, have: netWorth(v ? v.rows : [], portfolio().assets, todayIST(), rp.gold).total, need: p.target.amount }] : [])]
+    ...(p.target ? [{ name: 'your net worth target', on: p.target.on, have: nw.total - nw.things, need: p.target.amount }] : [])]
     .map((g) => ({ ...g, pace: goalPace(g.have, g.need, g.on, todayIST()) })).filter((g) => g.pace).sort((a, b) => a.on < b.on ? -1 : 1)
 }
 function spendingHtml() {
   const s = portfolio().spends, today = todayIST(), w = spendWeek(s, today), by = new Map(s.map((x) => [x.d, x.amt])), t = by.get(today)
   const mon = Date.parse(today) - ((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7) * 864e5
   const days = [...'MTWTFSS'].map((l, i) => { const d = new Date(mon + i * 864e5).toISOString().slice(0, 10); return { l, d, amt: by.get(d) } }), top = Math.max(1, ...days.map((x) => x.amt || 0))
-  return `<div class="sec">Spending</div><div class="panel gx-panel"><div class="gx-top"><div><div class="gx-sub">This week</div><div class="fbig">${w.days ? inr(w.total) : '—'}</div></div>
-      <div style="text-align:right;flex:none"><div class="gx-sub">Today</div><div class="b">${t == null ? 'Not logged' : inr(t)}</div></div></div>
-    <div class="gx-days">${days.map((x) => `<div class="${x.d === today ? 'now' : ''}${x.amt == null ? ' none' : ''}"><span><i style="height:${(x.amt || 0) / top * 100}%"></i></span>${x.l}</div>`).join('')}</div>
-    <div class="gx-sub" style="margin-top:10px">${w.diff != null ? spendDiffText(w.diff) : 'Log one total a day. After about two weeks, see each week against your usual one.'}</div></div>
+  const lim = portfolio().dayLimit, g = guessNow(), cover = portfolio().guess.on && g.open // guess your week: no peeking before Sunday
+  return `<div class="sec">Spending<button class="pill" data-p="limit">${lim ? `limit ${inr(lim)} a day` : 'set a daily limit'}</button></div><div class="panel gx-panel"><div class="gx-top"><div><div class="gx-sub">This week</div><div class="fbig">${cover ? '?' : w.days ? inr(w.total) : '—'}</div></div>
+      <div style="text-align:right;flex:none"><div class="gx-sub">Today</div><div class="b${lim && t > lim ? ' down' : ''}">${t == null ? 'Not logged' : `${inr(t)}${lim ? ` of ${inr(lim)}` : ''}`}</div></div></div>
+    ${cover ? `<div class="gx-sub" style="margin-top:10px">${g.mine != null ? 'Covered until Sunday 6 pm: you\'re guessing this week' : 'Covered until Sunday 6 pm. Make your guess first'}</div><div class="btnrow" style="padding:10px 0 0"><button class="btn" data-push="games/guess">${g.mine != null ? 'Your guess' : 'Guess this week'}</button></div></div>` : `<div class="gx-days">${days.map((x) => `<div class="${x.d === today ? 'now' : ''}${x.amt == null ? ' none' : ''}"><span><i style="height:${(x.amt || 0) / top * 100}%"></i></span>${x.l}</div>`).join('')}</div>
+    <div class="gx-sub" style="margin-top:10px">${w.diff != null ? spendDiffText(w.diff) : 'Log one total a day. After about two weeks, see each week against your usual one.'}</div></div>`}
     <div class="btnrow"><button class="btn" data-p="spendask">Before you spend</button><button class="btn" data-p="spendlog">${t == null ? 'Log today' : 'Edit today'}</button></div>`
 }
 const spendDiffText = (d) => Math.abs(d) < 1 ? 'About the same as your usual week' : `${inr(Math.abs(d))} ${d < 0 ? 'less' : 'more'} than your usual week`
 function spendAskSheet() {
   $('sheet').innerHTML = `<h3>Before you spend</h3><div class="fxh">How much? (₹)</div><input class="in hin" id="spask" inputmode="decimal" placeholder="e.g. 2000">
-    <div id="spout" class="gx-ask" aria-live="polite"></div>
-    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn" data-p="spendtook">I spent it: add to today</button></div>
+    <div id="spout" class="gx-ask" aria-live="polite"></div><button class="pill" data-p="work">${portfolio().work ? 'Edit your pay' : 'See it in hours of your work'}</button>
+    <div class="btnrow fxbtns"><button class="btn primary" data-p="wishadd:ask">Freeze 7 days</button><button class="btn" data-p="spendtook">I spent it: add to today</button></div>
     <div class="note" style="padding:6px 0 0">A day of saving is what's left of the goal divided by the days to its date.</div>`
   $('sheet').classList.add('on', 'big'); spendAskOut(); $('spask').focus()
 }
 function spendAskOut() {
-  const amt = parseNum($('spask').value), gs = withMask('nw', goalPaces)
-  $('spout').innerHTML = !gs.length ? '<p class="mute">Add a goal with a date ahead to see what a purchase costs it.</p>' : !(amt > 0) ? '<p class="mute">Type a price to see it in days of saving.</p>'
+  const amt = parseNum($('spask').value), gs = withMask('nw', goalPaces), perDay = freedomNow().perDay, hr = hourly(portfolio().work)
+  $('spout').innerHTML = !gs.length && !perDay && !hr ? '<p class="mute">Add a goal with a date ahead to see what a purchase costs it.</p>' : !(amt > 0) ? '<p class="mute">Type a price to see it in days of saving.</p>'
     : gs.slice(0, 4).map((g) => { const n = amt / g.pace.perDay, d = Math.round(n)
-      return `<p><b>${n < 0.95 ? 'Less than a day' : `${fmt(d, 0)} day${d === 1 ? '' : 's'}`}</b> of saving for ${esc(g.name)}</p>` }).join('')
+      return `<p><b>${n < 0.95 ? 'Less than a day' : `${fmt(d, 0)} day${d === 1 ? '' : 's'}`}</b> of saving for ${esc(g.name)}</p>` }).join('') + (perDay ? `<p><b>${daysText(amt / perDay)}</b> of freedom</p>` : '') + (hr ? `<p><b>${hoursText(amt, hr)}</b> of your work</p>` : '')
 }
+/** Take-home pay and hours: turns a price into hours of work. Back to "Before you spend" after. */
+function workSheet() {
+  const pf = portfolio(), w = pf.work, pay = w?.pay || pf.split?.salary || pf.plan.income || ''
+  pj.ask = $('spask')?.value || ''
+  $('sheet').innerHTML = withMask('nw', () => `<h3>Your pay an hour</h3><div class="fxh">Take-home pay a month (₹)</div><input class="in hin" id="wkpay" inputmode="decimal" placeholder="${pay && hidden() ? '₹ •••• (unchanged)' : 'e.g. 60000'}" value="${hidden() ? '' : pay}">
+    <div class="fxh">Hours you work a week</div><input class="in hin" id="wkhrs" inputmode="decimal" value="${w?.hours || 45}"><div class="note" id="wkout" style="padding:8px 0 0" aria-live="polite"></div>
+    <div class="btnrow fxbtns">${w ? '<button class="btn" data-p="workdel">Remove</button>' : '<button class="btn" data-p="workback">Back</button>'}<button class="btn primary" data-p="worksave">Save</button></div>`)
+  $('sheet').classList.add('on', 'big'); workOut()
+}
+function readWork() {
+  const pf = portfolio(), raw = $('wkpay').value.trim(), pay = raw === '' && pf.hideNw ? pf.work?.pay || pf.split?.salary || pf.plan.income : parseNum(raw), hours = parseNum($('wkhrs').value)
+  return pay > 0 && hours >= 1 && hours <= 120 ? { pay, hours } : null
+}
+function workOut() { const w = readWork(); $('wkout').textContent = !w ? 'Add travel time for a truer number.' : withMask('nw', () => `${inr(hourly(w))} an hour. Add travel time for a truer number.`) }
+function askAgain() { spendAskSheet(); $('spask').value = pj.ask || ''; spendAskOut() }
 function spendLogSheet() {
   const s = portfolio().spends, t = s.find((x) => x.d === todayIST())
   $('sheet').innerHTML = withMask('nw', () => `<h3>Spending</h3><div class="fxh">Total for the day (₹) <span class="mute">· 0 for a no-spend day</span></div><input class="in hin" id="slamt" inputmode="decimal" value="${t && !hidden() ? t.amt : ''}">
@@ -283,6 +311,113 @@ function spendLogSheet() {
     <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn primary" data-p="spendsave">Save</button></div>`)
   $('sheet').classList.add('on', 'big')
 }
+// ---- freedom days: how long you could live without a salary (lib.js freedom) ----
+const freedomNow = () => freedom(hd.val?.rows || [], portfolio(), todayIST(), rp.gold)
+const freedomWait = () => portfolio().holdings.length > 0 && !hd.val
+const daysText = (n) => { const d = Math.round(n); return n < 0.95 ? 'Less than a day' : `${fmt(d, 0)} day${d === 1 ? '' : 's'}` }
+function longText(days) {
+  const m = Math.floor(days / 30.4), y = Math.floor(m / 12)
+  return y ? `about ${y} year${y === 1 ? '' : 's'}${m % 12 ? ` ${monthsText(m % 12)}` : ''}` : m >= 2 ? `about ${monthsText(m)}` : `${fmt(days, 0)} day${days === 1 ? '' : 's'}`
+}
+function freedomHtml() {
+  const f = freedomNow(), wait = freedomWait(), n = f.days == null ? '' : wait ? '…' : hidden() ? '••••' : fmt(f.days, 0)
+  return `<button class="panel gx-card" data-p="freedom"><div class="gx-sub" style="margin:0">Freedom days</div>${f.days == null
+    ? '<div class="gx-name" style="margin-top:4px">How long could you live without a salary?</div><div class="gx-sub">Tap to set what you spend a day</div>'
+    : `<div class="fd-n">${n}<small>${f.days === 1 ? 'day' : 'days'}</small></div><div class="gx-sub">${wait ? 'Getting prices…' : hidden() ? 'You can live this long without a salary' : `You can live ${longText(f.days)} without a salary`}</div>`}</button>`
+}
+function freedomSheet() {
+  $('sheet').innerHTML = withMask('nw', () => {
+    const f = freedomNow(), wait = freedomWait(), pd = portfolio().perDay, auto = f.from === 'plan' ? 'from the monthly expenses in your plan' : f.from === 'log' ? 'the average of the days you logged' : ''
+    return `<h3>Freedom days</h3><div class="mute">Money you can use ÷ what you spend a day. Saving adds days; spending removes them.</div>
+      <div class="kv gx-box">${kvHtml([['Holdings', wait ? '…' : inr(f.holdings)], ['Bank, cash & liquid', inr(f.items)], ['Card dues', inr(f.cards)], ['Spent since', inr(f.spent)], ['You can use', wait ? '…' : inr(f.money)], ['You spend a day', f.perDay ? inr(f.perDay) : '—']])}</div>
+      <div class="fxh">What you spend a day (₹)${auto ? ` <span class="mute">· empty: ${auto}</span>` : ''}</div><input class="in hin" id="fdday" inputmode="decimal" placeholder="${pd && hidden() ? '₹ •••• (unchanged)' : f.perDay && !pd && !hidden() ? fmt(f.perDay, 0) : 'e.g. 1500'}" value="${pd && !hidden() ? pd : ''}">
+      <div class="note" style="padding:8px 0 0">${f.perDay && !hidden() ? `₹1,000 more saved is ${fmt(1000 / f.perDay, 1)} days. ` : ''}Include rent and bills. Counts ${[portfolio().holdings.length ? 'your holdings' : '', ...f.names.map(esc)].filter(Boolean).join(', ') || 'nothing yet: add your bank balance on Net worth'}; on Net worth, mark an item as liquid to count it.
+        ${f.spent > 0 ? ` Spending logged from ${dayText(f.since)} is taken off your bank balance; updating the balance starts that again.` : ''} No growth or inflation.</div>
+      <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn primary" data-p="fdsave">Save</button></div>`
+  })
+  $('sheet').classList.add('on', 'big'); $('sheet').scrollTop = 0
+}
+// ---- the wish freezer: 7 days between wanting and buying ----
+const wishLeft = (x) => Math.max(0, Math.round((Date.parse(x.until) - Date.parse(todayIST())) / 864e5))
+const wishCost = (x) => { const pd = freedomNow().perDay; return pd && !hidden() ? ` · ${daysText(x.amt / pd).toLowerCase()} of freedom` : '' }
+/** The frozen ones whose days are up, at the top of Goals: still want it? */
+function wishesDueHtml() {
+  return portfolio().wishes.filter((x) => !x.done && !wishLeft(x)).map((x) => `<div class="panel gx-panel"><div class="gx-sub" style="margin:0">7 days are up. Still want it?</div><div class="gx-name" style="margin-top:4px">${esc(x.name)}</div>
+    <div class="gx-sub">${inr(x.amt)}${wishCost(x)}</div><div class="btnrow" style="padding:12px 0 0"><button class="btn primary" data-p="wishskip:${esc(x.id)}">Skip</button><button class="btn" data-p="wishbuy:${esc(x.id)}">Buy</button></div></div>`).join('')
+}
+function wishesHtml() {
+  const all = portfolio().wishes, ice = all.filter((x) => !x.done && wishLeft(x)).sort((a, b) => a.until < b.until ? -1 : 1), skips = all.filter((x) => x.done === 'skip'), saved = skips.reduce((t, x) => t + x.amt, 0)
+  return `<div class="sec">Wish freezer<button class="pill" data-p="wishadd">+ freeze a wish</button></div><div class="panel">${all.some((x) => x.done) ? `<button class="li" data-p="wishlog"><div class="grow"><div class="t1">${inr(saved)} skipped so far</div>
+      <div class="t2">${skips.length} thing${skips.length === 1 ? '' : 's'} you didn't buy${saved ? wishCost({ amt: saved }) : ''}</div></div><span class="chev">›</span></button>` : ''}
+    ${ice.map((x) => `<button class="li" data-p="wishopen:${esc(x.id)}"><div class="grow"><div class="t1">${esc(x.name)}</div><div class="t2">Frozen · ${daysText(wishLeft(x))} left</div></div><div class="r b">${inr(x.amt)}</div></button>`).join('')}
+    ${all.length ? '' : '<div class="state" style="padding:14px">Want something? Freeze it for 7 days, then decide to buy or skip it.</div>'}</div>`
+}
+function wishAddSheet(amt) {
+  $('sheet').innerHTML = `<h3>Freeze a wish</h3><div class="fxh">What do you want?</div><input class="in hin" id="wname" maxlength="40" placeholder="e.g. Watch">
+    <div class="fxh">Price (₹)</div><input class="in hin" id="wamt" inputmode="decimal" placeholder="e.g. 30000" value="${esc(amt || '')}">
+    <div class="note" style="padding:8px 0 0">In 7 days Stoklore asks if you still want it.</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Cancel</button><button class="btn primary" data-p="wishsave">Freeze 7 days</button></div>`
+  $('sheet').classList.add('on', 'big'); $('wname').focus()
+}
+function wishOpenSheet(x) {
+  $('sheet').innerHTML = withMask('nw', () => `<h3>${esc(x.name)}</h3><div class="mute">${inr(x.amt)}${wishCost(x)} · ${daysText(wishLeft(x))} left</div>
+    <div class="gx-lines"><div>Changed your mind already? You can answer now, or let it wait.</div></div>
+    <div class="btnrow fxbtns"><button class="btn" data-p="wishdel:${esc(x.id)}">Delete</button><button class="btn" data-p="wishbuy:${esc(x.id)}">Buy</button><button class="btn primary" data-p="wishskip:${esc(x.id)}">Skip</button></div>`)
+  $('sheet').classList.add('on', 'big')
+}
+function wishBuySheet(x) {
+  $('sheet').innerHTML = withMask('nw', () => `<h3>Buy ${esc(x.name)}</h3><div class="gx-lines"><div>Add ${inr(x.amt)} to today's spending?</div></div>
+    <div class="btnrow fxbtns"><button class="btn" data-p="wishbought:${esc(x.id)}">No</button><button class="btn primary" data-p="wishspent:${esc(x.id)}">Yes, add it</button></div>`)
+  $('sheet').classList.add('on', 'big')
+}
+function wishLogSheet() {
+  $('sheet').innerHTML = withMask('nw', () => `<h3>Wishes you answered</h3><div class="panel" style="margin:8px 0">${portfolio().wishes.filter((x) => x.done).reverse().map((x) => `<div class="li"><div class="grow"><div class="t1">${esc(x.name)}</div>
+      <div class="t2">${x.done === 'skip' ? 'Skipped' : 'Bought'}${x.on ? ` ${dayText(x.on)}` : ''} · ${inr(x.amt)}</div></div><button class="pill" data-p="wishundo:${esc(x.id)}">undo</button><button class="pill" data-p="wishdel:${esc(x.id)}">delete</button></div>`).join('')}</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button></div>`)
+  $('sheet').classList.add('on', 'big')
+}
+const setWish = (id, patch, more) => { const pf = portfolio(); return savePortfolio({ ...pf, ...more, wishes: pf.wishes.map((x) => x.id === id ? { ...x, ...patch } : x) }) }
+// ---- what if: sliders for saving more and retiring, and when the goal comes ----
+/** Goals the sliders can move, by their card's edit key. */
+function whatIfGoals() {
+  const p = plan()
+  return [...p.goals.map((g, i) => ({ key: `gedit:${i}`, name: g.name, amount: g.amount, on: g.on, from: g.from })),
+    ...(p.target ? [{ key: 'targetadd', name: 'Net worth target', amount: p.target.amount, on: p.target.on, whole: 'nw', from: [] }] : []),
+    ...(p.fi ? [{ key: 'fi', name: 'Financial independence', amount: p.fi.monthly * 12 * p.fi.multiple, whole: 'spend', from: [] }] : [])]
+}
+const monthOf = (n) => { const [y, m] = todayIST().split('-').map(Number); return new Date(y, m - 1 + n, 1).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) }
+/** { base, now: months to the goal (null = not in 50 years), empty: the month retirement money runs out, if it's drawn } */
+function whatIf(g, extra, retireIn) {
+  const pf = portfolio(), p = pf.plan, { pots, loans, own } = goalPots(pf, g), draw = p.retire?.monthly || (freedomNow().perDay || 0) * 365 / 12
+  const more = (xs) => xs.map((x) => x.cls === 'equity' ? { ...x, add: x.add + extra } : x)
+  const run = (xs, yrs) => goalMonth(xs, g.amount, p.inflation, { step: p.stepUp, loans, retire: yrs ? { month: yrs * 12, monthly: own ? 0 : draw } : null })
+  return { base: run(pots, p.retire?.year).month, now: run(more(pots), retireIn).month, draw,
+    empty: retireIn && draw ? goalMonth(more(goalPots(pf, { whole: 'spend', from: [] }).pots), Infinity, p.inflation, { step: p.stepUp, retire: { month: retireIn * 12, monthly: draw } }).empty : null }
+}
+function whatIfSheet(key) {
+  const gs = whatIfGoals(), p = plan(), g = gs.find((x) => x.key === key) || gs.find((x) => x.key === pj.wi?.key) || gs[0]
+  if (!g) { $('sheet').innerHTML = `<h3>What if</h3><div class="gx-lines"><div>Add a goal first, then see what saving more does to its date.</div></div><div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button><button class="btn primary" data-p="goaladd">Add a goal</button></div>`; return $('sheet').classList.add('on', 'big') }
+  const monthly = goalPots(portfolio(), g).pots.reduce((t, x) => t + x.add + x.flat, 0), max = [20000, 50000, 100000, 200000, 500000].find((x) => x >= monthly * 1.5) || 1e6, never = Math.max(40, p.retire?.year || 0) + 1
+  pj.wi = { key: g.key, never, extra: Math.min(max, (sheetOn() && pj.wi?.extra) || 0), ret: Math.min(never, (sheetOn() && pj.wi?.ret) || p.retire?.year || never) }
+  $('sheet').innerHTML = `<h3>What if</h3>${gs.length > 1 ? `<div class="fchips">${gs.map((x) => `<button data-p="whatif:${x.key}" class="${x === g ? 'on' : ''}" aria-pressed="${x === g}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+    <div id="wiout" class="gx-ask wi-out" aria-live="polite"></div>
+    <label class="wi-l" for="wiextra">Save more a month<b id="wiextrat"></b></label><input class="wi" type="range" id="wiextra" min="0" max="${max}" step="${max / 100}" value="${pj.wi.extra}">
+    <label class="wi-l" for="wiret">Retire in<b id="wirett"></b></label><input class="wi" type="range" id="wiret" min="1" max="${never}" step="1" value="${pj.wi.ret}">
+    <div class="note" style="padding:8px 0 0">Nothing is saved. An estimate at your plan's returns (${p.returns.equity[0]}% on the extra), inflation and yearly rise, without market swings. Retiring stops your saving${g.from.length ? '' : ' and starts your spending from savings'}.</div>
+    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button></div>`
+  $('sheet').classList.add('on', 'big'); whatIfOut()
+}
+function whatIfOut() {
+  const g = whatIfGoals().find((x) => x.key === pj.wi.key), yrs = pj.wi.ret >= pj.wi.never ? null : pj.wi.ret, extra = `₹${fmt(pj.wi.extra, 0)}`, when = yrs ? `${fmtY(yrs)} (${yrs} yr${yrs === 1 ? '' : 's'})` : 'No date'
+  $('wiextrat').textContent = `+${extra}`; $('wirett').textContent = when
+  $('wiextra').setAttribute('aria-valuetext', extra); $('wiret').setAttribute('aria-valuetext', when)
+  if (freedomWait()) { $('wiout').innerHTML = '<p class="mute">Getting prices…</p>'; return }
+  const r = whatIf(g, pj.wi.extra, yrs), d = r.base != null && r.now != null ? r.base - r.now : null, span = (n) => n < 24 ? monthsText(n) : `${Math.floor(n / 12)} years${n % 12 ? ` ${monthsText(n % 12)}` : ''}`
+  const line = r.now === 0 ? 'You have enough already' : r.now == null && r.base == null ? 'Try saving more' : r.now == null ? `It was ${monthOf(r.base)}` : d == null ? 'Without this: not in 50 years'
+    : d === 0 ? (g.on ? `Your date: ${dayText(g.on)}` : 'At today\'s pace') : `${span(Math.abs(d))} ${d > 0 ? 'sooner' : 'later'} than ${monthOf(r.base)}`
+  $('wiout').innerHTML = `<p><b>${r.now === 0 ? 'Reached' : r.now == null ? 'Not in 50 years' : monthOf(r.now)}</b><span class="${d > 0 || (d == null && r.now != null) ? 'up' : d < 0 || (r.now == null && r.base != null) ? 'down' : 'mute'}">${line}</span></p>
+    <p>${!yrs ? '' : !r.draw ? 'Set what you spend a day (Freedom days) to see how long your money lasts' : r.empty == null ? 'Retired, your money lasts 50 years or more' : `Retired, your money runs out around ${monthOf(r.empty)}`}</p>`
+}
 /** One total per day: a new one replaces that day's. */
 function setSpend(d, amt) {
   const pf = portfolio()
@@ -290,12 +425,26 @@ function setSpend(d, amt) {
 }
 /** Settings → Notifications: the two reminders you set up yourself (outside the check-ins' daily / weekly limit). */
 function goalRemindersHtml() {
-  const { daily, payday } = portfolio()
+  const { daily, payday, evening, dayLimit } = portfolio()
   return `<div class="fxh setpad">Goal reminders</div><div class="panel">
     <div class="li"><div class="grow"><div class="t1">Daily goal reminder</div><div class="t2" style="white-space:normal">What to save today for your nearest goal, once a day at about this time</div></div>
       ${daily.on ? `<input class="in" type="time" id="dailyat" aria-label="Reminder time" max="23:30" value="${daily.at}" style="flex:none;width:104px">` : ''}<button class="pill" data-p="daily">${daily.on ? 'on' : 'off'}</button></div>
     <div class="li"><div class="grow"><div class="t1">Payday reminder</div><div class="t2" style="white-space:normal">${payday ? `Day ${payday.day}: move ${withMask('nw', () => inr(payday.amt))} to ${esc(payday.goal || 'your savings')} first` : 'On salary day: move money to a goal before spending'}</div></div>
-      <button class="pill" data-p="payday">${payday ? 'edit' : 'set up'}</button></div></div>`
+      <button class="pill" data-p="payday">${payday ? 'edit' : 'set up'}</button></div></div>
+    <div class="fxh setpad" id="set-spend">Spending</div><div class="panel">
+    <div class="li"><div class="grow"><div class="t1">Evening question</div><div class="t2" style="white-space:normal">“How much did you spend today?” Type the answer in the notification itself</div></div>
+      ${evening.on ? `<input class="in" type="time" id="eveningat" aria-label="Question time" max="23:30" value="${evening.at}" style="flex:none;width:104px">` : ''}<button class="pill" data-p="evening">${evening.on ? 'on' : 'off'}</button></div>
+    <div class="li"><div class="grow"><div class="t1">Daily limit</div><div class="t2" style="white-space:normal">${dayLimit ? `${withMask('nw', () => inr(dayLimit))} a day. The Quick spend widget turns red past it` : 'The Quick spend widget turns red past it'}</div></div>
+      <button class="pill" data-p="limit">${dayLimit ? 'edit' : 'set'}</button></div>
+    <div class="li"><div class="grow"><div class="t1">Pull-down tile</div><div class="t2" style="white-space:normal">Swipe down in any app, tap Stoklore and type a price: see it in days of saving before you pay</div></div>
+      <button class="pill" data-p="tile">add</button></div></div>`
+}
+function limitSheet() {
+  const lim = portfolio().dayLimit
+  $('sheet').innerHTML = `<h3>Daily spending limit</h3><div class="fxh">At most this much a day (₹)</div><input class="in hin" id="dlim" inputmode="decimal" placeholder="e.g. 800" value="${lim && !withMask('nw', hidden) ? lim : ''}">
+    <div class="note" style="padding:6px 0 0">Only a guide: nothing is blocked.</div>
+    <div class="btnrow fxbtns">${lim ? '<button class="btn" data-p="limdel">Remove limit</button>' : '<button class="btn" data-h="close">Cancel</button>'}<button class="btn primary" data-p="limsave">Save</button></div>`
+  $('sheet').classList.add('on', 'big')
 }
 function paydaySheet() {
   const pd = portfolio().payday, g = withMask('nw', goalPaces).find((x) => plan().goals.some((y) => y.name === x.name))
@@ -308,10 +457,12 @@ function paydaySheet() {
   $('sheet').classList.add('on', 'big')
 }
 const askNotify = () => { if (window.Native && Native.notifyState() !== 'on') Native.requestNotify() }
-document.addEventListener('input', (e) => { if (e.target.id === 'spask') spendAskOut() })
+document.addEventListener('input', (e) => { if (e.target.id === 'spask') spendAskOut()
+  if (pj.wi && (e.target.id === 'wiextra' || e.target.id === 'wiret')) { pj.wi[e.target.id === 'wiextra' ? 'extra' : 'ret'] = +e.target.value; whatIfOut() } })
 document.addEventListener('change', (e) => {
-  if (e.target.id !== 'dailyat' || !e.target.value) return
-  const pf = portfolio(); savePortfolio({ ...pf, daily: { ...pf.daily, at: e.target.value.slice(0, 5) } })
+  const k = { dailyat: 'daily', eveningat: 'evening' }[e.target.id]
+  if (!k || !e.target.value) return
+  const pf = portfolio(); savePortfolio({ ...pf, [k]: { ...pf[k], at: e.target.value.slice(0, 5) } })
 })
 
 // ---- editing the plan ----
@@ -407,6 +558,40 @@ function projTap(el) {
       closeSheet(); return setPlan({ retire: { year, monthly: m }, years: Math.max(p.years, Math.min(50, year + 25)) })
     }
     case 'retdel': closeSheet(); return setPlan({ retire: null })
+    case 'freedom': return freedomSheet()
+    case 'work': return workSheet()
+    case 'workback': return askAgain()
+    case 'workdel': return savePortfolio({ ...portfolio(), work: null }) && askAgain()
+    case 'worksave': { const w = readWork(); if (!w) return toast('Type your pay, and 1 to 120 hours'); return savePortfolio({ ...portfolio(), work: w }) && askAgain() }
+    case 'fdsave': {
+      const raw = $('fdday').value.trim(), pf = portfolio(), amt = parseNum(raw)
+      if (raw !== '' && !(amt > 0)) return toast('Type what you spend a day')
+      const perDay = raw === '' ? (pf.perDay && pf.hideNw ? pf.perDay : null) : amt // hidden: an empty box is the one it has
+      if (!perDay && !freedom([], { ...pf, perDay: null }, todayIST(), null).perDay) return toast('Type what you spend a day')
+      if (savePortfolio({ ...pf, perDay })) { closeSheet(); reHold() }
+      return
+    }
+    case 'whatif': return whatIfSheet(v)
+    case 'wishadd': return wishAddSheet(v === 'ask' ? $('spask')?.value.trim() : '')
+    case 'wishsave': {
+      const name = $('wname').value.trim(), amt = parseNum($('wamt').value), pf = portfolio()
+      if (!name) return toast('Type what you want')
+      if (!(amt > 0)) return toast('Type the price')
+      const until = new Date(Date.parse(todayIST()) + 7 * 864e5).toISOString().slice(0, 10)
+      if (savePortfolio({ ...pf, wishes: [...pf.wishes, { id: `w${Date.now().toString(36)}`, name, amt, until, done: null, on: null }] })) { closeSheet(); toast(`${name} is frozen for 7 days`); askNotify(); reHold() }
+      return
+    }
+    case 'wishopen': case 'wishbuy': { const x = portfolio().wishes.find((y) => y.id === v); return x && (k === 'wishopen' ? wishOpenSheet(x) : wishBuySheet(x)) }
+    case 'wishskip': if (setWish(v, { done: 'skip', on: todayIST() })) { closeSheet(); toast('Skipped'); reHold() } return
+    case 'wishbought': if (setWish(v, { done: 'buy', on: todayIST() })) { closeSheet(); reHold() } return
+    case 'wishspent': {
+      const pf = portfolio(), d = todayIST(), x = pf.wishes.find((y) => y.id === v)
+      if (x && setWish(v, { done: 'buy', on: d }, { spends: [...pf.spends.filter((y) => y.d !== d), { d, amt: (pf.spends.find((y) => y.d === d)?.amt || 0) + x.amt }] })) { closeSheet(); toast('Added to today'); reHold() }
+      return
+    }
+    case 'wishundo': if (setWish(v, { done: null, on: null })) { closeSheet(); reHold() } return
+    case 'wishlog': return wishLogSheet()
+    case 'wishdel': { const pf = portfolio(); if (savePortfolio({ ...pf, wishes: pf.wishes.filter((x) => x.id !== v) })) { closeSheet(); reHold() } return }
     case 'spendask': return spendAskSheet()
     case 'spendtook': {
       const amt = parseNum($('spask').value)
@@ -423,7 +608,16 @@ function projTap(el) {
       return
     }
     case 'spenddel': setSpend(v, null); spendLogSheet(); return reHold()
-    case 'daily': { const pf = portfolio(), on = !pf.daily.on; savePortfolio({ ...pf, daily: { ...pf.daily, on } }); if (on) askNotify(); return reHold() }
+    case 'limit': return limitSheet()
+    case 'limsave': {
+      const amt = parseNum($('dlim').value)
+      if (!(amt > 0)) return toast('Type the limit')
+      if (savePortfolio({ ...portfolio(), dayLimit: amt })) { closeSheet(); reHold() }
+      return
+    }
+    case 'limdel': savePortfolio({ ...portfolio(), dayLimit: null }); closeSheet(); return reHold()
+    case 'tile': return window.Native?.addTile?.() ? undefined : toast('Swipe down twice, tap the pencil, and drag Stoklore in')
+    case 'daily': case 'evening': { const pf = portfolio(), on = !pf[k].on; savePortfolio({ ...pf, [k]: { ...pf[k], on } }); if (on) askNotify(); return reHold() }
     case 'payday': return paydaySheet()
     case 'pdgoal': pj.payGoal = v || null; for (const b of el.parentNode.children) b.classList.toggle('on', b === el); return
     case 'pdsave': {

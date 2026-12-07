@@ -62,6 +62,14 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - **Portfolios** (per-portfolio totals, `pfTotals`).
   - **Recent alerts**.
   - **Goal**: the nearest goal still ahead, "House 62%" and "₹400 to save today" (hidden by either hide switch).
+  - **Quick spend**: today's spending against the daily limit (`dayLimit`); `+50` `+100` `+500` `Other` `Undo`.
+  - **Savings checklist**: this month's contributions; ☐ confirms one, as the in-app prompt does, with the streak and Undo.
+
+  **Entries made outside the app** (`Taps.java`: those two widgets, the pull-down tile, the evening question) never write
+  `portfolio.json`, which the page may save at any moment. Each is its own file in `files/taps/`; the page applies them
+  (`applyTaps` in `lib.js`) at start, when told (`window.onTaps`) and on every save, then deletes them. `tapSeen` is the last
+  one applied, so none counts twice. Until then `Taps.read` lays them over the file for widgets and the job. Undo is an
+  opposite entry.
 
   **Hide amounts** has two switches: `hide` (portfolio, plus widgets and notifications) and `hideNw` (the net worth view,
   rendered under `withMask('nw', …)`). Each switches to percentages
@@ -80,6 +88,10 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - Gold is pegged to the gold ETF's close at entry (`ref`).
   - The view gives an asset-class split, and mutual funds are classed by name (`holdingClass`). It includes the liquid total, and
     "update?" marks a stale balance after 120 days (`netWorth`, `assetValue` in `lib.js`).
+  - **Things you own** (kind `thing`, class `things`: phones, cars, furniture…) count at an estimated resale value. It loses
+    `dep`% a year (default by type, `THING_TYPES`) from the last known `value` / `d`, and stops at the lower of a tenth of
+    `cost` and that value. A resale price resets `value` and `d`. They are in net worth, but not in goals, the target, FI,
+    milestones or the projection; they have no contributions, statement or "update?".
   - A **Portfolio | Net worth | Goals** switch at the top of Wealth (`holdings.view`), and the first Reports tab.
   - Monthly contributions (`sip: { amt, day, from }`) and one-time ones (`adds`). Each amount after the balance date
     compounds from its own day, and gold keeps its own reference price (`dueContributions`).
@@ -121,10 +133,59 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
 
   **Spending** (Wealth → Goals): one total a day (`spends`), and **Before you spend**, which turns a price into days of
   saving for each goal. A day of saving = what's left of the goal / the days to its date, without growth or inflation
-  (`goalPace` in `lib.js`, `Portfolio.perDay`); the goal widget and the daily reminder use the same number.
+  (`goalPace` in `lib.js`, `Portfolio.perDay`). The **pull-down tile** (`SpendTile`) opens the same question over any app
+  (`SpendActivity`), and the **evening question** (`evening`, off by default) takes the day's total as a reply in the notification; the goal widget and the daily reminder use the same number.
+
+  **Freedom days** (top of Wealth → Goals, `freedom` in `lib.js`): money you can use / what you spend a day. Money = holdings +
+  bank, cash and items marked liquid - card dues - spending logged since the newest bank / cash balance (30 days back at
+  most, never more than that balance). A day = `perDay`, else the plan's monthly expenses, else the average of 14+ logged days.
+
+  **Wish freezer** (`wishes`): freeze something you want for 7 days. Then the top of Goals asks "Still want it?", and the job
+  sends one notification (`PortfolioJob.wishes`, 09:00-21:00, outside the check-in limit). Skipped prices add up; Buy can go
+  into today's spending.
+
+  **What if** (`whatIfSheet`): sliders for saving more a month and the retirement year move the goal's date live
+  (`goalMonth`, monthly steps at the plan's expected returns, no swings). Nothing is saved.
+
+  **Games** (`assets/games.js`, `#/games`, from Goals → More; rules in `lib.js`). No money moves.
+  - **100 envelopes** (`envelopes`): a seeded shuffle of 1-100, face down; each saves 10× its number (₹50,500 in all),
+    optionally as a one-time addition to a net worth item.
+  - **Loan boss fight** (`hits`): an extra payment lowers the loan's balance; interest saved = `loanCost` before and after, at
+    the same EMI. Full health is the highest balance since the first hit.
+  - **Crash drill** (`DRILLS`, `drillRun`): Nifty 50 month-ends of 2008-09 and 2020-21 on your equity. Hold, sell or buy more;
+    nothing is saved.
+  - **Guess your week** (`guess`): while playing, Goals covers the week's total until Sunday 18:00. The Sunday spending
+    check-in then says what you guessed and what it was.
+  - **Payday split** (`split`): drag or tap your salary into jars (bills, each goal, savings, fun). The payday reminder lists it.
+
+  **Money calendar** (`assets/life.js`, `#/life/calendar`, from Goals → More): dates you add (`dates`: card bills, insurance,
+  EMIs, anything), FD maturities, policy renewals, subscriptions and, if switched on, advance tax (`calendarItems`). One missed
+  stays until it's marked done, unless it's paid automatically (`nextDue`). On each save the page writes the next 13 months
+  to `engage.cal`; the job (`PortfolioJob.dates`, 09:00-21:00, its own channel) reminds within each date's notice, on the
+  day, and once after a missed one.
+
+  **Subscriptions** (`subs`, `#/life/subs`): the cost a month, a year and in days of saving for your nearest goal; Keep or
+  Cancel each, with a reminder 3 days before it renews.
+
+  **Family file** (`family`, `#/life/family`): nominees, insurance, loans and who to call, with a warning for accounts without
+  a nominee. Exports as a PDF locked with a password (`LockedPdf.java`: AES-256, PDF revision 6). The password isn't
+  kept, and text that looks like a password, PIN or card number is refused (`hasSecret`).
+
+  **Eye-openers:**
+  - **Price in work hours** (`work`): Before you spend and the pull-down tile show a price in hours of your work, from
+    take-home pay and weekly hours (`hourly`, `hoursText`).
+  - **Small habit, big number** (`habit`, `#/games/habit`): a daily amount invested monthly, for years.
+  - **Inflation race** (`RACE`, `raceAt`, `#/games/race`): ₹100 in the Nifty 50, a gold ETF and an FD against prices,
+    2016-2025. Built-in year-end figures (World Bank CPI): add a year to `RACE` once it's out. The FD runs at your average rate.
+
+  **Rewards:**
+  - **Net worth levels** (`levels`, `LEVELS`): badges from ₹1 lakh to ₹10 crore on Net worth, kept once earned. Things you own
+    don't count. The job notifies on a new one, under the Goal milestones switch.
+  - **Your year in money** (`yearStory`, `#/games/year`): a story of the year. Goals links to it in December and January,
+    with one check-in from 20 December (`nudges.year`).
 
   Net worth in a check-in = the job's live holdings value + `engage.rest` (everything else minus loans), which the page
-  writes on every save. Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide
+  writes on every save. Target and FI progress subtract `engage.things` (things you own), as the Goals cards do (`Portfolio.towardGoals`). Opening the app writes `engage.opened` once a day. Net worth figures follow the net worth hide
   switch, and holdings figures follow the portfolio one. Why it's capped and why each one has its own switch: generic daily
   pushes drive opt-outs, while relevant, event-based ones with a deep link keep people
   ([fintech push practice](https://www.plotline.so/blog/push-notification-best-practices-fintech-apps),
@@ -210,7 +271,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   (github.com/Karthik002002/Stoklore); no other personal details.
   v3.1–3.2: the **Heatmap** is now TradingView-style — the 450 largest stocks as a squarified treemap (area
   = market cap, colour = the day's move) inside their sectors' blocks, with the sort and a size switch
-  (market cap / equal); the old equal grid is **Grid**. Tapping a sector on any chart opens it **full
+  (market cap / equal); the old equal grid is **Grid**. Tapping a sector on any chart (on the heatmap, its header or any stock in it) opens it **full
   screen**: every member as a zoomable heatmap (pinch, double-tap or − / + / fit; drag to move; names and
   prices appear as blocks grow), a stock opens its card. The app **reopens the last screen** (a stock or
   index screen on top of its tab). Fixed: the background job needed `ACCESS_NETWORK_STATE` to be scheduled
@@ -224,8 +285,16 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   = the day's move), each sector's move bar, five-way breadth bar, member strip and best/worst; tap a
   sector for member tiles, tap a member for its card (price, change, mcap, share of sector, volume) with
   **Chart & research**, **TradingView** and **Dhan**. Filter, NSE/BSE, three sort menus (remembered).
-- **Search** (magnifier on the top bars) — NSE companies by name or symbol (ET search), with live %
-  where the sector feed has it; recent stocks are remembered.
+- **Search** (magnifier on every top bar) — one box for everything, like a command palette:
+  - **In the app:** every screen, settings section and common action (`PLACES` in `lib.js`), plus indices, your goals and net
+    worth items. They match as you type; the keyboard's Go opens the first result. **A new screen or tab needs a `PLACES` row.**
+  - **Yours:** your holdings. **Stocks:** NSE companies by name or symbol (ET search), ETFs by symbol.
+  - **Mutual funds:** by fund, house or category from AMFI's daily list, searched on the phone (`parseFunds`, `searchFunds`;
+    mfapi.in's search if that list can't be read). One row per fund, opening its direct growth plan or the one you hold.
+  - All / Stocks / Funds / App chips; recent picks are remembered.
+- **Mutual fund** (`#/fund/<AMFI code>`, `fundScreen`) — NAV and its day's change, chart (1M to Max), returns (per year from
+  3 years up), its other plans, what you hold, **Add to holdings**, ☆ for your watchlists (a `watch` entry with `kind: 'mf'`), and research links (`fundLinks`:
+  site searches, because Screener and TradingView don't list Indian funds).
 - **Stock** (`#/stock/<NSE symbol>`) — quote, chart (1D 5D 1M 6M 1Y 5Y, line or candles, volume, drag
   for the crosshair's OHLC), key stats (prev close, day range, 52W range, volume, 20-day average,
   market cap, 1Y change), its sector and peers, and research links: Screener, TradingView, ET Markets,

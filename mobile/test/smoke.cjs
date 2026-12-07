@@ -67,6 +67,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
         readFile: (n) => files[n] || '{}',
         savePortfolio: (j) => { JSON.parse(j); files['portfolio.json'] = j; return '' },
         checkNow() {}, notifyState: () => 'off', requestNotify() {}, openBattery() {}, lockState: () => 'off', setLock() {},
+        exportPdf: (n, t, p) => { exported = { n, doc: JSON.parse(t), p }; w.onExported(true); return '' },
         exportFile: (n, t) => { exported = t; w.onExported(true) },
         backupFolder: () => folder, backupAt: () => 0, forgetBackupFolder() { folder = '' },
         pickBackupFolder() { folder = 'Documents/Stoklore'; setTimeout(() => w.onBackupFolder(folder, folderFiles['stoklore-backup.json'] || null), 10) },
@@ -142,6 +143,181 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     const eg = JSON.parse(files['portfolio.json']).engage.goals, egh = eg.find((g) => g.name === 'House'), egt = eg.find((g) => g.name === 'Trip')
     step('deadline check-in inputs: earmarked goal counts only its item, the rest share what is left, target on net worth',
       egh?.fixed > 0 && !egh.pfs.length && egt?.pfs.includes('main') && eg.some((g) => g.whole), JSON.stringify(eg))
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'search') { // one box: places, yours, stocks, funds; the fund page
+    files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', name: 'Tata Consultancy Services', et: '8345', qty: 10, avg: 3000 }], assets: [{ id: 'b1', kind: 'ppf', name: 'PPF', value: 60000, d: '2026-12-01' }], plan: { goals: [{ name: 'House', amount: 100000, on: '2030-01-01' }] } }); w.eval('hd.pf = null')
+    const txt = () => $('#view').textContent.replace(/\s+/g, ' '), type = async (v, ms = 100) => { $('#q').value = v; $('#q').dispatchEvent(new w.Event('input', { bubbles: true })); await sleep(ms) }
+    const enter = () => $('#q').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    const every = []
+    for (const t of ['feed', 'markets', 'sectors', 'holdings', 'settings', 'reports/tax', 'stock/INFY']) { await go(`#/${t}`, 300); every.push(d.querySelectorAll('#top [data-push="search"]').length) }
+    step('search is on every screen, once', every.every((n) => n === 1), every.join())
+    click('#top [data-push="search"]'); await sleep(400)
+    step('search opens ready to type, with places to go', w.eval('current.name') === 'search' && d.activeElement?.id === 'q' && /Go to/.test(txt()) && /Net worth/.test(txt()))
+    $('#q').value = 'tax'; $('#q').dispatchEvent(new w.Event('input', { bubbles: true })); const now = txt(); enter(); await sleep(800)
+    step('a place answers at once and Enter opens it', /In the app/.test(now) && w.location.hash === '#/reports/tax', w.location.hash)
+    click('#top [data-push="search"]'); await sleep(300); const fresh = $('#q').value; await type('goal'); click('[data-go="addgoal"]'); await sleep(600)
+    step('an action opens its form; the next search starts empty', fresh === '' && w.eval('hd.view') === 'goals' && !!$('#sheet #pgname') && w.eval('sheetOn()'))
+    w.eval("closeSheet(); push('search')"); await sleep(300); await type('ppf'); click('[data-go="nw:b1"]'); await sleep(600)
+    step('a net worth item opens', w.eval('hd.view') === 'nw' && $('#sheet #naname, #sheet #naval') != null && w.eval('sheetOn()'))
+    w.eval("closeSheet(); push('search')"); await sleep(300); await type('tata', 6000)
+    step('yours first, then stocks and funds, nothing twice', /Yours/.test(txt()) && /Stocks/.test(txt()) && /Mutual funds/.test(txt()) && d.querySelectorAll('[data-push="stock/TCS"]').length === 1, txt().slice(0, 300))
+    await type('parag parikh flexi', 8000); click('[data-sf="funds"]'); await sleep(100)
+    const hit = d.querySelector('[data-push^="fund/"]')
+    step('funds: one row per fund, direct growth first', hit?.dataset.push === 'fund/122639' && !d.querySelector('[data-push^="stock/"]'), hit?.textContent)
+    click(hit); await sleep(6000); await until(() => /3 years/.test(txt()) && d.querySelector('[data-fplan]'), 8000)
+    step('fund page: NAV, plans, returns, about', /Parag Parikh Flexi Cap Fund/.test(txt()) && /NAV on/.test(txt()) && d.querySelectorAll('[data-fplan]').length >= 2 && /PPFAS/.test(txt()) && /1 year[^A-Za-z]*%/.test(txt()), txt().slice(0, 400))
+    click('[data-h="addmf:122639"]'); await sleep(100); $('#hqty').value = '10'; $('#havg').value = '50'; click('[data-h="save"]'); await sleep(1000)
+    const h = JSON.parse(files['portfolio.json']).holdings.find((x) => x.code === '122639')
+    step('a fund is added from its page', h?.kind === 'mf' && h.qty === 10 && /Direct/.test(h.name) && /You hold/.test(txt()) && /Add more units/.test(txt()), JSON.stringify(h))
+    const links = [...d.querySelectorAll('#rl [data-ext]')].length
+    click('#wbtn'); await sleep(100); click('[data-w="toggle:main"]'); await sleep(100); const star = $('#wbtn').classList.contains('on'), wf = JSON.parse(files['portfolio.json']).watch.find((x) => x.sym === 'MF122639')
+    w.eval('closeSheet()'); step('a fund is watched from its page, and has research links', links === 6 && star && wf?.kind === 'mf' && wf.code === '122639' && /Parag/.test(wf.name), JSON.stringify(wf))
+    click('[data-fplan="122640"]'); await sleep(3000)
+    step('another plan of the fund', w.location.hash === '#/fund/122640' && /Regular/.test($('[data-fplan].on')?.textContent || '') && !/You hold/.test(txt()))
+    w.eval('history.back()'); await sleep(800)
+    step('back returns to the results', w.eval('current.name') === 'search' && $('#q').value === 'parag parikh flexi' && /You hold|Parag Parikh/.test(txt()))
+    await type(''); step('recent picks: funds and places', /Recent/.test(txt()) && /Parag Parikh/.test(txt()) && /Tax/.test(txt()), txt().slice(0, 200))
+    await type('qzxv', 4000); step('nothing found says so', /Nothing for/.test(txt()), txt())
+    await go('#/markets', 4000); await until(() => /₹/.test($('#mwatch')?.textContent || ''), 6000)
+    step('a watched fund is on Markets with its NAV, and opens its page', !!$('#mwatch [data-push="fund/122639"]') && /Mutual fund · NAV/.test($('#mwatch').textContent) && /₹\d/.test($('#mwatch').textContent), $('#mwatch')?.textContent)
+    await go('#/search', 300); w.eval('cache.clear()'); w.Native.get = (id) => setTimeout(() => w.onNative(id, 0, 'offline'), 5)
+    await type('tata go', 2000); await type('goals', 2000)
+    step('offline: places still work, stocks and funds say why not', /In the app/.test(txt()) && /Couldn't search stocks/.test(txt()) && /Couldn't search mutual funds/.test(txt()), txt())
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'life') { // money calendar, subscriptions, family file
+    const saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' '), day = (n) => w.eval(`new Date(Date.now() + 19800e3 + ${n} * 864e5).toISOString().slice(0, 10)`)
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 60000, d: day(0) }, { id: 'f', kind: 'fd', name: 'SBI FD', value: 1000, rate: 7, d: day(0), maturity: day(5) }, { id: 'l', kind: 'loan', name: 'Car loan', value: 500000, rate: 9, emi: 12000 }], plan: { goals: [{ name: 'House', amount: 100000, on: day(100), from: ['b'] }] } })
+    w.eval("hd.pf = null; store.set('backup.asked', '1'); closeSheet()"); await go('#/holdings/goals', 800); const links = w.document.querySelectorAll('#view [data-push^="life/"]').length
+    await go('#/life/calendar', 400); const fd = /SBI FD ?Matures in 5 days/.test(txt()); click('[data-lf="hint:l"]'); await sleep(50); const pre = $('#lfname').value + $('#lfamt').value; click('[data-lf="set:auto:"]'); await sleep(30); $('#lfd').value = day(-2); click('[data-lf="datesave"]'); await sleep(150); const late = /Missed.*Car loan ?2 days late/.test(txt()), cal = saved().engage.cal
+    step('calendar: FD maturity by itself, a loan EMI from its hint, missed until done', links === 3 && fd && pre === 'Car loan12000' && late && cal.some((x) => x.key === 'fd:f' && x.d === day(5)) && cal.filter((x) => x.name === 'Car loan').length > 12, txt())
+    click('[data-lf^="done:date"]'); await sleep(150); step('calendar: done moves to the next one', !/Missed/.test(txt()) && saved().dates[0].done === day(-2) && /To pay in the next 30 days/.test(txt()), txt())
+    click('[data-lf="tax"]'); await sleep(100); const tax = /Advance tax/.test(txt()); click('[data-lf="remind"]'); await sleep(100); step('calendar: advance tax and reminders switch', tax && saved().calendar.tax && saved().engage.cal.length === 0); click('[data-lf="remind"]'); await sleep(100)
+    await go('#/life/subs', 400); const add = async (n, amt, d) => { click('[data-lf="sub"]'); await sleep(50); $('#lfname').value = n; $('#lfamt').value = amt; $('#lfd').value = d; click('[data-lf="subsave"]'); await sleep(150) }
+    await add('Movies', '649', day(4)); await nap(5); await add('Gym', '1751', ''); const t1 = txt(); const id = saved().subs[0].id; click(`[data-lf="cancel:${id}"]`); await sleep(100); const t2 = txt()
+    step('subscriptions: month, year, days of saving for a goal', /₹2,400 ?= ₹28,800 a year, or 72 days of saving for House/.test(t1) && /Cancelling the marked ones saves ₹7,788/.test(t2) && saved().engage.cal.some((x) => x.name === 'Movies' && x.cancel), t1 + t2)
+    click(`[data-lf="gone:${id}"]`); await sleep(100); step('subscriptions: cancelled adds up', /₹7,788 a year saved/.test(txt()) && /₹1,751/.test(txt()) && !saved().engage.cal.some((x) => x.name === 'Movies'), txt())
+    await go('#/life/family', 400); const warn = /No nominee on 2 accounts/.test(txt()); click('[data-lf="info:b"]'); await sleep(50); $('#lfnom').value = 'Asha'; $('#lfnote').value = 'ATM pin 1234'; click('[data-lf="infosave"]'); await sleep(50); const blocked = !saved().family.info.b; $('#lfnote').value = 'Papers in the locker'; click('[data-lf="infosave"]'); await sleep(150)
+    step('family file: nominee warning, no PINs allowed', warn && blocked && saved().family.info.b.nominee === 'Asha' && /No nominee on 1 account/.test(txt()), txt())
+    click('[data-lf="policy"]'); await sleep(50); $('#lfname').value = 'Term plan'; $('#lfd').value = day(20); $('#lfprem').value = '9000'; click('[data-lf="set:type:health"]'); await sleep(50); const kept = $('#lfname').value === 'Term plan' && $('#lfprem').value === '9000'; click('[data-lf="policysave"]'); await sleep(150)
+    click('[data-lf="person"]'); await sleep(50); $('#lfname').value = 'Ravi'; $('#lfph').value = '98765'; click('[data-lf="personsave"]'); await sleep(150); step('family file: policies and people', kept && saved().family.policies[0].type === 'health' && saved().family.people[0].name === 'Ravi' && saved().engage.cal.some((x) => x.name === 'Term plan'))
+    click('[data-lf="export"]'); await sleep(50); $('#lfp1').value = 'short'; click('[data-lf="exportgo"]'); await sleep(50); const refused = !saved().family.exported; $('#lfp1').value = $('#lfp2').value = 'long enough 1'; click('[data-lf="set:amounts:"]'); click('[data-lf="exportgo"]'); await sleep(150)
+    const d = JSON.stringify(exported?.doc); step('family file: locked PDF, without amounts', refused && exported.p === 'long enough 1' && /Ravi/.test(d) && /Term plan/.test(d) && /Papers in the locker/.test(d) && !/₹/.test(d) && saved().family.exported === day(0) && !/long enough/.test(files['portfolio.json']), d)
+    await go('#/life/calendar', 400); click('[data-h="hide:nw"]'); await sleep(100); step('hidden amounts stay hidden', !/₹\d/.test(txt().replace('₹10,000 or more', ''))); click('[data-h="hide:nw"]')
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'eyes') { // price in work hours, small habit, inflation race, net worth levels, the year's story
+    const saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' '), day = w.eval('todayIST()'), type = (id, v) => { $(id).value = v; $(id).dispatchEvent(new w.Event('input', { bubbles: true })) }
+    const y = w.eval('storyYear()')
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 480000, d: '2020-01-01', adds: [{ d: `${y}-01-05`, amt: 10000, sip: true }] }, { id: 'f', kind: 'fd', name: 'FD', value: 1000, rate: 6.5, d: day }], wishes: [{ id: 'a', name: 'Watch', amt: 30000, until: `${y}-01-20`, done: 'skip', on: `${y}-01-20` }] })
+    w.eval("hd.pf = null; store.set('backup.asked', '1'); closeSheet()"); await go('#/holdings/goals', 800)
+    click('[data-p="spendask"]'); await sleep(50); type('#spask', '6000'); click('[data-p="work"]'); await sleep(50); type('#wkpay', '52000'); type('#wkhrs', '40'); const hr = $('#wkout').textContent; click('[data-p="worksave"]'); await sleep(100)
+    step('6,000 is 20 hours at 300 an hour', /₹300 an hour/.test(hr) && $('#spask').value === '6000' && /20 hours of your work/.test($('#spout').textContent) && saved().work.pay === 52000, hr + $('#spout').textContent); w.eval('closeSheet()')
+    await go('#/games/habit', 300); const h = $('#hbout').textContent; type('#hbamt', '200'); step('100 a day is about 23 lakh', /₹23\.1 lakh/.test(h) && /₹46\.2 lakh/.test($('#hbout').textContent), h)
+    await go('#/games/race', 300); const end = $('#rc-gold').textContent; type('#rcyr', '3'); const at = [txt(), $('#rc-stocks').className]; click('[data-gm="race"]'); await nap(1100); const go1 = $('#rcyear').textContent; click('[data-gm="race"]'); await sleep(50)
+    step('inflation race: your FD, the year behind, play and stop', /₹483/.test(end) && /Your FD at 6\.5%/.test(at[0]) && /End of 2018/.test(at[0]) && at[1] === 'behind' && /End of 2016/.test(go1) && $('#rcplay').textContent === 'Race', JSON.stringify([end, at, go1]))
+    await go('#/holdings/nw', 800); await sleep(200); const l1 = JSON.stringify(saved().levels), quiet = !$('#sheet').classList.contains('on'); w.eval("savePortfolio({ ...portfolio(), assets: portfolio().assets.map((a) => a.id === 'b' ? { ...a, value: 520000 } : a) }); renderHoldings()"); await sleep(200)
+    step('levels: earned ones quietly, a new one with a badge', l1 === '[{"a":100000,"on":null}]' && quiet && /You reached ₹5 lakh/.test($('#sheet').textContent) && saved().levels[1]?.on === day, l1 + $('#sheet').textContent); w.eval('closeSheet()')
+    click('[data-h="hide:nw"]'); await sleep(100); const none = !$('#set-levels'); click('[data-h="hide:nw"]'); await sleep(100); step('levels hide with the amounts', none && /2 of 9/.test(txt()))
+    await go('#/games/year', 300); let all = txt(); for (let i = 0; i < 4; i++) { click('[data-gm="slide:1"]'); await sleep(30); all += txt() }
+    step('your year: put away, best month, streak, skipped', /₹10,000/.test(all) && /Your best month ?January/.test(all) && /1 month/.test(all) && /You skipped ?₹30,000/.test(all) && $('[data-gm="slide:1"]').disabled, all)
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'games') { // envelopes, loan boss, crash drill, guess your week, payday split
+    const saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' '), day = w.eval('todayIST()'), type = (id, v) => { $(id).value = v; $(id).dispatchEvent(new w.Event('input', { bubbles: true })) }
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 5000, d: '2026-01-01' }, { id: 'l', kind: 'loan', name: 'Car loan', value: 500000, d: day, rate: 9, emi: 12000 }], spends: [{ d: day, amt: 700 }],
+      plan: { goals: [{ name: 'A "big" house', amount: 100000, on: '2040-01-01' }] } })
+    w.eval("hd.pf = null; store.set('backup.asked', '1'); closeSheet()"); await go('#/games', 500); step('games hub lists everything', w.document.querySelectorAll('#view [data-push^="games/"]').length === 8)
+    await go('#/games/envelopes', 400); click('[data-gm="env:0"]'); await sleep(50); const n = +$('.env-n').lastChild.textContent; click('[data-gm="envto:b"]'); click('[data-gm="envsave"]'); await sleep(200); let s = saved()
+    step('an envelope saves 10x its number, to an item', n >= 1 && n <= 100 && s.envelopes.open[0]?.n === n && s.assets[0].adds[0]?.amt === n * 10 && /1 of 100/.test(txt()), JSON.stringify(s.envelopes))
+    click('[data-gm^="envopen:"]'); await sleep(50); click('[data-gm="envundo"]'); await sleep(200); s = saved(); step('an envelope can be undone', !s.envelopes.open.length && !s.assets[0].adds.length)
+    await go('#/games/boss', 400); click('[data-gm="hit:l"]'); await sleep(50); type('#bamt', '50000'); const b = $('#bout').textContent; click('[data-gm="hitsave"]'); await sleep(200); s = saved()
+    step('a hit shows the interest saved and lowers the loan', /₹[\d,]+interest saved, and done \d+ months? sooner/.test(b) && s.assets[1].value === 450000 && s.hits[0].saved > 1000 && $('.boss i').dataset.hp === '0.9', b)
+    click('[data-gm="hits:l"]'); await sleep(50); click('[data-gm^="hitundo:"]'); await sleep(200); step('a hit can be undone', saved().assets[1].value === 500000 && !saved().hits.length)
+    click('[data-gm="hit:l"]'); await sleep(50); type('#bamt', '500000'); click('[data-gm="hitsave"]'); await sleep(200); step('a loan can be defeated', /Defeated/.test(txt()) && saved().assets[1].value === 0)
+    await go('#/games/crash', 600); click('[data-gm="drill:gfc2008"]'); await sleep(50); click('[data-gm="pick:sell"]'); await sleep(50); const out = /in cash/.test(txt()) && !!$('[data-gm="pick:buy"]') && !$('[data-gm="pick:sell"]')
+    for (let i = 0; i < 7; i++) { click('[data-gm="pick:hold"]'); await sleep(30) } step('crash drill: sold early, stayed out', out && /How it ended/.test(txt()) && /₹83,691/.test(txt()) && /₹1,03[0-9] worse|worse than just holding/.test(txt()), txt())
+    click('[data-gm="drill:gfc2008"]'); await sleep(50); for (let i = 0; i < 8; i++) { click('[data-gm="pick:hold"]'); await sleep(30) } step('crash drill: held all the way', /The same as holding/.test(txt()) && /−15%/.test(txt()), txt())
+    w.eval('guessWas = guessState; guessState = (g, sp, t) => guessWas(g, sp, t, 10)'); await go('#/games/guess', 400); $('#gwamt').value = '500'; click('[data-gm="guess"]'); await sleep(200); const on = saved().guess.on && saved().guess.weeks[0]?.amt === 500
+    await go('#/holdings/goals', 800); const cover = /This week\?/.test(txt()) && /Covered until Sunday/.test(txt()); w.eval('guessState = (g, sp) => guessWas(g, sp, new Date(dayMs(guessWas(g, sp, todayIST(), 0).week) + 6 * DAY).toISOString().slice(0, 10), 18)')
+    await go('#/games/guess', 400); step('guess your week: covered, then the miss', on && cover && /₹200 went unnoticed/.test(txt()), txt())
+    await go('#/games/split', 400); $('#gmsal').value = '60000'; $('#gmsal').dispatchEvent(new w.Event('change', { bubbles: true })); await sleep(300); click('[data-gm="jar:0"]'); await sleep(50); click('[data-gm="jar:0"]'); await sleep(50)
+    const ev = (t, el) => { const e = new w.MouseEvent(t, { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }); Object.defineProperty(e, 'pointerId', { value: 1 }); el.dispatchEvent(e) }
+    w.document.elementFromPoint = () => $('[data-jar="1"] button'); ev('pointerdown', $('#gmnote')); ev('pointermove', w.document); ev('pointerup', w.document); await sleep(100); s = saved().split
+    step('payday split: tap a jar, or drag the note into one', JSON.stringify(s) === JSON.stringify({ salary: 60000, jars: [{ k: 'bills', amt: 12000 }, { k: 'g:A "big" house', amt: 6000 }] }) && /₹42,000/.test(txt()), JSON.stringify(s))
+    click('[data-gm="jarless:0"]'); await sleep(50); for (let i = 0; i < 9; i++) { click('[data-gm="jar:3"]'); await sleep(20) } step('a jar gives back; the rest fills up', /All split/.test(txt()) && saved().split.jars.reduce((t, j) => t + j.amt, 0) === 60000, txt())
+    w.eval("hd.pf.plan.goals[0].name = 'Savings'; renderGames()"); step('a goal called Savings is the only Savings jar', [...w.document.querySelectorAll('.jar .gx-name')].map((x) => x.textContent).join() === 'Bills,Savings,Fun')
+    click('[data-h="hide:nw"]'); await sleep(100); step('hidden amounts stay hidden', !/₹\d/.test(txt()) && $('#gmsal').value === '', txt())
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'freedom') { // freedom days, the wish freezer, what-if sliders
+    const day = (n) => w.eval(`new Date(Date.now() + 19800e3 + ${n} * 864e5).toISOString().slice(0, 10)`), saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' ')
+    const type = (id, v) => { $(id).value = v; $(id).dispatchEvent(new w.Event('input', { bubbles: true })) }
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 600000, d: day(0) }], plan: { sip: 5000, goals: [{ name: 'House', amount: 3000000, on: day(4000) }], target: { amount: 9000000, on: day(5000) } },
+      wishes: [{ id: 'old', name: 'Camera', amt: 45000, until: day(0) }] })
+    w.eval("hd.pf = null; store.set('backup.asked', '1'); closeSheet()"); await go('#/holdings/goals', 1500)
+    const ask = /How long could you live without a salary/.test(txt()); click('[data-p="freedom"]'); await sleep(50); $('#fdday').value = '1500'; click('[data-p="fdsave"]'); await sleep(200)
+    step('freedom days: 6 lakh at 1,500 a day', ask && saved().perDay === 1500 && /400days/.test(txt()) && /about 1 year 1 month without/.test(txt()), txt().slice(0, 300))
+    click('[data-p="spendask"]'); await sleep(50); type('#spask', '30000'); const cost = $('#spout').textContent; click('[data-p="wishadd:ask"]'); await sleep(50); const pre = $('#wamt').value
+    $('#wname').value = 'Watch'; click('[data-p="wishsave"]'); await sleep(200); const x = saved().wishes[1]
+    step('freeze a wish from Before you spend', /20 days of freedom/.test(cost) && pre === '30000' && x.name === 'Watch' && x.until === day(7) && /Frozen · 7 days left/.test(txt()), cost)
+    const due = /Still want it\?Camera|Still want it\? ?Camera/.test(txt()) && /30 days of freedom/.test(txt()); click('[data-p="wishskip:old"]'); await sleep(200)
+    step('its days up, it asks; skipped adds up', due && saved().wishes[0].done === 'skip' && /₹45,000 skipped so far/.test(txt()) && !/Still want it/.test(txt()), txt().slice(0, 200))
+    click(`[data-p="wishopen:${x.id}"]`); await sleep(50); click(`[data-p="wishbuy:${x.id}"]`); await sleep(50); click(`[data-p="wishspent:${x.id}"]`); await sleep(200)
+    step('bought: spending removes freedom days', saved().wishes[1].done === 'buy' && saved().spends[0]?.amt === 30000 && /380days/.test(txt()), txt().slice(0, 200))
+    click('[data-p="wishlog"]'); await sleep(50); click('[data-p="wishundo:old"]'); await sleep(200); step('an answer can be undone', saved().wishes[0].done === null && /Still want it/.test(txt()))
+    click('[data-p="whatif"]'); await sleep(100); const a = $('#wiout b').textContent, before = files['portfolio.json']; type('#wiextra', '10000'); const b = $('#wiout').textContent
+    type('#wiret', '2'); const c = $('#wiout').textContent, lbl = $('#wirett').textContent
+    step('what-if: saving more is sooner, retiring early is later', /\d{4}/.test(a) && /sooner than/.test(b) && b.slice(0, 8) !== a && /later than|Not in 50 years/.test(c) && /runs out|lasts/.test(c) && /2 yrs/.test(lbl) && files['portfolio.json'] === before, [a, b, c, lbl].join(' | '))
+    click('[data-p="whatif:targetadd"]'); await sleep(50); const kept = $('#wiextra').value; step('what-if: another goal keeps the sliders', kept === '10000' && $('#wiret').value === '2' && /\S/.test($('#wiout').textContent))
+    w.eval('closeSheet()'); w.eval("hd.pf.hideNw = true; renderHoldings()"); const mask = !/₹\d/.test(txt()) && !/380/.test(txt()) && /••••\s*days/.test(txt()); step('hidden amounts hide the days too', mask, txt().slice(0, 400))
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'things') { // a phone: net worth rises, goals don't; edit, resale price, sold
+    const day = w.eval('todayIST()'), ago = (n) => `${day.slice(0, 4) - n}-${day.slice(5) === '02-29' ? '02-28' : day.slice(5)}`, saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' ')
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 50000, d: day }], plan: { target: { amount: 100000, on: '2040-01-01' }, fi: { monthly: 10000, multiple: 25 }, goals: [{ name: 'House', amount: 100000, on: '2040-01-01' }] } })
+    w.eval("hd.pf = null; store.set('backup.asked', '1'); closeSheet()")
+    const goals = async () => { await go('#/holdings/goals', 800); return w.eval('JSON.stringify([pj.cards.map((c) => [c.have, c.chance]), goalPaces().map((g) => g.have), goalSources().map((x) => x.key), projectionStartNow()])') }
+    const g0 = await goals(); await go('#/holdings/nw', 800); const none = !/hings you own/.test(txt())
+    click('[data-r="nwadd"]'); await sleep(100); click('[data-r="nakind:thing"]'); await sleep(50); const dep0 = $('#tdep').value
+    click('[data-r="ttype:car"]'); await sleep(50); const dep1 = $('#tdep').value; click('[data-r="ttype:phone"]'); await sleep(50)
+    const lean = !$('#narate') && !$('#nasamt') && !$('[data-r^="nasip"]') && !$('[data-r^="nacls"]') && !$('[data-r^="naliq"]') && !!$('#tsell')
+    $('#naname').value = 'My phone'; $('#tcost').value = '10000'; $('#tbought').value = ago(2); click('[data-r="nasave"]'); await sleep(300)
+    const t = saved().assets[1], nw = w.eval('netWorthNow().total')
+    step('a phone adds its value today to net worth', none && dep0 === '35' && dep1 === '15' && lean && t?.kind === 'thing' && t.value === 10000 && t.d === ago(2) && Math.round(nw) === 54225 && /Without things you own: ₹50,000/.test(txt()) && /Paid ₹10,000 · 2 yrs · lost 58%/.test(txt()) && /Value lost ?₹5,775/.test(txt()), txt())
+    step('the job gets it apart', saved().engage.rest === 54225 && saved().engage.things === 4225 && !saved().engage.stale.length && saved().engage.goals.find((g) => g.name === 'House')?.fixed === 50000, JSON.stringify(saved().engage))
+    const g1 = await goals(); step('goals, target, FI and the projection do not move', g0 === g1 && /Counts your whole net worth, without things/.test(w.eval('JSON.stringify(pj.cards)')), g1)
+    await go('#/holdings/nw', 600); click('[data-h="hide:nw"]'); await sleep(200); click(`[data-r="nwedit:${t.id}"]`); await sleep(100)
+    const masked = !/₹\d/.test(txt()) && /lost 58%/.test(txt()) && $('#tcost').value === '' && !/₹\d/.test($('#sheet').textContent); $('#tdep').value = '20'; click('[data-r="nasave"]'); await sleep(200); click('[data-h="hide:nw"]'); await sleep(200)
+    step('hidden amounts stay hidden, and an edit keeps the price', masked && saved().assets[1].cost === 10000 && saved().assets[1].dep === 20 && /₹6,400/.test(txt()), JSON.stringify(saved().assets[1]))
+    click(`[data-r="nwedit:${t.id}"]`); await sleep(100); click('[data-r="tprice"]'); await sleep(50); $('#tnow').value = '7000'; click('[data-r="tpricesave"]'); await sleep(200)
+    const p = saved().assets[1]; click(`[data-r="nwedit:${t.id}"]`); await sleep(50); $('#naname').value = 'Old phone'; click('[data-r="nasave"]'); await sleep(200); const p2 = saved().assets[1]
+    step('a resale price sets the value, and editing keeps it', p.value === 7000 && p.d === day && p.cost === 10000 && p.bought === ago(2) && p2.value === 7000 && p2.name === 'Old phone')
+    click(`[data-r="nwedit:${t.id}"]`); await sleep(50); click('[data-r="tsold"]'); await sleep(50); const still = saved().assets.length === 2 && /bank balance/.test($('#sheet').textContent); click('[data-r="tsoldyes"]'); await sleep(200)
+    step('sold asks first, then leaves net worth', still && saved().assets.length === 1 && saved().engage.things === 0 && !/hings you own/.test(txt()))
+    click('[data-r="nwadd"]'); await sleep(50); click('[data-r="nakind:thing"]'); await sleep(50); $('#tcost').value = '10000'; $('#tbought').value = ago(1); $('#tsell').value = '3000'; click('[data-r="nasave"]'); await sleep(200)
+    step('"Sells for now" starts from today', saved().assets[1]?.value === 3000 && saved().assets[1].d === day && saved().assets[1].cost === 10000 && saved().assets[1].name === 'Phone')
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'taps') { // what widgets, the tile and the evening notification saved, and their settings
+    const day = w.eval('todayIST()'), saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' ')
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'p', kind: 'ppf', name: 'PPF', value: 1000, d: '2026-01-01', sip: { amt: 5000, day: 1, from: day.slice(0, 7) } }] }); w.eval("hd.pf = null; store.set('sip.prompted', todayIST()); store.set('backup.asked', '1'); closeSheet()")
+    let q = []
+    w.Native.taps = () => JSON.stringify(q); w.Native.tapsDone = (id) => { q = q.filter((t) => t.id > +id) }
+    await go('#/holdings/goals', 1500)
+    q = [{ id: 1001, k: 'spend', d: day, amt: 340, first: true }, { id: 1002, k: 'sip', a: 'p', d: day, amt: 5000 }]; w.onTaps(); await sleep(300)
+    step('taps are saved, shown and cleared', saved().spends[0]?.amt === 340 && saved().assets[0].adds.length === 1 && saved().engage.streak?.n === 1 && q.length === 0 && /Today ?₹340/.test(txt()), txt().slice(-300))
+    await go('#/holdings/nw', 600); click('[data-r="nwedit:p"]'); await sleep(100)
+    q = [{ id: 1003, k: 'unsip', a: 'p', d: day, amt: 5000 }, { id: 1004, k: 'spend', d: day, amt: 50 }]; w.onTaps(); const held = q.length
+    $('#naname').value = 'My PPF'; click('[data-r="nasave"]'); await sleep(400)
+    step('a tap made under an open form survives saving it', held === 2 && q.length === 0 && saved().assets[0].name === 'My PPF' && saved().assets[0].adds.length === 0 && saved().spends[0].amt === 390, JSON.stringify(saved().assets))
+    const save = w.Native.savePortfolio; w.Native.savePortfolio = () => 'disk full'; q = [{ id: 1005, k: 'spend', d: day, amt: 10 }]; w.onTaps(); const kept = q.length; w.Native.savePortfolio = save; w.onTaps(); await sleep(100)
+    step('a failed save keeps the tap, and counts it once', kept === 1 && q.length === 0 && saved().spends[0].amt === 400, JSON.stringify(saved().spends))
+    await go('#/settings', 600); const off = saved().evening.on; click('[data-p="evening"]'); await sleep(100); $('#eveningat').value = '20:15'; $('#eveningat').dispatchEvent(new w.Event('change', { bubbles: true }))
+    click('[data-p="limit"]'); await sleep(100); $('#dlim').value = '300'; click('[data-p="limsave"]'); await sleep(200)
+    step('evening question (off at first) and daily limit', off === false && saved().evening.on && saved().evening.at === '20:15' && saved().dayLimit === 300)
+    await go('#/holdings/goals', 800); step('over the limit is red', /₹400 of ₹300/.test(txt()) && !!d.querySelector('.gx-top .b.down'), txt().slice(-300))
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   if (process.env.ONLY === 'hooks') { // before you spend, the spend log, the SIP line, the daily and payday reminders
@@ -631,6 +807,10 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     click(`[data-act="schart"][data-v="${k}"]`); await sleep(300)
     step(`sector chart: ${k}`, d.querySelectorAll(sel).length > 0 && $(`[data-act="schart"][data-v="${k}"]`).classList.contains('on'), `${d.querySelectorAll(sel).length} parts`)
   }
+  click('[data-act="schart"][data-v="heat"]'); await sleep(300)
+  const cell = $('#tvmap .tvcell'); click(cell); await sleep(300)
+  step('heatmap: a stock inside a sector opens the sector', $('#zoom').classList.contains('on') && w.eval('zm.sid') === cell.dataset.open && !$('#sheet').classList.contains('on'))
+  click('[data-z="close"]'); await sleep(200)
   click('[data-act="schart"][data-v="bars"]'); await sleep(300)
   const firstBar = $('.sbar'); click(firstBar); await sleep(400)
   const cells0 = d.querySelectorAll('#zmap .tvcell').length, w0 = parseFloat($('#zmap').style.width)

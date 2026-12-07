@@ -310,6 +310,40 @@ public class PortfolioCheck {
         double[] wk = Portfolio.weekChange(new long[] { now0 - 9 * D, now0 - 8 * D, now0 - 2 * D, now0 }, new double[] { 90, 100, 105, 110 }, now0);
         ok(wk != null && wk[0] == 100 && wk[1] == 110, "week: last snapshot a week back vs newest");
 
+        // things you own: in net worth, out of the target and FI
+        ok(Portfolio.towardGoals(500000, 40000) == 460000 && Portfolio.towardGoals(500000, 0) == 500000 && Double.isNaN(Portfolio.towardGoals(Double.NaN, 40000)), "things don't count towards goals");
+        ok(Portfolio.milestone(500000, 1000000, 25) == 50 && Portfolio.milestone(Portfolio.towardGoals(500000, 40000), 1000000, 25) == 0, "a phone doesn't reach a milestone");
+
+        eq(Portfolio.wishTitle(java.util.Arrays.asList("Watch"), java.util.Arrays.asList(30000.0)), "Still want Watch? ₹30,000", "wish: one");
+        eq(Portfolio.wishTitle(java.util.Arrays.asList("A", "B"), java.util.Arrays.asList(1.0, 2.0)), "Still want these 2 things?", "wish: several");
+
+        eq(Portfolio.hoursText(6000, 300), "20 hours", "price in hours"); eq(Portfolio.hoursText(450, 300), "1.5 hours", "hours and a half");
+        eq(Portfolio.hoursText(300, 300), "1 hour", "one hour"); eq(Portfolio.hoursText(150, 300), "30 minutes", "minutes"); eq(Portfolio.hoursText(600000, 300), "2,000 hours", "many hours");
+        ok(Portfolio.level(1200000, 500000) == 1e6 && Portfolio.level(1200000, 1e6) == 0 && Portfolio.level(Double.NaN, 0) == 0, "net worth levels");
+        ok("soon".equals(Portfolio.dateStage(3, 3, false)) && Portfolio.dateStage(4, 3, false) == null && "day".equals(Portfolio.dateStage(0, 3, true)) && "late".equals(Portfolio.dateStage(-3, 3, false)) && Portfolio.dateStage(-1, 3, true) == null && Portfolio.dateStage(-4, 3, false) == null, "calendar: which reminder");
+        eq(Portfolio.dateText("Car insurance", "insurance", 12000, 3, false), "Car insurance: ₹12,000 due in 3 days", "calendar: a bill"); eq(Portfolio.dateText("SBI FD", "fd", 5, 1, false), "SBI FD matures tomorrow", "calendar: an FD");
+        eq(Portfolio.dateText("Gym", "sub", 900, 2, true), "Cancel Gym: ₹900 renews in 2 days", "calendar: a subscription to cancel"); eq(Portfolio.dateText("Card", "card", 0, -1, false), "Card: was due 1 day ago", "calendar: missed");
+        try { // the family file: locked, and nothing readable inside (checked with two PDF readers when written)
+            byte[] pdf = LockedPdf.make(java.util.Arrays.asList(new String[] { "h1", "Family file" }, new String[] { "p", "Nominee (Asha) ₹5" }), "correct horse", null);
+            String raw = new String(pdf, java.nio.charset.StandardCharsets.ISO_8859_1);
+            ok(raw.startsWith("%PDF-1.7") && raw.endsWith("%%EOF\n") && raw.contains("/R 6") && raw.contains("/AESV3") && !raw.contains("Nominee") && !raw.contains("Asha"), "locked PDF: encrypted");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("/U <([0-9a-f]{96})>").matcher(raw);
+            byte[] u = m.find() ? new java.math.BigInteger("01" + m.group(1), 16).toByteArray() : new byte[49]; // a leading 1 keeps the zeros
+            byte[] salt = java.util.Arrays.copyOfRange(u, 33, 41), want = java.util.Arrays.copyOfRange(u, 1, 33);
+            ok(java.util.Arrays.equals(want, LockedPdf.hash("correct horse".getBytes(), salt, new byte[0])) && !java.util.Arrays.equals(want, LockedPdf.hash("wrong".getBytes(), salt, new byte[0])), "locked PDF: only the password opens it");
+            ok(LockedPdf.wrap("x", 11, false).size() == 1 && LockedPdf.wrap(new String(new char[400]).replace("\0", "W"), 11, false).size() > 5, "locked PDF: long words are cut");
+        } catch (Exception e) { ok(false, "locked PDF: " + e); }
+        eq(Portfolio.guessText(4000, 6200), "You guessed ₹4,000, it was ₹6,200", "guess your week");
+        eq(Portfolio.splitText(java.util.Arrays.asList("bills", "g:House"), java.util.Arrays.asList(20000.0, 15000.0)), "Bills ₹20,000, House ₹15,000", "payday split");
+
+        // widgets and the tile: streak with this month's taps, typed amounts, a price in days
+        ok(Portfolio.streakNow(6, "2026-11", true, true, "2026-12") == 7 && Portfolio.streakNow(6, "2026-11", false, true, "2026-12") == 6 && Portfolio.streakNow(6, "2026-11", true, false, "2026-12") == 6, "streak: grows once all are in");
+        ok(Portfolio.streakNow(7, "2026-12", true, true, "2026-12") == 7 && Portfolio.streakNow(7, "2026-12", false, true, "2026-12") == 6, "streak: counted once, an undo takes it back");
+        ok(Portfolio.streakNow(6, "2026-10", false, false, "2026-12") == 0 && Portfolio.streakNow(0, "", true, true, "2026-12") == 1 && Portfolio.streakNow(3, "2026-12", true, true, "2027-01") == 4, "streak: broken, new, over a year");
+        ok(Portfolio.amount("450") == 450 && Portfolio.amount(" ₹1,200.50 ") == 1200.5 && Portfolio.amount("Rs. 90") == 90 && Portfolio.amount("0") == 0, "amount");
+        ok(Double.isNaN(Portfolio.amount("")) && Double.isNaN(Portfolio.amount(null)) && Double.isNaN(Portfolio.amount("lots")) && Double.isNaN(Portfolio.amount("-5")) && Double.isNaN(Portfolio.amount("1e9")), "amount: not one");
+        eq(Portfolio.daysText(2000, 400), "5 days", "days"); eq(Portfolio.daysText(400, 400), "1 day", "a day"); eq(Portfolio.daysText(100, 400), "Less than a day", "under a day"); eq(Portfolio.daysText(500000, 400), "1,250 days", "grouped");
+
         // hide amounts: rupees masked in notifications and widgets, percentages kept
         eq(Portfolio.mask("Holdings ₹1,07,900 — below your ₹1,08,000", true), "Holdings ₹ •••• — below your ₹ ••••", "mask: levels");
         eq(Portfolio.mask("Down −₹5,000.50 today (−1.2%)", true), "Down ₹ •••• today (−1.2%)", "mask: signed, % kept");

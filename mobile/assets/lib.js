@@ -232,6 +232,12 @@ const researchLinks = (sym, et) => [
   { name: 'Google Finance', hint: 'Quick quote', url: `https://www.google.com/finance/quote/${encodeURIComponent(sym)}:NSE` },
 ]
 
+/** Where to read more on a mutual fund. Screener and TradingView don't list Indian funds, and these sites' pages aren't
+ *  keyed by AMFI code, so each opens a search limited to that site. `name` carries the plan. */
+const fundLinks = (name) => [['Value Research', 'Rating, risk', 'site:valueresearchonline.com'], ['Morningstar', 'Rating, portfolio', 'site:morningstar.in'], ['Moneycontrol', 'Holdings, peers', 'site:moneycontrol.com/mutual-funds'],
+  ['Tickertape', 'Ratios, compare', 'site:tickertape.in/mutualfunds'], ['Factsheet', 'From the fund house', 'factsheet'], ['News', 'Latest on this fund', 'mutual fund news']]
+  .map(([n, hint, q]) => ({ name: n, hint, url: `https://www.google.com/search?q=${encodeURIComponent(q.startsWith('site:') ? `${q} ${name}` : `${name} ${q}`)}` }))
+
 // ---- the Feed: 40-card pages picked from the sector feed alone (FEED_PLAN.md §10) ----------------
 // No randomness: the same data + the same `seen` gives the same cards.
 const FEED_PAGE = 40, FEED_MIN_MCAP = 500, FEED_PER_SECTOR = 3, FEED_MIN_SMALLER = 5, NEWS_EVERY = 5
@@ -723,9 +729,17 @@ const NUDGES = [
   ['month', 'Monthly net worth', 'Early each month: where net worth ended last month, and the change'],
   ['week', 'Weekly recap', 'Sunday evening: how your holdings did this week'],
   ['stale', 'Balances to update', 'Mid-month, when EPF, PPF, bank and other balances are 4+ months old'],
+  ['year', 'Your year in money', 'Late December: your best month, longest streak and what you skipped'],
   ['tax', 'Year-end tax check', 'Mid-March: gains to book under the yearly exemption, losses to set off, before 31 March'],
   ['away', 'While you\'re away', 'One reminder after 2 weeks without opening the app, one more after a month'],
 ]
+// the money calendar: [id, label, repeats, days' notice]; months between repeats
+const DATE_KINDS = [['card', 'Card bill', 'month', 3], ['insurance', 'Insurance', 'year', 15], ['emi', 'Loan EMI', 'month', 3], ['other', 'Other', 'once', 3]]
+const EVERY = { once: 0, month: 1, quarter: 3, half: 6, year: 12 }
+const SUB_KINDS = [['ott', 'OTT'], ['gym', 'Gym'], ['app', 'App'], ['cloud', 'Cloud'], ['other', 'Other']]
+const POLICY_TYPES = [['life', 'Life'], ['health', 'Health'], ['vehicle', 'Vehicle'], ['home', 'Home'], ['other', 'Other']]
+// net worth levels, each a badge (Portfolio.java LEVELS is the same list)
+const LEVELS = [1e5, 5e5, 1e6, 2.5e6, 5e6, 1e7, 2e7, 5e7, 1e8]
 const SYM_RE = /^[A-Z0-9&.\-]{1,20}$/
 /** A holding's lots from a file: dated or not, quantity above 0, price 0 or more (or unknown); 200 at most.
  *  null when there are fewer than two (the holding's own qty / avg / date say it all then). */
@@ -753,7 +767,7 @@ function cleanPortfolio(o) {
   const holdings = (Array.isArray(o?.holdings) ? o.holdings : []).filter((h) => h && SYM_RE.test(h.sym) && ok(h.qty) && h.qty > 0 && (h.avg == null || (ok(h.avg) && h.avg >= 0)))
     .slice(0, 500).map((h) => { const pf = pfOf(h.pf), lots = cleanLots(h.lots)
       const base = { id: holdingId(pf, h.sym), pf, sym: h.sym, name: str(h.name) || h.sym, ...extra(h), qty: h.qty, avg: h.avg ?? null, date: normDate(h.date),
-        ...(ASSET_CLASSES.some(([c]) => c === h.cls) ? { cls: h.cls } : {}) }
+        ...(PICK_CLASSES.some(([c]) => c === h.cls) ? { cls: h.cls } : {}) }
       return lots ? withLots(base, lots) : base })
   // named watchlists ("main" always exists); a watched stock is one entry that belongs to one or more of them
   const watchlists = [{ id: 'main', name: 'Watchlist' }]
@@ -762,10 +776,10 @@ function cleanPortfolio(o) {
     if (id === 'main' && name) watchlists[0].name = name
     else if (/^[a-z0-9]{1,12}$/.test(id) && name && !watchlists.some((x) => x.id === id) && watchlists.length < 20) watchlists.push({ id, name })
   }
-  const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && !w.sym.startsWith('MF')).slice(0, 300)
+  const watch = (Array.isArray(o?.watch) ? o.watch : []).filter((w) => w && SYM_RE.test(w.sym) && (/^MF\d+$/.test(w.sym) ? w.kind === 'mf' && w.sym === `MF${w.code}` : true)).slice(0, 300)
     .map((w) => {
       const lists = (Array.isArray(w.lists) ? w.lists : []).filter((id, i, a) => watchlists.some((x) => x.id === id) && a.indexOf(id) === i)
-      return { sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: 'stock' }), lists: lists.length ? lists : ['main'] }
+      return { sym: w.sym, name: str(w.name) || w.sym, ...extra({ ...w, kind: /^MF\d+$/.test(w.sym) ? 'mf' : 'stock' }), lists: lists.length ? lists : ['main'] }
     }).filter((w, i, a) => a.findIndex((x) => x.sym === w.sym) === i)
   const syms = new Set([...holdings.map((h) => h.sym), ...watch.map((w) => w.sym)])
   const needsSym = (a) => ALERT_METRICS.find(([k]) => k === a.kind)?.[3] ?? ALERT_KINDS.find(([k]) => k === a.kind)?.[3]
@@ -789,9 +803,13 @@ function cleanPortfolio(o) {
     .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
   // net worth items (everything beyond holdings), 100 at most
   const assets = (Array.isArray(o?.assets) ? o.assets : []).filter((a) => a && ASSET_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value >= 0).slice(0, 100)
-    .map((a) => ({ id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: a.kind, name: str(a.name, 40)?.trim() || kindOf(a.kind)[1], value: a.value, d: date(a.d) || null,
+    .map((a) => isThing(a) ? {
+      id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: 'thing', name: str(a.name, 40)?.trim() || kindOf('thing')[1], value: a.value, d: date(a.d) || date(a.bought) || null,
+      type: THING_TYPES.some(([t]) => t === a.type) ? a.type : 'other', cost: ok(a.cost) && a.cost > 0 ? a.cost : a.value, bought: date(a.bought) || date(a.d) || null,
+      dep: ok(a.dep) && a.dep >= 0 && a.dep <= 100 ? a.dep : thingDep(a.type), rate: null, maturity: null, ref: null, cls: null, liquid: false, emi: null, sip: null, adds: [],
+    } : ({ id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: a.kind, name: str(a.name, 40)?.trim() || kindOf(a.kind)[1], value: a.value, d: date(a.d) || null,
       rate: ok(a.rate) && a.rate > 0 && a.rate < 50 ? a.rate : null, maturity: date(a.maturity) || null, ref: ok(a.ref) && a.ref > 0 ? a.ref : null,
-      cls: ASSET_CLASSES.some(([c]) => c === a.cls) ? a.cls : null, liquid: a.liquid === true,
+      cls: PICK_CLASSES.some(([c]) => c === a.cls) ? a.cls : null, liquid: a.liquid === true,
       emi: kindOf(a.kind)[3] && ok(a.emi) && a.emi > 0 ? a.emi : null, // loans: the monthly instalment (projection)
       // a monthly contribution (amount, day of the month, first month) and what went in: monthly ones (sip: true,
       // amt 0 = that month skipped) and one-time additions; 600 at most (50 years of months)
@@ -805,6 +823,39 @@ function cleanPortfolio(o) {
   const fmvSrc = Object.fromEntries(Object.entries(o?.fmvSrc && typeof o.fmvSrc === 'object' ? o.fmvSrc : {}).filter(([k, v]) => k in fmv && ['bse', 'feed', 'typed'].includes(v)))
   return { v: 1, hide: o?.hide === true, hideNw: o?.hideNw === true, plan: cleanPlan(o?.plan), watchlists, fmv, fmvSrc, imported: ok(o?.imported) ? o.imported : null, assets, updates: o?.updates !== false, portfolios: pfs, holdings, watch, alerts, actions, divs, sells, events, notify: NOTIFY.some(([k]) => k === o?.notify) ? o.notify : 'hourly', filings: o?.filings !== false,
     // the daily goal reminder (off until asked for), the payday one, and one spending total a day (400 days)
+    // the evening "how much did you spend?" (off until asked for), the daily spending limit, and the last widget tap applied
+    evening: { on: o?.evening?.on === true, at: /^([01]\d|2[0-3]):[0-5]\d$/.test(o?.evening?.at || '') ? (o.evening.at > '23:30' ? '23:30' : o.evening.at) : '21:00' },
+    // freedom days: what a day costs (typed); the wish freezer: frozen until a date, then bought or skipped
+    perDay: ok(o?.perDay) && o.perDay > 0 ? o.perDay : null,
+    wishes: (Array.isArray(o?.wishes) ? o.wishes : []).filter((x, i, all) => x && str(x.id, 40) && str(x.name, 40)?.trim() && ok(x.amt) && x.amt > 0 && date(x.until) && all.findIndex((y) => y?.id === x.id) === i).slice(-500)
+      .map((x) => ({ id: str(x.id, 40), name: str(x.name, 40).trim(), amt: x.amt, until: x.until, done: ['buy', 'skip'].includes(x.done) ? x.done : null, on: date(x.on) || null })),
+    // games: opened envelopes (n of 1-100, saved to item `to`), extra loan payments (hp: the balance before), weekly
+    // spending guesses (w: the Monday), the payday split (jars: 'bills', 'fun', 'savings' or 'g:<goal name>')
+    envelopes: Number.isInteger(o?.envelopes?.seed) && o.envelopes.seed > 0 ? { seed: o.envelopes.seed, open: (Array.isArray(o.envelopes.open) ? o.envelopes.open : [])
+      .filter((x, i, all) => x && Number.isInteger(x.n) && x.n >= 1 && x.n <= 100 && date(x.d) && all.findIndex((y) => y?.n === x.n) === i).map((x) => ({ n: x.n, d: x.d, to: str(x.to, 40) })) } : null,
+    hits: (Array.isArray(o?.hits) ? o.hits : []).filter((x) => x && str(x.id, 40) && str(x.a, 40) && date(x.d) && ok(x.amt) && x.amt > 0 && ok(x.hp) && x.hp > 0).slice(-500)
+      .map((x) => ({ id: str(x.id, 40), a: str(x.a, 40), d: x.d, amt: x.amt, saved: ok(x.saved) && x.saved >= 0 ? x.saved : null, hp: x.hp })),
+    guess: { on: o?.guess?.on === true, weeks: [...new Map((Array.isArray(o?.guess?.weeks) ? o.guess.weeks : []).filter((x) => x && date(x.w) && ok(x.amt) && x.amt > 0).map((x) => [x.w, { w: x.w, amt: x.amt }])).values()]
+      .sort((a, b) => a.w < b.w ? -1 : 1).slice(-60) },
+    split: ok(o?.split?.salary) && o.split.salary > 0 ? { salary: o.split.salary, jars: (Array.isArray(o.split.jars) ? o.split.jars : [])
+      .filter((x, i, all) => x && (['bills', 'fun', 'savings'].includes(x.k) || /^g:./s.test(str(x.k, 44) || '')) && ok(x.amt) && x.amt > 0 && all.findIndex((y) => y?.k === x.k) === i).slice(0, 20).map((x) => ({ k: str(x.k, 44), amt: x.amt })) } : null,
+    // take-home a month and hours a week (a price in hours of work); net worth levels reached (null: never looked; on null: before that)
+    work: ok(o?.work?.pay) && o.work.pay > 0 && ok(o.work.hours) && o.work.hours >= 1 && o.work.hours <= 120 ? { pay: o.work.pay, hours: o.work.hours } : null,
+    levels: Array.isArray(o?.levels) ? LEVELS.map((a) => o.levels.find((x) => x?.a === a)).filter(Boolean).map((x) => ({ a: x.a, on: date(x.on) || null })) : null,
+    // money calendar: dates you added (d: the first one, done: the last one dealt with, a: the loan or card it's for), what's
+    // done of the automatic ones; subscriptions; the family file (no passwords or PINs)
+    dates: (Array.isArray(o?.dates) ? o.dates : []).filter((x) => x && str(x.id, 40) && str(x.name, 40)?.trim() && date(x.d)).slice(0, 100)
+      .map((x) => ({ id: str(x.id, 40), kind: DATE_KINDS.some(([k]) => k === x.kind) ? x.kind : 'other', name: str(x.name, 40).trim(), d: x.d, every: x.every in EVERY ? x.every : 'once', amt: ok(x.amt) && x.amt > 0 ? x.amt : null,
+        before: Number.isInteger(x.before) && x.before >= 1 && x.before <= 60 ? x.before : 3, auto: x.auto === true, done: date(x.done) || null, a: str(x.a, 40) })),
+    calendar: { remind: o?.calendar?.remind !== false, tax: o?.calendar?.tax === true, done: Object.fromEntries(Object.entries(o?.calendar?.done && typeof o.calendar.done === 'object' ? o.calendar.done : {}).filter(([, v]) => date(v)).slice(-200)) },
+    subs: (Array.isArray(o?.subs) ? o.subs : []).filter((x) => x && str(x.id, 40) && str(x.name, 40)?.trim() && ok(x.amt) && x.amt > 0).slice(0, 100)
+      .map((x) => ({ id: str(x.id, 40), kind: SUB_KINDS.some(([k]) => k === x.kind) ? x.kind : 'other', name: str(x.name, 40).trim(), amt: x.amt, every: EVERY[x.every] > 0 ? x.every : 'month', d: date(x.d) || null, mark: ['keep', 'cancel', 'gone'].includes(x.mark) ? x.mark : null })),
+    family: { exported: date(o?.family?.exported) || null,
+      people: (Array.isArray(o?.family?.people) ? o.family.people : []).filter((x) => x && str(x.id, 40) && str(x.name, 40)?.trim()).slice(0, 30).map((x) => ({ id: str(x.id, 40), name: str(x.name, 40).trim(), rel: str(x.rel, 40) || '', phone: str(x.phone, 20) || '' })),
+      info: Object.fromEntries(Object.entries(o?.family?.info && typeof o.family.info === 'object' ? o.family.info : {}).filter(([k, v]) => k.length <= 44 && v && typeof v === 'object').slice(0, 150).map(([k, v]) => [k, { nominee: str(v.nominee, 60) || '', where: str(v.where, 80) || '', note: str(v.note, 200) || '' }])),
+      policies: (Array.isArray(o?.family?.policies) ? o.family.policies : []).filter((x) => x && str(x.id, 40) && str(x.name, 40)?.trim()).slice(0, 50).map((x) => ({ id: str(x.id, 40), type: POLICY_TYPES.some(([k]) => k === x.type) ? x.type : 'other', name: str(x.name, 40).trim(), company: str(x.company, 60) || '', number: str(x.number, 40) || '',
+        nominee: str(x.nominee, 60) || '', phone: str(x.phone, 20) || '', cover: ok(x.cover) && x.cover > 0 ? x.cover : null, amt: ok(x.amt) && x.amt > 0 ? x.amt : null, d: date(x.d) || null, every: EVERY[x.every] > 0 ? x.every : 'year', done: date(x.done) || null })) },
+    dayLimit: ok(o?.dayLimit) && o.dayLimit > 0 ? o.dayLimit : null, tapSeen: Number.isSafeInteger(o?.tapSeen) && o.tapSeen > 0 ? o.tapSeen : 0,
     daily: { on: o?.daily?.on === true, at: /^([01]\d|2[0-3]):[0-5]\d$/.test(o?.daily?.at || '') ? (o.daily.at > '23:30' ? '23:30' : o.daily.at) : '09:00' },
     payday: o?.payday && Number.isInteger(o.payday.day) && o.payday.day >= 1 && o.payday.day <= 31 && ok(o.payday.amt) && o.payday.amt > 0
       ? { day: o.payday.day, amt: o.payday.amt, goal: cleanPlan(o?.plan).goals.some((g) => g.name === o.payday.goal) ? o.payday.goal : null } : null,
@@ -814,6 +865,10 @@ function cleanPortfolio(o) {
     // what the job needs for the check-ins, written by the page: the day the app was last opened, net worth
     // outside holdings (the job adds its live holdings value) and the balances due for an update
     engage: { opened: date(o?.engage?.opened) || null, rest: ok(o?.engage?.rest) ? Math.round(o.engage.rest) : null,
+      things: ok(o?.engage?.things) && o.engage.things > 0 ? Math.round(o.engage.things) : 0, // the part of rest that's things you own
+      // the calendar's dates for the next year, for the job's reminders
+      cal: (Array.isArray(o?.engage?.cal) ? o.engage.cal : []).filter((x) => x && str(x.key, 60) && str(x.name, 60) && date(x.d)).slice(0, 300)
+        .map((x) => ({ key: str(x.key, 60), name: str(x.name, 60), kind: str(x.kind, 12) || 'other', d: x.d, amt: ok(x.amt) && x.amt > 0 ? x.amt : 0, before: Number.isInteger(x.before) && x.before > 0 ? x.before : 3, auto: x.auto === true, cancel: x.cancel === true })),
       stale: (Array.isArray(o?.engage?.stale) ? o.engage.stale : []).map((x) => str(x, 40)).filter(Boolean).slice(0, 5),
       // the savings streak: n months, unbroken through a month, and the first day one of the savings is due
       streak: Number.isInteger(o?.engage?.streak?.n) && o.engage.streak.n > 0 && /^\d{4}-\d{2}$/.test(o.engage.streak.through || '') && o.engage.streak.day >= 1 && o.engage.streak.day <= 31
@@ -939,6 +994,126 @@ function parseAmfiNav(text) {
   }
   return out
 }
+// ---- mutual funds: search (AMFI's daily file, on the phone) and a fund's history (mfapi) ----
+const words = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter(Boolean)
+/** How well `q` fits: every word typed must start a word of `title` or `more`. 0 = the title starts with it, 1 = all in
+ *  the title, 2 = some only in `more`, null = no. */
+function matchRank(q, title, more = '') {
+  const qs = words(q), ts = words(title), ms = words(more)
+  if (!qs.length) return null
+  if (ts.join(' ').startsWith(qs.join(' '))) return 0
+  if (qs.every((w) => ts.some((t) => t.startsWith(w)))) return 1
+  return qs.every((w) => ts.some((t) => t.startsWith(w)) || ms.some((t) => t.startsWith(w))) ? 2 : null
+}
+/** AMFI's NAVAll.txt -> funds [{ name, house, cat, plans: [{ code, plan, option, nav, date }] }], one per fund with all its
+ *  plans. Schemes whose NAV stopped 45+ days before the file's newest (matured, merged) are left out. */
+function parseFunds(text) {
+  const by = new Map()
+  let house = '', cat = '', newest = 0
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const f = line.split(';')
+    if (f.length < 6) {
+      const l = line.trim(), m = l.match(/^[^(]*Schemes?\s*\((.*)\)$/i)
+      if (m) cat = m[1].split(' - ').pop().trim(); else if (/mutual fund$/i.test(l)) house = l
+      continue
+    }
+    const code = f[0].trim(), nav = parseNum(f.at(-2)), at = Date.parse(`${f.at(-1).trim().replace(/-/g, ' ')} UTC`), name = (f[3] || '').trim()
+    if (!/^\d{1,8}$/.test(code) || !(nav > 0) || Number.isNaN(at) || !name) continue
+    newest = Math.max(newest, at)
+    const key = `${house}|${name.toLowerCase()}`
+    if (!by.has(key)) by.set(key, { name, house, cat, plans: [] })
+    by.get(key).plans.push({ code, plan: f.length >= 8 ? f[4].trim() : '', option: f.length >= 8 ? f[5].trim() : '', nav, date: new Date(at).toISOString().slice(0, 10) })
+  }
+  const from = new Date(newest - 45 * DAY).toISOString().slice(0, 10), out = []
+  for (const g of by.values()) { g.plans = g.plans.filter((p) => p.date >= from).sort((a, b) => planRank(a) - planRank(b)); if (g.plans.length) out.push(g) }
+  return out
+}
+const planText = (p) => [p.plan, p.option].filter((x) => x && x !== '-').map((x) => x.replace(/\s+(plan|option)$/i, '')).join(' · ')
+const PLAN_WORDS = new Set(['direct', 'regular', 'growth', 'idcw', 'dividend', 'plan', 'option', 'mutual', 'fund', 'funds', 'mf'])
+/** Direct before regular, growth before payouts - unless the words typed ask for the other one. */
+function planRank(p, typed = []) {
+  const t = `${p.plan} ${p.option} ${p.name || ''}`.toLowerCase(), reg = typed.includes('regular'), pay = typed.includes('idcw') || typed.includes('dividend')
+  return (/direct/.test(t) === reg ? 2 : 0) + (/growth/.test(t) === pay ? 1 : 0)
+}
+/** Funds matching `q`, best first. Words like "direct" or "fund" choose the plan (its `plans` order) instead of filtering. */
+function searchFunds(funds, q) {
+  const typed = words(q), core = typed.filter((w) => !PLAN_WORDS.has(w)), ask = (core.length ? core : typed).join(' ')
+  return funds.map((g) => ({ g, r: matchRank(ask, g.name, `${g.house} ${g.cat}`) })).filter((x) => x.r != null)
+    .sort((a, b) => a.r - b.r || a.g.name.length - b.g.name.length || a.g.name.localeCompare(b.g.name))
+    .map(({ g }) => ({ ...g, plans: [...g.plans].sort((a, b) => planRank(a, typed) - planRank(b, typed)) }))
+}
+/** mfapi's [{ date: dd-mm-yyyy, nav }] newest first -> [{ d: YYYY-MM-DD, nav }] oldest first. */
+const fundNavs = (data) => (Array.isArray(data) ? data : []).map((x) => ({ d: String(x?.date || '').split('-').reverse().join('-'), nav: parseNum(x?.nav) }))
+  .filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.d) && x.nav > 0).sort((a, b) => a.d < b.d ? -1 : 1)
+const FUND_RANGES = { '1M': 31, '6M': 183, '1Y': 366, '3Y': 1096, '5Y': 1827, Max: Infinity }
+function fundBars(navs, range) {
+  if (!navs.length) return []
+  const from = dayMs(navs.at(-1).d) - FUND_RANGES[range] * DAY
+  return navs.filter((x) => dayMs(x.d) >= from).map((x) => ({ t: dayMs(x.d) / 1000, o: x.nav, h: x.nav, l: x.nav, c: x.nav, v: 0 }))
+}
+/** [[label, %]] to the last NAV; a year and longer are per year. null where the fund isn't that old. */
+function fundReturns(navs) {
+  const last = navs.at(-1)
+  if (!last) return []
+  const back = (months) => { const [y, m, d] = last.d.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 - months, 1)); t.setUTCDate(Math.min(d, new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate())); return t.toISOString().slice(0, 10) }
+  return [['1 month', 1], ['6 months', 6], ['1 year', 12], ['3 years', 36], ['5 years', 60], ['10 years', 120]].map(([k, m]) => {
+    const d = back(m), then = navs[0].d <= d ? navs.filter((x) => x.d <= d).at(-1) : null
+    return [m > 12 ? `${k}, a year` : k, then ? (Math.pow(last.nav / then.nav, m >= 12 ? 12 / m : 1) - 1) * 100 : null]
+  })
+}
+// ---- the search screen's places to go: [id, title, what it is, icon, route, other words, what to tap (or #section) there] ----
+const PLACES = [
+  ['feed', 'Feed', 'Today, one card at a time', 'feed', 'feed', 'home news cards'],
+  ['markets', 'Markets', 'Indices, watchlists, movers', 'markets', 'markets', 'breadth gainers losers filings events'],
+  ['watchlist', 'Watchlists', 'On Markets', 'star', 'markets', 'watch starred'],
+  ['sectors', 'Sectors', 'Every NSE stock by sector', 'sectors', 'sectors', 'heatmap industry'],
+  ['portfolio', 'Portfolio', 'Your holdings', 'wallet', 'holdings/pf', 'wealth holdings stocks funds pnl profit'],
+  ['networth', 'Net worth', 'Everything you own and owe', 'wallet', 'holdings/nw', 'wealth assets loans epf ppf nps gold property streak'],
+  ['goals', 'Goals', 'What you\'re saving for', 'wallet', 'holdings/goals', 'wealth target house spending fire retirement'],
+  ['statement', 'Statement', 'All the money you\'ve put in', 'repeat', 'statement/all', 'contributions sip history passbook'],
+  ['projection', 'Projection', 'Where your net worth could go', 'trend', 'projection', 'forecast monte carlo crash retirement financial independence fire'],
+  ['returns', 'Returns', 'XIRR against the Nifty 50', 'trend', 'reports/returns', 'reports xirr performance benchmark'],
+  ['tax', 'Tax', 'Capital gains and the ITR export', 'wallet', 'reports/tax', 'reports ltcg stcg 112a harvest itr'],
+  ['dividends', 'Dividends', 'Received and expected', 'wallet', 'reports/dividends', 'reports income payout'],
+  ['actions', 'Splits & bonuses', 'Corporate actions', 'repeat', 'reports/actions', 'reports corporate split bonus'],
+  ['settings', 'Settings', 'Theme, notifications, data', 'gear', 'settings', 'preferences options'],
+  ['appearance', 'Theme', 'Settings', 'gear', 'settings', 'appearance colours colors dark light template', '#set-appearance'],
+  ['fonts', 'Fonts', 'Settings', 'gear', 'settings', 'text size zoom typeface', '#set-fonts'],
+  ['notify', 'Notifications', 'Settings', 'gear', 'settings', 'reminders alerts check-ins payday daily', '#set-notify'],
+  ['privacy', 'Privacy & widgets', 'Settings', 'gear', 'settings', 'app lock fingerprint hide home screen', '#set-privacy'],
+  ['data', 'Data & backup', 'Settings', 'gear', 'settings', 'import export csv excel cas broker sync restore erase delete', '#set-data'],
+  ['about', 'About', 'Settings', 'gear', 'settings', 'version credits', '#set-about'],
+  ['addholding', 'Add a holding', 'A stock, ETF or mutual fund', 'plus', 'holdings/pf', 'buy new stock fund', '[data-h="add"]'],
+  ['addasset', 'Add an asset or loan', 'To net worth', 'plus', 'holdings/nw', 'new bank fd epf ppf gold property credit card phone laptop car bike gadget vehicle things', '[data-r="nwadd"]'],
+  ['addgoal', 'Add a goal', 'With an amount and a date', 'plus', 'holdings/goals', 'new saving target', '[data-p="goaladd"]'],
+  ['spendask', 'Before you spend', 'A price in days of saving', 'wallet', 'holdings/goals', 'purchase afford', '[data-p="spendask"]'],
+  ['freedom', 'Freedom days', 'How long you could live without a salary', 'wallet', 'holdings/goals', 'runway emergency fund salary job quit', '[data-p="freedom"]'],
+  ['wish', 'Freeze a wish', 'Wait 7 days before buying', 'plus', 'holdings/goals', 'wish freezer impulse buy skip purchase', '[data-p="wishadd"]'],
+  ['whatif', 'What if', 'Save more or retire earlier', 'trend', 'holdings/goals', 'slider retire scenario goal date sooner', '[data-p="whatif"]'],
+  ['hours', 'Price in work hours', 'What a price costs in hours of your work', 'wallet', 'holdings/goals', 'hourly pay wage salary time', '[data-p="spendask"]'],
+  ['habit', 'Small habit, big number', 'A little a day, for years', 'trend', 'games/habit', 'compound interest sip calculator daily'],
+  ['race', 'Inflation race', 'FD, gold and stocks against rising prices', 'trend', 'games/race', 'inflation fd gold nifty real return'],
+  ['levels', 'Net worth levels', 'Your badges', 'star', 'holdings/nw', 'badge reward lakh crore milestone', '#set-levels'],
+  ['year', 'Your year in money', 'Best month, longest streak, total skipped', 'star', 'games/year', 'story december wrapped review reward'],
+  ['calendar', 'Money calendar', 'Bills, renewals, EMIs and maturities', 'repeat', 'life/calendar', 'due date reminder card bill insurance emi advance tax fd maturity'],
+  ['subs', 'Subscriptions', 'Keep or cancel', 'repeat', 'life/subs', 'leak ott gym app cloud renew membership'],
+  ['family', 'Family file', 'Nominees, insurance and who to call', 'wallet', 'life/family', 'nominee emergency locked pdf will death'],
+  ['games', 'Games', 'Saving games and challenges', 'wallet', 'games', 'challenge play fun'],
+  ['envelopes', '100 envelopes', 'Save ₹50,500, one envelope at a time', 'wallet', 'games/envelopes', 'game challenge saving'],
+  ['boss', 'Loan boss fight', 'Extra payments and the interest saved', 'wallet', 'games/boss', 'game prepay prepayment emi debt monster'],
+  ['crash', 'Crash drill', 'Hold, sell or buy more?', 'trend', 'games/crash', 'game 2008 2020 market fall simulate'],
+  ['guess', 'Guess your week', 'What did you spend?', 'wallet', 'games/guess', 'game spending recap'],
+  ['split', 'Payday split', 'Salary into jars', 'wallet', 'games/split', 'game budget salary bills fun jar'],
+  ['spendlog', 'Log spending', 'Today\'s total', 'plus', 'holdings/goals', 'expense spent', '[data-p="spendlog"]'],
+  ['limit', 'Daily spending limit', 'Settings', 'wallet', 'settings', 'budget cap quick spend widget', '[data-p="limit"]'],
+  ['evening', 'Evening spending question', 'Settings', 'gear', 'settings', 'notification reply ask spent today tile widget', '#set-spend'],
+  ['alerts', 'Price alerts', 'Your alerts', 'trend', 'holdings/pf', 'notify above below', '[data-h="alerts"]'],
+  ['hidepf', 'Hide or show portfolio amounts', 'Settings', 'eye', 'settings', 'mask privacy', '[data-h="hide:pf"]'],
+  ['hidenw', 'Hide or show net worth amounts', 'Settings', 'eye', 'settings', 'mask privacy', '[data-h="hide:nw"]'],
+  ['leaves', 'What leaves this phone', 'Privacy', 'eye', 'settings', 'network data sent tracking', '[data-act="pv-leaves"]'],
+].map(([id, title, sub, icon, to, more, then]) => ({ id, title, sub, icon, to, more, then: then || null }))
+/** Items ({ title, more }) matching `q`, best first; nothing for a single letter. */
+const findPlaces = (items, q) => q.trim().length < 2 ? [] : items.map((x, i) => ({ x, i, r: matchRank(q, x.title, x.more) })).filter((m) => m.r != null).sort((a, b) => a.r - b.r || a.i - b.i).map((m) => m.x)
 // ---- filings that matter to a holder (the job notifies on these; Portfolio.java keeps the same list) ----
 const FILING_KINDS = [
   [/financial results|\bresults?\b/i, 'Results'], [/board meeting/i, 'Board meeting'], [/dividend/i, 'Dividend'], [/record date/i, 'Record date'],
@@ -1345,15 +1520,34 @@ const ASSET_KINDS = [
   ['bank', 'Bank / savings', 'cash', false, false], ['fd', 'Fixed deposit', 'debt', false, true], ['epf', 'EPF', 'debt', false, true],
   ['ppf', 'PPF', 'debt', false, true], ['nps', 'NPS', 'equity', false, false], ['gold', 'Gold (jewellery, coins, SGB)', 'gold', false, false],
   ['property', 'Property', 'realestate', false, false], ['cash', 'Cash', 'cash', false, false], ['other', 'Other', 'other', false, true],
-  ['loan', 'Loan', 'debt', true, false], ['card', 'Credit card', 'cash', true, false],
+  ['thing', 'Gadgets, vehicles & things', 'things', false, false], ['loan', 'Loan', 'debt', true, false], ['card', 'Credit card', 'cash', true, false],
 ]
-const ASSET_CLASSES = [['equity', 'Equity'], ['debt', 'Debt'], ['gold', 'Gold'], ['cash', 'Cash'], ['realestate', 'Real estate'], ['other', 'Other']]
+const ASSET_CLASSES = [['equity', 'Equity'], ['debt', 'Debt'], ['gold', 'Gold'], ['cash', 'Cash'], ['realestate', 'Real estate'], ['other', 'Other'], ['things', 'Things you own']]
+// the classes you can pick for an item or holding: 'things' is only for kind 'thing'
+const PICK_CLASSES = ASSET_CLASSES.filter(([c]) => c !== 'things')
+// Things you own (kind 'thing') lose value: { type, cost (price paid), bought, dep (% lost a year) }. value / d are the last
+// known value and its date - what was paid, until a resale price is entered. In net worth, but never in what pays for a
+// goal, the target, financial independence or the projection. [id, label, % lost a year by default]
+const THING_TYPES = [['phone', 'Phone', 35], ['laptop', 'Laptop / tablet', 30], ['appliance', 'TV / appliance', 20], ['furniture', 'Furniture', 15],
+  ['car', 'Car', 15], ['bike', 'Bike / scooter', 15], ['other', 'Other', 20]]
+const thingDep = (type) => (THING_TYPES.find(([t]) => t === type) || THING_TYPES.at(-1))[2]
+const isThing = (a) => a.kind === 'thing'
+/** Years from `d` to `today` by the calendar (an anniversary is a whole number, leap years or not); 0 before it. */
+function yearsSince(d, today) {
+  const t = dayMs(today), [y, m, dd] = d.split('-').map(Number), at = (n) => Date.UTC(y + n, m - 1, dd)
+  if (!(t > at(0))) return 0
+  let n = +today.slice(0, 4) - y
+  if (at(n) > t) n--
+  return n + (t - at(n)) / (at(n + 1) - at(n))
+}
 const kindOf = (k) => ASSET_KINDS.find(([x]) => x === k) || ASSET_KINDS.find(([x]) => x === 'other')
 /** An item's value today: the balance as entered on its date, plus every contribution made after that date
  *  (a.adds: monthly ones confirmed, one-time ones), each grown yearly by the rate from its own day (stopping at
  *  maturity) when the item earns one; gold amounts move with a gold ETF's price since they went in
- *  (goldNow / ref). Never below 0. */
+ *  (goldNow / ref). A thing you own loses `dep`% a year, down to a tenth of its cost (or its value, if that's less).
+ *  Never below 0. */
 function assetValue(a, today, goldNow) {
+  if (isThing(a)) return Math.max(0, Math.min(a.value, a.cost / 10), a.value * Math.pow(1 - a.dep / 100, a.d ? yearsSince(a.d, today) : 0))
   const grow = (amt, from) => {
     if (kindOf(a.kind)[4] && a.rate > 0 && from) {
       const end = a.maturity && a.maturity < today ? a.maturity : today
@@ -1382,6 +1576,22 @@ function goalPace(have, need, on, today) {
   const days = Math.round((dayMs(on) - dayMs(today)) / DAY)
   return days > 0 && need > have ? { days, perDay: Math.ceil((need - have) / days), pct: Math.max(0, Math.floor(have / need * 100)) } : null
 }
+/** Entries made outside the app (Taps.java: widgets, the tile, the evening notification) put into the portfolio. Only ids
+ *  after pf.tapSeen count, so applying the same ones twice changes nothing. */
+function applyTaps(pf, taps) {
+  const fresh = taps.filter((t) => t?.id > (pf.tapSeen || 0)).sort((a, b) => a.id - b.id)
+  if (!fresh.length) return pf
+  let spends = pf.spends, assets = pf.assets
+  const onItem = (id, fn) => { assets = assets.map((a) => a.id === id ? { ...a, adds: fn(a.adds || []) } : a) }
+  for (const t of fresh) {
+    if (t.k === 'spend') {
+      const amt = Math.max(0, Math.round(((spends.find((x) => x.d === t.d)?.amt || 0) + t.amt) * 100) / 100)
+      spends = [...spends.filter((x) => x.d !== t.d), ...(amt > 0 || !t.clear ? [{ d: t.d, amt }] : [])]
+    } else if (t.k === 'sip') onItem(t.a, (adds) => adds.some((x) => x.sip && x.d.slice(0, 7) === t.d.slice(0, 7)) ? adds : [...adds, { d: t.d, amt: t.amt, sip: true }])
+    else if (t.k === 'unsip') onItem(t.a, (adds) => { const i = adds.map((x) => x.sip && x.d === t.d && x.amt === t.amt).lastIndexOf(true); return adds.filter((_, j) => j !== i) })
+  }
+  return { ...pf, spends, assets, tapSeen: fresh.at(-1).id }
+}
 /** This week's logged spending (Monday to `today`) against your usual: the average logged day of the 8 weeks before,
  *  times the days logged this week, so a day you didn't log isn't taken as a day you spent nothing.
  *  { total, days, diff } - diff (this week - usual) null until 3 days this week and 7 before it are logged. */
@@ -1396,17 +1606,203 @@ function spendWeek(spends, today) {
  *  null when there's nothing to raise, it's already reached, or it isn't reached within 50 years. */
 function sipSooner(pots, amount, inflation, pct = 10) {
   if (!pots.some((p) => p.sip > 0) || pots.reduce((t, p) => t + p.value, 0) >= amount) return null
-  const months = (k) => {
-    const v = pots.map((p) => p.value), g = pots.map((p) => Math.pow(1 + p.rate / 100, 1 / 12)), add = pots.map((p) => (p.sip || 0) * k + (p.other || 0))
-    for (let m = 1; m <= 600; m++) {
-      let sum = 0
-      for (let i = 0; i < v.length; i++) sum += v[i] = v[i] * g[i] + add[i]
-      if (sum >= amount * Math.pow(1 + inflation / 100, m / 12)) return m
-    }
-    return null
-  }
+  const months = (k) => goalMonth(pots.map((p) => ({ value: p.value, rate: p.rate, add: (p.sip || 0) * k + (p.other || 0) })), amount, inflation).month
   const base = months(1)
   return base == null ? null : base - months(1 + pct / 100)
+}
+/** Month by month at the expected returns: { month, empty } - months until the pots reach `amount` (today's money,
+ *  rising with inflation; 0 = there already, null = not in 50 years), and the first month a retirement draw isn't covered.
+ *  pots: [{ value, rate % a year, add (monthly), flat (monthly, never raised), counts: false (not towards the amount),
+ *  draw: false (never spent in retirement) }]. o: { step (% a year `add` rises), loans: [{ value, rate, emi }] (subtracted),
+ *  retire: { month (the last one with money going in), monthly (drawn after it, today's money) } }. */
+function goalMonth(pots, amount, inflation, o = {}) {
+  const v = pots.map((p) => p.value), g = pots.map((p) => Math.pow(1 + p.rate / 100, 1 / 12)), owed = (o.loans || []).map((l) => l.value)
+  let month = null, empty = null
+  for (let m = 0; m <= 600; m++) {
+    const price = Math.pow(1 + inflation / 100, m / 12)
+    if (m) {
+      const off = o.retire && m > o.retire.month, rise = Math.pow(1 + (o.step || 0) / 100, Math.floor((m - 1) / 12))
+      pots.forEach((p, i) => { v[i] = v[i] * g[i] + (off ? 0 : (p.add || 0) * rise + (p.flat || 0)) })
+      if (off && o.retire.monthly > 0) {
+        const need = o.retire.monthly * price, pot = pots.reduce((t, p, i) => p.draw === false ? t : t + v[i], 0)
+        if (need > pot) empty ??= m
+        const k = pot > 0 ? Math.min(1, need / pot) : 0
+        pots.forEach((p, i) => { if (p.draw !== false) v[i] *= 1 - k })
+      }
+      owed.forEach((b, i) => { const l = o.loans[i]; owed[i] = Math.max(0, b * (1 + (l.rate || 0) / 1200) - (l.emi || 0)) })
+    }
+    if (month == null && pots.reduce((t, p, i) => p.counts === false ? t : t + v[i], 0) - owed.reduce((t, b) => t + b, 0) >= amount * price) month = m
+  }
+  return { month, empty }
+}
+// ---- games (assets/games.js) ----
+/** 1-100 in a fixed shuffle for `seed`: the envelopes, face down. */
+function envelopeOrder(seed) {
+  const a = Array.from({ length: 100 }, (_, i) => i + 1), r = rng(seed)
+  for (let i = 99; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+  return a
+}
+/** What's left of a loan at its EMI: { months, interest }; null when the EMI is missing or never clears it. */
+function loanCost(balance, rate, emi) {
+  if (!(balance > 0)) return { months: 0, interest: 0 }
+  const r = (rate || 0) / 1200
+  if (!(rate > 0) || !(emi > balance * r)) return null
+  let b = balance, interest = 0, months = 0
+  while (b > 0.005 && months < 1200) { const i = b * r; interest += i; b = b + i - emi; months++ }
+  return b > 0.005 ? null : { months, interest }
+}
+/** An extra payment on loan `a`, now: { amt (the balance at most), saved (interest) and months sooner, null when unknown }. */
+function loanHit(a, amt) {
+  amt = Math.min(a.value, Math.max(0, amt))
+  const was = loanCost(a.value, a.rate, a.emi), now = loanCost(a.value - amt, a.rate, a.emi)
+  return { amt, saved: was && now ? Math.round(was.interest - now.interest) : null, months: was && now ? was.months - now.months : null }
+}
+// The Nifty 50 at each month's end, from the month before; `at`: the months that ask you to choose.
+const DRILLS = {
+  gfc2008: { label: '2008 crash', months: 'Jan 2008 – Dec 2009', at: [1, 3, 6, 8, 10, 12, 14, 17], px: [6138.6, 5137.45, 5223.5, 4734.5, 5165.9, 4870.1, 4040.55, 4332.95, 4360, 3921.2, 2885.6, 2755.1, 2959.15,
+    2874.8, 2763.65, 3020.95, 3473.95, 4448.95, 4291.1, 4636.45, 4662.1, 5083.95, 4711.7, 5032.7, 5201.05] },
+  covid2020: { label: '2020 crash', months: 'Jan 2020 – Mar 2021', at: [1, 2, 3, 4, 6, 9], px: [12168.45, 11962.1, 11201.75, 8597.75, 9859.9, 9580.3, 10302.1, 11073.45, 11387.5, 11247.55, 11642.4, 12968.95, 13981.75, 13634.6, 14529.15, 14690.7] },
+}
+/** A drill so far. picks: 'hold' | 'sell' (all of it, to cash) | 'buy' (a tenth of the start, or back in with the cash).
+ *  { i (month), now, out (in cash), added, hold (never touching it), done } */
+function drillRun({ px, at }, picks, start) {
+  let units = start / px[0], cash = 0, added = 0
+  const end = picks.length < at.length ? at[picks.length] : px.length - 1
+  picks.slice(0, at.length).forEach((p, n) => {
+    const price = px[at[n]]
+    if (p === 'sell') { cash += units * price; units = 0 }
+    else if (p === 'buy' && cash > 0) { units += cash / price; cash = 0 }
+    else if (p === 'buy') { added += start / 10; units += start / 10 / price }
+  })
+  return { i: end, now: units * px[end] + cash, out: cash > 0, added, hold: start * px[end] / px[0], done: picks.length >= at.length }
+}
+/** The weekly guess, revealed Sunday 18:00: { week (its Monday), open, mine (this week's guess), last: the newest revealed
+ *  one { w, amt, actual, days (logged), miss (spent beyond the guess) } }. */
+function guessState(guess, spends, today, hour) {
+  const t = dayMs(today), dow = (new Date(t).getUTCDay() + 6) % 7, iso = (ms) => new Date(ms).toISOString().slice(0, 10), week = iso(t - dow * DAY), open = !(dow === 6 && hour >= 18)
+  const g = guess.weeks.filter((x) => x.w < week || (x.w === week && !open)).at(-1), sp = g ? spends.filter((x) => x.d >= g.w && x.d <= iso(dayMs(g.w) + 6 * DAY)) : [], actual = sp.reduce((n, x) => n + x.amt, 0)
+  return { week, open, mine: guess.weeks.find((x) => x.w === week)?.amt ?? null, last: g ? { ...g, actual, days: sp.length, miss: actual - g.amt } : null }
+}
+// ---- eye-openers and rewards (assets/games.js) ----
+/** Take-home pay an hour; null until it's set. */
+const hourly = (w) => w ? w.pay * 12 / 52 / w.hours : null
+/** "20 hours", "1.5 hours", "45 minutes" of work for `price`. */
+function hoursText(price, perHour) {
+  const h = price / perHour, m = Math.round(h * 60), x = h < 10 ? Math.round(h * 10) / 10 : Math.round(h)
+  return m < 1 ? 'Less than a minute' : m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : `${fmt(x, Number.isInteger(x) ? 0 : 1)} hour${x === 1 ? '' : 's'}`
+}
+/** A daily amount invested every month for `years` at `rate`% a year: { put, worth }. */
+function habit(perDay, years, rate) {
+  const m = perDay * 365 / 12, n = years * 12, r = rate / 1200
+  return { put: m * n, worth: r ? m * (Math.pow(1 + r, n) - 1) / r : m * n }
+}
+// Year-end Nifty 50 and gold ETF (GOLDBEES) prices from the end of 2015, and each year's inflation (World Bank CPI): add a
+// year to all three once it's out.
+const RACE = { from: 2015, stocks: [7946.35, 8185.8, 10530.7, 10862.55, 12168.45, 13981.75, 17354.05, 18105.3, 21731.4, 23644.8, 26129.6],
+  gold: [22.79, 25.65, 26.27, 28.02, 34.45, 43.75, 41.48, 46.79, 53.66, 64.09, 110.11], cpi: [4.95, 3.33, 3.94, 3.73, 6.62, 5.13, 6.7, 5.65, 4.95, 2.4] }
+/** The race after `i` years: what ₹100 became, and the last year's % (null at the start). */
+function raceAt(i, fdRate) {
+  const prices = RACE.cpi.slice(0, i).reduce((t, x) => t * (1 + x / 100), 100), px = (a) => ({ now: a[i] / a[0] * 100, pct: i ? (a[i] / a[i - 1] - 1) * 100 : null })
+  return { year: RACE.from + i, prices: { now: prices, pct: i ? RACE.cpi[i - 1] : null }, stocks: px(RACE.stocks), gold: px(RACE.gold), fd: { now: 100 * Math.pow(1 + fdRate / 100, i), pct: i ? fdRate : null } }
+}
+/** Your year in money. hist: the job's month-end net worth { 'YYYY-MM': amount }. */
+function yearStory(pf, year, today, hist = {}) {
+  const inY = (d) => d?.startsWith(String(year)), rows = moneyIn(pf.assets, pf.holdings, null).filter((r) => inY(r.d) && r.d <= today), by = {}
+  for (const r of rows) if (['monthly', 'once', 'buy'].includes(r.kind) && r.amt > 0) by[r.d.slice(0, 7)] = (by[r.d.slice(0, 7)] || 0) + r.amt
+  const best = Object.entries(by).sort((a, b) => b[1] - a[1])[0]
+  let run = 0, streak = 0
+  for (const x of savingsStreak(pf.assets, today)?.months || []) if (inY(x.m)) { if (x.s === 'saved') streak = Math.max(streak, ++run); else if (x.s === 'missed') run = 0 }
+  const skips = pf.wishes.filter((x) => x.done === 'skip' && inY(x.on)), ms = Object.keys(hist).filter((m) => m === `${year - 1}-12` || inY(m)).sort()
+  return { year, saved: moneyTotals(rows).total, best: best ? { m: best[0], amt: best[1] } : null, streak, skipped: skips.reduce((t, x) => t + x.amt, 0), skips: skips.length,
+    envelopes: (pf.envelopes?.open || []).filter((x) => inY(x.d)).length, interest: pf.hits.filter((x) => inY(x.d)).reduce((t, x) => t + (x.saved || 0), 0),
+    worth: ms.length > 1 ? { from: hist[ms[0]], to: hist[ms.at(-1)], since: ms[0] } : null }
+}
+// ---- money calendar, subscriptions, family file (assets/life.js) ----
+/** The n-th time of a date that repeats every `k` months; the 31st falls on a shorter month's last day. */
+function nthDate(d, k, n) {
+  const [y, m, day] = d.split('-').map(Number), t = y * 12 + m - 1 + k * n, yy = Math.floor(t / 12), mm = t % 12
+  return `${yy}-${String(mm + 1).padStart(2, '0')}-${String(Math.min(day, new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate())).padStart(2, '0')}`
+}
+/** When { d, every, done, auto } is next due: the first time not done yet - so one missed stays until it's done, unless it's
+ *  paid automatically. null when there's none left. */
+function nextDue(e, today) {
+  const k = EVERY[e.every] || 0, open = (x) => !(e.done && x <= e.done) && !(e.auto && x < today)
+  if (!k) return open(e.d) ? e.d : null
+  for (let n = 0; n < 2400; n++) { const x = nthDate(e.d, k, n); if (open(x)) return x }
+  return null
+}
+/** "Done": the date that settles what's due now - every missed time at once, else the coming one. */
+function doneDate(e, today) {
+  let x = nextDue(e, today)
+  if (!x) return e.done || today
+  for (let n = nextDue({ ...e, done: x }, today); n && n <= today; n = nextDue({ ...e, done: x }, today)) x = n
+  return x
+}
+const TAX_DAYS = [['06-15', '15%'], ['09-15', '45%'], ['12-15', '75%'], ['03-15', 'all']]
+/** Every date that costs you if you miss it, its next time, soonest first: dates you added, FD maturities, insurance renewals,
+ *  subscriptions and (if on) advance tax. [{ key, src, id, kind, name, d, amt, auto, before, e (for nextDue), cancel }] */
+function calendarItems(pf, today, done = pf.calendar.done) {
+  const out = [], add = (x, e) => { const d = nextDue(e, today); if (d) out.push({ auto: !!e.auto, ...x, d, e }) }
+  for (const x of pf.dates) add({ key: `date:${x.id}`, src: 'date', id: x.id, kind: x.kind, name: x.name, amt: x.amt, before: x.before }, x)
+  for (const a of pf.assets) if (a.kind === 'fd' && a.maturity && a.value > 0) add({ key: `fd:${a.id}`, src: 'fd', id: a.id, kind: 'fd', name: a.name, amt: Math.round(assetValue(a, a.maturity)), before: 15 }, { d: a.maturity, every: 'once', done: done[`fd:${a.id}`] })
+  for (const x of pf.family.policies) if (x.d) add({ key: `ins:${x.id}`, src: 'ins', id: x.id, kind: 'insurance', name: x.name, amt: x.amt, before: 15 }, x)
+  for (const x of pf.subs) if (x.d && x.mark !== 'gone') add({ key: `sub:${x.id}`, src: 'sub', id: x.id, kind: 'sub', name: x.name, amt: x.amt, before: 3, cancel: x.mark === 'cancel' }, { ...x, auto: true })
+  if (pf.calendar.tax) TAX_DAYS.forEach(([md, pct], i) => add({ key: `tax:${i}`, src: 'tax', id: md, kind: 'tax', name: `Advance tax: ${pct} of the year's`, amt: null, before: 7, auto: false }, { d: nthDate(`2020-${md}`, 12, +today.slice(0, 4) - 2020 - (md > today.slice(5) ? 1 : 0)), every: 'year', done: [done[`tax:${i}`] || '', new Date(dayMs(today) - 30 * DAY).toISOString().slice(0, 10)].sort().at(-1) }))
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)
+}
+/** The calendar's times over the next 13 months, for the job. */
+function calendarAhead(pf, today) {
+  if (!pf.calendar.remind) return []
+  const end = new Date(dayMs(today) + 400 * DAY).toISOString().slice(0, 10), out = []
+  for (const x of calendarItems(pf, today)) for (let d = x.d; d && d <= end; d = nextDue({ ...x.e, done: d }, today)) out.push({ key: x.key, name: x.name, kind: x.kind, d, amt: x.amt || 0, before: x.before, auto: x.auto, cancel: !!x.cancel })
+  return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0).slice(0, 300)
+}
+/** What subscriptions cost: { month, year, cancel (a year, the ones marked Cancel), saved (a year, cancelled) }. */
+function subTotals(subs) {
+  const year = (f) => subs.filter(f).reduce((t, x) => t + x.amt * 12 / EVERY[x.every], 0), all = year((x) => x.mark !== 'gone')
+  return { month: all / 12, year: all, cancel: year((x) => x.mark === 'cancel'), saved: year((x) => x.mark === 'gone') }
+}
+/** Does this text look like it holds a password, a PIN or a card number? */
+function hasSecret(t) {
+  const s = String(t || '')
+  if (/\b(pass ?words?|pass ?codes?|pwd|mpin|otp|cvv|cvc)\b/i.test(s) || /\b(upi|atm|card|net ?banking|login)\s+pin\b/i.test(s) || /\bpin\b(?!\s*code)[\s:=#-]*(is\s*)?\d{4,6}\b/i.test(s)) return true
+  return (s.match(/\d(?:[ -]?\d){14,15}/g) || []).some((m) => { const d = m.replace(/\D/g, ''); return /^[3-6]/.test(d) && [...d].reverse().reduce((n, c, i) => n + (i % 2 ? (+c * 2 > 9 ? +c * 2 - 9 : +c * 2) : +c), 0) % 10 === 0 })
+}
+/** The family file's rows: accounts (net worth items and portfolios with holdings), loans, insurance. needs: it should have a nominee. */
+function familyRows(pf) {
+  const info = (key) => ({ nominee: '', where: '', note: '', ...pf.family.info[key] }), used = new Set(pf.holdings.map((h) => h.pf || 'main'))
+  return [...pf.portfolios.filter((p) => used.has(p.id)).map((p) => ({ key: `pf:${p.id}`, name: p.name, label: 'Shares and funds', group: 'accounts', needs: true, ...info(`pf:${p.id}`) })),
+    ...pf.assets.filter((a) => !isThing(a) && (a.value > 0 || !kindOf(a.kind)[3])).map((a) => ({ key: a.id, name: a.name, label: kindOf(a.kind)[1], group: kindOf(a.kind)[3] ? 'loans' : 'accounts', needs: ['bank', 'fd', 'epf', 'ppf', 'nps'].includes(a.kind), ...info(a.id) })),
+    ...pf.family.policies.map((x) => ({ key: x.id, name: x.name, label: `${POLICY_TYPES.find(([t]) => t === x.type)[1]} insurance`, group: 'insurance', needs: x.type === 'life', nominee: x.nominee, where: x.company, note: '' }))]
+}
+/** The family file as [style, text] lines for the PDF (LockedPdf.java): h1, h2, b, p, s. */
+function familyDoc(pf, rows, today, goldNow, amounts) {
+  const out = [['h1', 'Family file'], ['s', `Made ${today} with Stoklore. It has no passwords or PINs: banks and insurers never need them from you.`]], n = netWorth(rows, pf.assets, today, goldNow), all = familyRows(pf)
+  const rs = (v) => `₹${fmt(v, 0)}`, val = (key) => key.startsWith('pf:') ? rows.filter((r) => (r.pf || 'main') === key.slice(3) && r.value != null).reduce((t, r) => t + r.value, 0) : n.items.find((a) => a.id === key)?.now
+  const sec = (title, list, f) => { if (list.length) { out.push(['h2', title]); list.forEach(f) } }, p = (label, t) => { if (t) out.push(['p', `${label}: ${t}`]) }
+  sec('Who to call', pf.family.people, (x) => { out.push(['b', x.name]); p('Who', x.rel); p('Phone', x.phone) })
+  const acc = (x) => { out.push(['b', `${x.name} (${x.label})`]); if (x.needs || x.nominee) p('Nominee', x.nominee || 'none added'); p('Where', x.where); const v = val(x.key); if (amounts && v > 0) p(x.group === 'loans' ? 'Owed' : 'Worth about', rs(v))
+    const a = pf.assets.find((y) => y.id === x.key); p('Matures', a?.maturity); p('Note', x.note) }
+  sec('Accounts and investments', all.filter((x) => x.group === 'accounts'), acc)
+  sec('Insurance', pf.family.policies, (x) => { out.push(['b', `${x.name} (${POLICY_TYPES.find(([t]) => t === x.type)[1]})`]); p('Insurer', x.company); p('Policy number', x.number); p('Claims phone', x.phone); if (x.type === 'life' || x.nominee) p('Nominee', x.nominee || 'none added'); if (amounts && x.cover) p('Cover', rs(x.cover)); p('Renews', x.d && nextDue(x, today)) })
+  sec('Loans and cards', all.filter((x) => x.group === 'loans'), acc)
+  sec('Subscriptions to cancel', pf.subs.filter((x) => x.mark !== 'gone'), (x) => out.push(['p', x.name]))
+  return out
+}
+/** Freedom days: how long you could live with no salary - money you can use / what you spend a day. Money = holdings +
+ *  bank, cash and items marked liquid - card dues - what was logged as spent since the bank balance was entered (30 days
+ *  at most: salary comes in too; never more than that balance). A day = your own figure, else the monthly expenses in the
+ *  plan, else the average of 14+ logged days. No growth, no inflation. */
+function freedom(rows, pf, today, goldNow) {
+  const n = netWorth(rows, pf.assets, today, goldNow), p = pf.plan, bank = n.items.filter((a) => a.kind === 'bank' || a.kind === 'cash')
+  const logged = pf.spends.filter((x) => x.d < today).slice(-30), sum = (xs, f) => xs.reduce((t, x) => t + f(x), 0)
+  const [perDay, from] = pf.perDay ? [pf.perDay, 'own'] : p.fi?.monthly > 0 ? [p.fi.monthly * 12 / 365, 'plan'] : p.expenses > 0 ? [p.expenses * 12 / 365, 'plan']
+    : logged.length >= 14 && sum(logged, (x) => x.amt) > 0 ? [sum(logged, (x) => x.amt) / logged.length, 'log'] : [null, null]
+  const month = new Date(dayMs(today) - 30 * DAY).toISOString().slice(0, 10), since = bank.reduce((t, a) => a.d > t ? a.d : t, month)
+  const usable = n.items.filter((a) => !a.liability && (a.liquid || bank.includes(a))), cards = sum(n.items.filter((a) => a.kind === 'card'), (a) => a.now)
+  const spent = Math.min(sum(bank, (a) => a.now), sum(pf.spends.filter((x) => x.d >= since && x.d <= today), (x) => x.amt)), items = sum(usable, (a) => a.now)
+  const money = Math.max(0, n.holdings + items - cards - spent)
+  return { days: perDay ? Math.floor(money / perDay + 1e-9) : null, perDay, from, money, holdings: n.holdings, items, names: usable.map((a) => a.name), cards, spent, since }
 }
 /** The statement: every time money went in, newest first. keys: item ids and 'pf:<portfolio id>' (null = everything).
  *  [{ d, amt, kind, name }] - kind 'monthly' | 'once' (added to an item), 'skipped' (that month, amt 0), 'buy' (a dated
@@ -1415,7 +1811,7 @@ function sipSooner(pots, amount, inflation, pct = 10) {
 function moneyIn(assets, holdings, keys) {
   const on = (k) => !keys || keys.has(k), out = []
   for (const a of assets) {
-    if (kindOf(a.kind)[3] || !on(a.id)) continue
+    if (kindOf(a.kind)[3] || isThing(a) || !on(a.id)) continue
     if (a.d && a.value > 0) out.push({ d: a.d, amt: a.value, kind: 'balance', name: a.name })
     for (const x of a.adds || []) out.push({ d: x.d, amt: x.amt, kind: !x.amt ? 'skipped' : x.sip ? 'monthly' : 'once', name: a.name, ...(a.d && x.d <= a.d ? { inBalance: true } : {}) })
   }
@@ -1462,20 +1858,20 @@ const DEBT_NAME = /\b(liquid|overnight|money market|gilt|debt|bond|corporate bon
 const holdingClass = (h) => h.cls || (GOLD_NAME.test(`${h.sym} ${h.name || ''}`) ? 'gold' : DEBT_NAME.test(`${h.sym} ${h.name || ''}`) ? 'debt' : 'equity')
 /** Everything together. rows: valued holdings (valuePortfolio rows, value null = unpriced). Returns the
  *  total (assets - liabilities), its parts, the split by class (liabilities left out of the split), the
- *  liquid total and items not updated for `staleDays`. */
+ *  liquid total, things you own (in the total, but not money towards a goal) and items not updated for `staleDays`. */
 function netWorth(rows, assets, today, goldNow, staleDays = 120) {
   const byClass = Object.fromEntries(ASSET_CLASSES.map(([c]) => [c, 0]))
-  let holdings = 0, other = 0, owed = 0, liquid = 0
+  let holdings = 0, other = 0, owed = 0, liquid = 0, things = 0
   for (const r of rows) if (r.value != null) { holdings += r.value; byClass[holdingClass(r)] += r.value; if (holdingClass(r) === 'cash') liquid += r.value }
   const items = assets.map((a) => {
     const k = kindOf(a.kind), now = assetValue(a, today, goldNow)
     if (k[3]) owed += now
-    else { other += now; byClass[a.cls || k[2]] = (byClass[a.cls || k[2]] || 0) + now; if (a.liquid) liquid += now }
+    else { other += now; byClass[a.cls || k[2]] = (byClass[a.cls || k[2]] || 0) + now; if (a.liquid) liquid += now; if (isThing(a)) things += now }
     const age = a.d ? Math.floor((dayMs(today) - dayMs(a.d)) / DAY) : null
-    return { ...a, now, liability: k[3], grows: k[4] && a.rate > 0, stale: !k[4] || !(a.rate > 0) ? age != null && age > staleDays && a.kind !== 'gold' : false, age }
+    return { ...a, now, liability: k[3], grows: k[4] && a.rate > 0, stale: !k[4] || !(a.rate > 0) ? age != null && age > staleDays && a.kind !== 'gold' && !isThing(a) : false, age }
   })
   const gross = holdings + other
-  return { total: gross - owed, gross, holdings, other, owed, liquid, items,
+  return { total: gross - owed, gross, holdings, other, owed, liquid, things, items,
     split: ASSET_CLASSES.map(([c, label]) => ({ cls: c, label, value: byClass[c] || 0, pct: gross ? ((byClass[c] || 0) / gross) * 100 : 0 })).filter((x) => x.value > 0) }
 }
 /** What an import changes against the holdings already in that portfolio: new ones, quantity changes,
@@ -1503,8 +1899,8 @@ const NETWORK = [
   ['economictimes.indiatimes.com', 'Economic Times', 'the Feed\'s headlines (RSS)', 'nothing about you', 'fetch'],
   ['priceapi.moneycontrol.com', 'Moneycontrol', 'charts, index quotes, prices ET lacks (ETFs), 31 Jan 2018 prices', 'the stock symbols you open, hold or watch', 'fetch'],
   ['www.screener.in', 'Screener', 'fundamentals, results, filings', 'the stock symbols you open, hold or watch', 'fetch'],
-  ['portal.amfiindia.com', 'AMFI', 'the daily list of every fund\'s NAV (matching an import)', 'nothing about you', 'fetch'],
-  ['api.mfapi.in', 'mfapi.in', 'a fund\'s NAV, fund search', 'the scheme codes of funds you hold, fund names you search', 'fetch'],
+  ['portal.amfiindia.com', 'AMFI', 'the daily list of every fund\'s NAV (fund search, matching an import)', 'nothing about you', 'fetch'],
+  ['api.mfapi.in', 'mfapi.in', 'a fund\'s NAV history; fund search if AMFI\'s list can\'t be read', 'the scheme codes of funds you hold or open; only then, fund names you search', 'fetch'],
   ['api.github.com', 'GitHub', 'is there a newer Stoklore?', 'nothing about you (the release list is public)', 'fetch'],
   ['api.dhan.co', 'Dhan', 'your holdings - only if you set up broker sync', 'your own access token, to Dhan only', 'fetch'],
   ['fonts.googleapis.com', 'Google Fonts', 'a font you picked in Settings (and the About card\'s)', 'the font\'s name', 'webview'],
@@ -1664,11 +2060,12 @@ function sipFor(plan, start, amount, year) {
   return hi
 }
 /** Today's net worth split for the projection: classes from holdings + items without their own rate; items that earn
- *  a rate (PPF, EPF, FD...) kept apart with their monthly contribution; loans with rate and EMI. */
+ *  a rate (PPF, EPF, FD...) kept apart with their monthly contribution; loans with rate and EMI. Things you own are out. */
 function projectionStart(rows, assets, today, goldNow) {
   const classes = Object.fromEntries(PROJ_CLASSES.map(([c]) => [c, 0])), classMonthly = {}, fixed = [], loans = []
   for (const r of rows) if (r.value != null) classes[holdingClass(r)] += r.value
   for (const a of assets) {
+    if (isThing(a)) continue
     const k = kindOf(a.kind), now = assetValue(a, today, goldNow)
     if (k[3]) loans.push({ name: a.name, value: now, rate: a.rate || 0, emi: a.emi || 0 })
     else if (k[4] && a.rate > 0) fixed.push({ name: a.name, value: now, rate: a.rate, monthly: a.sip?.amt || 0,
@@ -1710,4 +2107,4 @@ function cleanPlan(p) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, assetValue, dueContributions, savingsStreak, goalPace, spendWeek, sipSooner, moneyIn, moneyTotals, moneyCsv, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, THING_TYPES, yearsSince, assetValue, dueContributions, savingsStreak, goalPace, nthDate, nextDue, doneDate, calendarItems, calendarAhead, subTotals, hasSecret, familyRows, familyDoc, LEVELS, hourly, hoursText, habit, RACE, raceAt, yearStory, goalMonth, freedom, envelopeOrder, loanCost, loanHit, DRILLS, drillRun, guessState, applyTaps, spendWeek, sipSooner, moneyIn, moneyTotals, moneyCsv, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, fundLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, matchRank, parseFunds, planText, searchFunds, fundNavs, fundBars, fundReturns, PLACES, findPlaces, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

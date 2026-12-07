@@ -39,6 +39,6 @@ function boot(tab) {
 }
 ;(async () => {
   let ok = true
-  for (const tab of ['feed', 'holdings', 'markets', 'sectors', 'settings', 'reports', 'projection', 'statement']) ok = (await boot(tab)) && ok
+  for (const tab of ['feed', 'holdings', 'markets', 'sectors', 'settings', 'reports', 'projection', 'statement', 'search', 'fund']) ok = (await boot(tab)) && ok
   process.exit(ok ? 0 : 1)
 })()

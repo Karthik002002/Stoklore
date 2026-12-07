@@ -20,7 +20,7 @@ public class HoldingsWidget extends AppWidgetProvider {
     static void update(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         int[] ids = m.getAppWidgetIds(new ComponentName(c, HoldingsWidget.class));
-        JSONObject pf = PortfolioJob.read(c, PortfolioJob.PORTFOLIO), st = PortfolioJob.read(c, PortfolioJob.STATE);
+        JSONObject pf = Taps.read(c), st = PortfolioJob.read(c, PortfolioJob.STATE);
         Widgets.updateAll(c, pf, st); // Today, Movers, Watchlist
         if (ids.length == 0) return;
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);

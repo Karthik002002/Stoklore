@@ -16,4 +16,12 @@
     <string name="widget_portfolios_desc">Each portfolio\'s value and today\'s move</string>
     <string name="widget_alerts_desc">The last alerts that fired</string>
     <string name="widget_goal_desc">Your nearest goal: how far along, and what to save today</string>
+    <string name="widget_spend_desc">Today\'s spending, with buttons to add to it</string>
+    <string name="widget_savings_desc">This month\'s savings to tick off, and your streak</string>
+    <style name="SpendDialog" parent="android:Theme.Material.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowMinWidthMinor">88%</item>
+        <item name="android:windowMinWidthMajor">60%</item>
+        <item name="android:colorAccent">#5b9cf5</item>
+    </style>
 </resources>

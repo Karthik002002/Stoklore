@@ -9,7 +9,8 @@ Stoklore is a portfolio tracker and calculator that keeps your data on your phon
 Everything you enter or import stays in the app's private storage on your device and is never sent to us:
 
 - holdings, buy prices, quantities, sales, dividends and tax figures;
-- net worth items, loans, monthly contributions, goals, projections and your spending log;
+- net worth items, loans, monthly contributions, goals, projections, your spending log, frozen wishes and games;
+- your money calendar, subscriptions and family file (a PDF of it is made only when you export one, locked with a password the app doesn't keep);
 - watchlists, alerts and app settings;
 - the network log and the crash record (both kept on the device only).
 
@@ -24,7 +25,7 @@ To show market data, the app contacts these services directly from your phone ov
 | ET Markets (etmarketsapis.indiatimes.com, etsearch.indiatimes.com, economictimes.indiatimes.com) | sector moves, prices, indices, company search, headlines | the stock symbols or names you look up, open, hold or watch; what you type in search |
 | Moneycontrol (priceapi.moneycontrol.com) | charts, index quotes, some prices | the stock symbols you open, hold or watch |
 | Screener (www.screener.in) | fundamentals, results, filings | the stock symbols you open, hold or watch |
-| AMFI (portal.amfiindia.com) and mfapi.in (api.mfapi.in) | mutual fund NAVs, fund search | fund scheme codes you hold; fund names you search |
+| AMFI (portal.amfiindia.com) and mfapi.in (api.mfapi.in) | mutual fund NAVs, fund search | fund scheme codes you hold or open; fund names you search, only when AMFI's list can't be read (the search otherwise runs on your phone) |
 | Dhan (api.dhan.co), **only if you turn on broker sync** | fetching your own holdings | your own access token, sent only to Dhan |
 | Google Fonts (fonts.googleapis.com, fonts.gstatic.com) | a font you choose in Settings | the font's name |
 

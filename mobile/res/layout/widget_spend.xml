@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quick spend: today's total against the limit, and buttons that add to it. Two bars: RemoteViews can't recolour one before Android 12. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/widget_bg">
+    <TextView android:id="@+id/w_value" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Today ₹0" android:textColor="#FFD5D9DE" android:textSize="16sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+    <ProgressBar android:id="@+id/w_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="8dp"
+        android:layout_marginTop="4dp" android:max="100" android:progressTint="#FF5B9CF5" android:visibility="gone" />
+    <ProgressBar android:id="@+id/w_over" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="8dp"
+        android:layout_marginTop="4dp" android:max="100" android:progressTint="#FFEF5350" android:visibility="gone" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp" android:layout_marginTop="8dp" android:orientation="horizontal">
+        <TextView android:id="@+id/b1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:layout_marginEnd="2dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="+50" android:contentDescription="Add 50 rupees" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" />
+        <TextView android:id="@+id/b2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:layout_marginEnd="2dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="+100" android:contentDescription="Add 100 rupees" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" />
+        <TextView android:id="@+id/b3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:layout_marginEnd="2dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="+500" android:contentDescription="Add 500 rupees" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" />
+        <TextView android:id="@+id/b4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:layout_marginEnd="2dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="Other" android:contentDescription="Add another amount" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" />
+        <TextView android:id="@+id/b5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginStart="2dp" android:layout_marginEnd="2dp"
+            android:background="@drawable/widget_btn" android:gravity="center" android:text="Undo" android:contentDescription="Undo the last amount" android:textColor="#FFD5D9DE" android:textSize="13sp" android:maxLines="1" android:visibility="invisible" />
+    </LinearLayout>
+</LinearLayout>

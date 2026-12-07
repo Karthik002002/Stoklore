@@ -26,6 +26,9 @@ const I = {
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   star: svg('<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
   starOn: svg('<path fill="currentColor" d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>'),
+  repeat: svg('<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>'),
+  trend: svg('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
+  save: svg('<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 21h16"/>'),
   minus: svg('<path d="M5 12h14"/>'),
   fit: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
@@ -222,7 +225,7 @@ function route() {
   const arg = decodeURIComponent(rest.join('/'))
   const dir = navDir || 'pop'; navDir = null
   nav++; chart = null; closeSheet(); closeZoom()
-  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
+  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection', 'statement'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
   document.body.classList.toggle('feed-on', current.name === 'feed')
   if (TAB_IDS.includes(current.name)) lastTab = current.name
   store.set('nav.last', location.hash || '#/feed'); store.set('nav.tab', lastTab)
@@ -234,6 +237,7 @@ function route() {
   else if (current.name === 'search') searchScreen()
   else if (current.name === 'reports') reportsScreen(arg)
   else if (current.name === 'projection') projectionScreen()
+  else if (current.name === 'statement') statementScreen(arg)
   else if (current.name === 'holdings') { if (['pf', 'nw', 'goals'].includes(arg)) { hd.view = arg; store.set('holdings.view', arg) } holdingsScreen() }
   else if (current.name === 'settings') settingsScreen()
   else if (current.name === 'markets') marketsScreen()
@@ -1381,7 +1385,7 @@ async function loadHoldings(force) {
   await priceHoldings(force)
   if (pf.assets.some((a) => a.kind === 'gold' && a.ref)) rp.gold = await goldPrice(force) // the net worth card's gold
   spin(false)
-  if (current.name === 'holdings' && !hd.review && !sheetOn()) renderHoldings()
+  if (current.name === 'holdings' && !hd.review && (hd.view === 'goals' || !sheetOn())) renderHoldings()
   if (pf.alerts.length) window.Native?.checkAlerts?.() // a crossing seen on screen notifies now, not at the next job run
   resolveScr().then(() => loadFilings(force))
 }
@@ -2284,7 +2288,7 @@ function holdTap(el) {
       if (v === 'nw') {
         const on = !pf.hideNw
         savePortfolio({ ...pf, hideNw: on }); toast(on ? 'Net worth amounts hidden' : 'Net worth amounts shown')
-        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : undefined
+        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : current.name === 'statement' ? renderStatement() : undefined
       }
       const on = !pf.hide
       savePortfolio({ ...pf, hide: on }); toast(on ? 'Portfolio amounts hidden - percentages only, also in widgets and notifications' : 'Portfolio amounts shown')

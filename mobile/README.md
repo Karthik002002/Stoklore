@@ -86,7 +86,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - The job posts one "Monthly savings due" notification on the day, once a month per item, between 09:00 and 21:00
     (`PortfolioJob.savings`, rule `Portfolio.sipDue`). A tap opens `#/reports/networth/due`, where the confirm prompt
     lets you mark it done (amount editable) or skip it. The same prompt also shows once a day on launch.
-  - **Statements** (`moneyIn` in `lib.js`, `statementSheet`): every time money went in, monthly or one-time, by month with
+  - **Statements** (`moneyIn` in `lib.js`, `statementScreen`, `#/statement/<all | nw | a:item | g:goal index>`): every time money went in, monthly or one-time, by month with
     totals and a CSV export. On Net worth, on each item, on Goals and on each goal (what it's paid from). Includes dated buys
     of holdings you still own; a typed-in balance is listed but not counted as money put in.
   - **Savings streak** on Net worth (`savingsStreak` in `lib.js`, across all portfolios): months in a row where every
@@ -135,7 +135,8 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   (`imported`).
   **Goals** (Wealth → Goals, `goalsHtml` in `assets/projection.js`): one card per goal - the net worth target, financial
   independence and every goal - with progress (today's value against the amount in today's money), 25 / 50 / 75 / 100%
-  ticks, the chance by its year and the extra monthly SIP that would get it there (`sipFor`). Tap a card to edit it.
+  notches on the bar, what it needs a day and the chance by its date, nearest goal first. Tap a card for the details (the extra
+  monthly SIP that would get it there, `sipFor`; what pays for it), its statement and Edit.
   Goals and the target have a **date** (`on`, a native date picker), a **soft deadline**: from 90 days before it, and after
   it passes, an unfinished goal's card shows a warning ("⚠ 30 days left, 62% there" / "the date passed at 80% - keep going,
   or move the date"); nothing is blocked or removed (`dueWarn`). `by` (its year) and `year` (whole years from now, what the

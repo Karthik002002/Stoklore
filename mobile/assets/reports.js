@@ -168,7 +168,9 @@ window.onContributionsDue = () => contributionsPrompt(true) // the reminder noti
 
 // ---- statements: every time money went in - everything, one item ('a:<id>') or a goal ('g:<index>') ----
 function statementOf(scope) {
-  const pf = portfolio(), [t, v] = scope.split(/:(.*)/s), gs = pf.plan.goals
+  const pf = portfolio(), gs = pf.plan.goals
+  let [t, v] = scope.split(/:(.*)/s)
+  if ((t === 'a' && !pf.assets.some((x) => x.id === v)) || (t === 'g' && !gs[+v])) t = 'all' // deleted since
   if (t === 'a') { const a = pf.assets.find((x) => x.id === v); return { name: a.name, rows: moneyIn([a], [], null) } }
   if (t === 'nw') return { name: 'Net worth', rows: moneyIn(mine(pf.assets), mine(pf.holdings), null) }
   if (t !== 'g') return { name: 'Everything', rows: moneyIn(pf.assets, pf.holdings, null) }
@@ -176,21 +178,44 @@ function statementOf(scope) {
   const keys = g.from.length ? g.from : [...pf.assets.map((a) => a.id), ...pf.portfolios.map((x) => `pf:${x.id}`)].filter((k) => !used.has(k))
   return { name: g.name, rows: moneyIn(pf.assets, pf.holdings, new Set(keys)), shared: !g.from.length }
 }
-function statementSheet(scope, filter = 'all') {
-  rp.st = { scope, filter }
-  const { name, rows, shared } = statementOf(scope), t = moneyTotals(rows)
-  const list = filter === 'all' ? rows : rows.filter((r) => filter === 'monthly' ? ['monthly', 'skipped'].includes(r.kind) : ['once', 'buy'].includes(r.kind))
-  const months = new Map()
-  for (const r of list) months.set(r.d.slice(0, 7), [...(months.get(r.d.slice(0, 7)) || []), r])
-  $('sheet').innerHTML = withMask('nw', () => `<h3>${esc(name)} · statement</h3>
-    <div class="kv" style="margin-top:8px">${kvHtml([['Put in', inr(t.total)], ['Monthly', inr(t.monthly)], ['One-time', inr(t.once)], ['Entries', rows.length]])}</div>
-    <div class="seg full">${[['all', 'All'], ['monthly', 'Monthly'], ['once', 'One-time']].map(([k, l]) => `<button data-r="stf:${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${[...months].map(([m, rs]) => `<div class="fxh" style="display:flex;justify-content:space-between"><span>${new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</span><span>${inr(moneyTotals(rs).total)}</span></div>
-      <div class="panel" style="margin:0">${rs.map((r) => `<div class="li"><div class="grow"><div class="t1">${esc(r.name)}</div><div class="t2">${dayText(r.d)} · ${MONEY_KINDS[r.kind]}${r.inBalance ? ' · already in the balance' : ''}</div></div>
-        <div class="r b ${r.kind === 'balance' || r.kind === 'skipped' ? 'mute' : 'up'}">${r.kind === 'skipped' ? '—' : `${r.kind === 'balance' ? '' : '+'}${inr(r.amt)}`}</div></div>`).join('')}</div>`).join('') || '<div class="state" style="padding:16px">No money recorded yet.</div>'}
-    <div class="note" style="padding:8px 0 0">${shared ? 'This goal shares everything not earmarked to another one. ' : ''}A balance you typed in shows where an item starts and isn't counted as put in. Holdings show the buys that have a date and price, for what you still own.</div>
-    <div class="btnrow fxbtns"><button class="btn" data-h="close">Close</button>${rows.length ? '<button class="btn" data-r="stcsv">Export CSV</button>' : ''}</div>`)
-  $('sheet').classList.add('on', 'big'); $('sheet').scrollTop = 0
+const ST_FILTERS = [['all', 'All'], ['monthly', 'Monthly'], ['once', 'One-time']]
+const ST_ICON = { monthly: 'repeat', once: 'plus', buy: 'trend', balance: 'wallet', skipped: 'minus' }
+const monthName = (m, o = { month: 'long', year: 'numeric' }) => new Date(`${m}-01T00:00:00+05:30`).toLocaleDateString('en-IN', o)
+function statementScreen(scope) {
+  rp.st = { scope: scope || 'all', filter: 'all' }
+  const s = statementOf(rp.st.scope)
+  setTop({ title: 'Statement', small: esc(s.name), back: true, right: s.rows.length ? `<button class="icon" data-r="stcsv" aria-label="Save as CSV">${I.save}</button>` : '' })
+  renderStatement(); endIntro()
+}
+function renderStatement() {
+  if (current.name !== 'statement') return
+  const { rows, shared } = statementOf(rp.st.scope), t = moneyTotals(rows)
+  view.innerHTML = withMask('nw', () => {
+    if (!rows.length) return '<div class="gx-empty"><b>No money recorded yet</b>Confirm a monthly contribution or add money to an item on Net worth, and it shows here.</div>'
+    // the last 12 months, this one included; a month with nothing in is a flat line
+    const ms = []
+    for (let m = todayIST().slice(0, 7); ms.length < 12; m = m.slice(5) === '01' ? `${m.slice(0, 4) - 1}-12` : `${m.slice(0, 5)}${String(m.slice(5) - 1).padStart(2, '0')}`) ms.unshift(m)
+    const bars = ms.map((m) => moneyTotals(rows.filter((r) => r.d.startsWith(m))).total), top = Math.max(...bars), year = bars.reduce((a, b) => a + b, 0)
+    return `<div class="panel gx-panel st-hero">${sumHead('Put in so far')}<div class="fbig">${inr(t.total)}</div>
+      ${t.total ? `<div class="st-split"><i style="flex:${t.monthly / t.total}"></i><i style="flex:${t.once / t.total}"></i></div>
+        <div class="st-key"><span><i></i>Monthly ${inr(t.monthly)}</span><span><i></i>One-time ${inr(t.once)}</span></div>` : ''}
+      ${top ? `<div class="st-bars" role="img" aria-label="Money put in over the last 12 months: ${inr(year)}">${bars.map((b) => `<i class="${b ? '' : 'zero'}" style="height:${b / top * 100}%"></i>`).join('')}</div>
+        <div class="st-axis"><span>${monthName(ms[0], { month: 'short', year: '2-digit' })}</span><span>${inr(year / 12)} a month on average</span><span>${monthName(ms[11], { month: 'short' })}</span></div>` : ''}</div>
+    <div class="st-filter"><div class="seg full">${ST_FILTERS.map(([k, l]) => `<button data-r="stf:${k}" aria-pressed="${rp.st.filter === k}" class="${rp.st.filter === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
+    <div id="stlist">${statementList(rows)}</div>
+    <details class="gx-more"><summary>What's counted</summary><p>${shared ? 'This goal shares everything not earmarked to another one, so its statement does too. ' : ''}A balance you typed in shows where an item starts; it isn't counted as put in.</p><p>Holdings show buys that have a date and price, for what you still own.</p></details>`
+  })
+}
+function statementList(rows) {
+  const f = rp.st.filter, list = f === 'all' ? rows : rows.filter((r) => (f === 'monthly' ? ['monthly', 'skipped'] : ['once', 'buy']).includes(r.kind)), months = new Map()
+  for (const r of list) { const m = r.d.slice(0, 7); if (!months.has(m)) months.set(m, []); months.get(m).push(r) }
+  const day = (d) => new Date(`${d}T00:00:00+05:30`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+  return [...months].map(([m, rs]) => { const sum = moneyTotals(rs).total
+    return `<section><div class="st-month"><span>${monthName(m)}</span><span>${sum ? inr(sum) : ''}</span></div>
+    <div class="panel">${rs.map((r) => { const off = r.kind === 'balance' || r.kind === 'skipped'
+      return `<div class="li st-row"><span class="st-ico${off ? ' off' : ''}" aria-hidden="true">${I[ST_ICON[r.kind]]}</span><div class="grow"><div class="t1">${esc(r.name)}</div><div class="t2">${day(r.d)} · ${MONEY_KINDS[r.kind]}${r.inBalance ? ' · already in the balance' : ''}</div></div>
+      <div class="r ${off ? 'mute' : 'b'}">${r.kind === 'skipped' ? '—' : `${off ? '' : '+'}${inr(r.amt)}`}</div></div>` }).join('')}</div></section>` }).join('')
+    || `<div class="gx-empty"><b>${f === 'monthly' ? 'No monthly money yet' : 'No one-time money yet'}</b>${f === 'monthly' ? 'Set a regular contribution on a net worth item.' : 'Open a net worth item and tap Add money.'}</div>`
 }
 
 // ---- returns: XIRR (yours, each stock's) against the same money in the Nifty 50 ----
@@ -593,8 +618,11 @@ function repTap(el) {
       const adds = rp.form.adds.filter((_, j) => j !== i)
       savePortfolio({ ...pf, assets: pf.assets.map((y) => y.id === rp.form.id ? { ...y, adds } : y) }); rp.form.adds = adds; return renderAssetSheet()
     }
-    case 'st': return statementSheet(v)
-    case 'stf': return statementSheet(rp.st.scope, v)
+    case 'st': return push(`statement/${encodeURIComponent(v)}`)
+    case 'stf': // only the list changes: the filter keeps its place (and focus) while it swaps
+      rp.st.filter = v
+      for (const b of el.parentNode.children) { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el) }
+      $('stlist').innerHTML = withMask('nw', () => statementList(statementOf(rp.st.scope).rows)); return
     case 'stcsv': {
       if (!window.Native) return toast('Export works inside the app')
       const s = statementOf(rp.st.scope)

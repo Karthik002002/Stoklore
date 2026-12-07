@@ -91,7 +91,64 @@
   /* ---- shared blocks ---- */
   .sec { padding: 10px 10px 4px; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted-foreground); }
   .sec .act { letter-spacing: 0; text-transform: none; }
-  .gcard { padding: 12px; margin-top: 8px; cursor: pointer; }
+  /* ---- goals and statements. No entrance motion: these redraw with every price refresh, and they're figures to read.
+     Press feedback only, a transition so a quick second tap retargets it. Green / red stay for gains and chances. ---- */
+  .gx-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 10px 10px; color: var(--muted-foreground); font-size: 11px; }
+  .gx-card { display: block; width: calc(100% - 20px); padding: 14px; border-radius: 10px; text-align: left; transition: transform 160ms cubic-bezier(.23,1,.32,1), background-color 160ms ease; }
+  .gx-card:active { transform: scale(.98); background: color-mix(in srgb, var(--foreground) 5%, var(--card)); }
+  .gx-card:focus-visible, .gx-more summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .gx-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .gx-top > :first-child { min-width: 0; }
+  .gx-name { font: 600 15px/1.25 var(--font-head); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .gx-sub { margin-top: 2px; font-size: 11px; color: var(--muted-foreground); }
+  .gx-pct { flex: none; font: 600 22px/1.1 var(--font-head); letter-spacing: -.02em; }
+  .gx-pct small { font-size: 12px; font-weight: 500; color: var(--muted-foreground); margin-left: 1px; }
+  .gx-bar { position: relative; height: 8px; margin: 12px 0 8px; border-radius: 4px; overflow: hidden; background: var(--muted); }
+  .gx-bar i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--accent); }
+  .gx-bar.done i { background: var(--up); }
+  .gx-bar::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--card), var(--card)) 25% 0 / 2px 100%, linear-gradient(var(--card), var(--card)) 50% 0 / 2px 100%, linear-gradient(var(--card), var(--card)) 75% 0 / 2px 100%; background-repeat: no-repeat; }
+  .gx-nums { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 12px; }
+  .gx-nums b { font-weight: 600; }
+  .gx-status { display: flex; align-items: baseline; gap: 7px; margin-top: 10px; font-size: 12px; line-height: 1.4; }
+  .gx-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; transform: translateY(-1px); }
+  .gx-status span { min-width: 0; }
+  .gx-status.warn { color: var(--warning); margin-top: 4px; }
+  .gx-lines { display: grid; gap: 8px; margin-top: 12px; font-size: 12px; line-height: 1.45; }
+  .gx-box { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 12px; }
+  .gx-box > div:nth-last-child(-n+2) { border-bottom: 0; }
+  .gx-empty { padding: 36px 24px 20px; text-align: center; color: var(--muted-foreground); line-height: 1.5; }
+  .gx-empty b { display: block; margin-bottom: 4px; font: 600 16px/1.3 var(--font-head); color: var(--foreground); }
+  .gx-more { margin: 0 10px 12px; font-size: 11px; color: var(--muted-foreground); line-height: 1.5; }
+  .gx-more summary { padding: 10px 0; cursor: pointer; }
+  .gx-more p { margin: 0 0 6px; }
+  .gx-panel { padding: 14px; border-radius: 10px; }
+  .gx-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 12px; text-align: center; font-size: 10px; color: var(--muted-foreground); }
+  .gx-days span { display: flex; flex-direction: column; justify-content: flex-end; height: 40px; margin-bottom: 4px; }
+  .gx-days i { display: block; min-height: 2px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 55%, var(--muted)); }
+  .gx-days .now { color: var(--foreground); font-weight: 600; } .gx-days .now i { background: var(--accent); }
+  .gx-days .none i { height: 0; min-height: 0; border-top: 2px dotted var(--input); border-radius: 0; background: none; }
+  .gx-ask { min-height: 84px; padding: 14px 0 6px; }
+  .gx-ask b { display: block; font: 600 28px/1.1 var(--font-head); letter-spacing: -.02em; color: var(--accent); }
+  .gx-ask p { margin: 0 0 6px; } .gx-ask p + p { color: var(--muted-foreground); } .gx-ask p + p b { display: inline; font: inherit; letter-spacing: 0; color: inherit; }
+  .st-hero { margin-top: 10px; }
+  .st-split { display: flex; gap: 2px; height: 8px; margin: 10px 0 8px; border-radius: 4px; overflow: hidden; background: var(--muted); }
+  .st-split i { display: block; background: var(--accent); } .st-split i + i { background: color-mix(in srgb, var(--accent) 40%, var(--muted)); }
+  .st-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 11px; color: var(--muted-foreground); }
+  .st-key i { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; background: var(--accent); }
+  .st-key span + span i { background: color-mix(in srgb, var(--accent) 40%, var(--muted)); }
+  .st-bars { display: flex; align-items: flex-end; gap: 4px; height: 56px; margin-top: 16px; }
+  .st-bars i { flex: 1; min-width: 0; min-height: 2px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
+  .st-bars i.zero { background: var(--border); border-radius: 0; }
+  .st-bars i:last-child:not(.zero) { background: var(--accent); }
+  .st-axis { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; font-size: 10px; color: var(--muted-foreground); }
+  .st-filter { position: sticky; top: 49px; z-index: 5; padding: 8px 10px; background: var(--background); }
+  .st-month { position: sticky; top: 101px; z-index: 4; display: flex; justify-content: space-between; gap: 8px; padding: 8px 12px; background: var(--background); font-size: 12px; font-weight: 600; }
+  .st-month span + span { color: var(--muted-foreground); font-weight: 400; }
+  .st-row { gap: 12px; padding: 12px; }
+  .st-row .t2 { white-space: normal; }
+  .st-ico { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .st-ico svg { width: 14px; height: 14px; }
+  .st-ico.off { color: var(--muted-foreground); background: var(--muted); }
   .panel { margin: 0 10px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
   .state { padding: 32px 12px; text-align: center; color: var(--muted-foreground); }
   .err { margin: 8px 10px; padding: 8px 10px; border: 1px solid var(--down); border-radius: var(--radius); color: var(--down); font-size: 11px; }

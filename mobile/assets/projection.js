@@ -240,6 +240,7 @@ function goalsHtml() {
       ${spendingHtml()}
       ${wishesHtml()}
       <div class="sec">More</div><div class="panel">
+        ${row('data-push="money"', 'Money check-up', 'Your score, insurance, tax, X-ray and big decisions')}
         ${row('data-push="life/calendar"', 'Money calendar', 'Bills, renewals, EMIs and FD maturities')}
         ${row('data-push="life/subs"', 'Subscriptions', 'Find what leaks: keep or cancel')}
         ${row('data-push="life/family"', 'Family file', 'Nominees, insurance and who to call')}
@@ -422,22 +423,6 @@ function whatIfOut() {
 function setSpend(d, amt) {
   const pf = portfolio()
   return savePortfolio({ ...pf, spends: [...pf.spends.filter((x) => x.d !== d), ...(amt == null ? [] : [{ d, amt }])] })
-}
-/** Settings → Notifications: the two reminders you set up yourself (outside the check-ins' daily / weekly limit). */
-function goalRemindersHtml() {
-  const { daily, payday, evening, dayLimit } = portfolio()
-  return `<div class="fxh setpad">Goal reminders</div><div class="panel">
-    <div class="li"><div class="grow"><div class="t1">Daily goal reminder</div><div class="t2" style="white-space:normal">What to save today for your nearest goal, once a day at about this time</div></div>
-      ${daily.on ? `<input class="in" type="time" id="dailyat" aria-label="Reminder time" max="23:30" value="${daily.at}" style="flex:none;width:104px">` : ''}<button class="pill" data-p="daily">${daily.on ? 'on' : 'off'}</button></div>
-    <div class="li"><div class="grow"><div class="t1">Payday reminder</div><div class="t2" style="white-space:normal">${payday ? `Day ${payday.day}: move ${withMask('nw', () => inr(payday.amt))} to ${esc(payday.goal || 'your savings')} first` : 'On salary day: move money to a goal before spending'}</div></div>
-      <button class="pill" data-p="payday">${payday ? 'edit' : 'set up'}</button></div></div>
-    <div class="fxh setpad" id="set-spend">Spending</div><div class="panel">
-    <div class="li"><div class="grow"><div class="t1">Evening question</div><div class="t2" style="white-space:normal">“How much did you spend today?” Type the answer in the notification itself</div></div>
-      ${evening.on ? `<input class="in" type="time" id="eveningat" aria-label="Question time" max="23:30" value="${evening.at}" style="flex:none;width:104px">` : ''}<button class="pill" data-p="evening">${evening.on ? 'on' : 'off'}</button></div>
-    <div class="li"><div class="grow"><div class="t1">Daily limit</div><div class="t2" style="white-space:normal">${dayLimit ? `${withMask('nw', () => inr(dayLimit))} a day. The Quick spend widget turns red past it` : 'The Quick spend widget turns red past it'}</div></div>
-      <button class="pill" data-p="limit">${dayLimit ? 'edit' : 'set'}</button></div>
-    <div class="li"><div class="grow"><div class="t1">Pull-down tile</div><div class="t2" style="white-space:normal">Swipe down in any app, tap Stoklore and type a price: see it in days of saving before you pay</div></div>
-      <button class="pill" data-p="tile">add</button></div></div>`
 }
 function limitSheet() {
   const lim = portfolio().dayLimit

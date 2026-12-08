@@ -14,6 +14,11 @@ assert.ok(!/34, 197, 94|239, 68, 68/.test(L.heat(2, mono.colors).bg)) // no hard
 
 // themes: every preset has every token; custom overrides only valid hex over its base
 for (const t of L.THEMES) for (const [k] of L.THEME_TOKENS) assert.ok(L.isHex(t.colors[k]), `${t.id}.${k}`)
+{ // themes: readable - text 7:1 on the panel, muted text 3.5:1, gain / loss / accent 3:1 (the monochrome ones dim losses on purpose)
+  const cr = (a, b) => { const lin = (h) => L.hexRgb(h).map((v) => v / 255).map((v) => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0), [x, y] = [lin(a), lin(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+  assert.equal(new Set(L.THEMES.map((t) => t.id)).size, L.THEMES.length)
+  for (const { id, mode, colors: c } of L.THEMES.slice(9)) { for (const [k, min] of [['foreground', 7], ['muted-foreground', 3.5], ['up', 3], ['down', 3], ['accent', 3]]) assert.ok(cr(c[k], c.card) >= min, `${id} ${k} ${cr(c[k], c.card).toFixed(2)}`); assert.equal(L.luminance(L.hexRgb(c.background)) > 0.5, mode === 'light', id) }
+}
 const c = L.resolveTheme('custom', { base: 'mono-light', colors: { up: '#3b82f6', down: 'nope' } })
 assert.equal(c.colors.up, '#3b82f6'); assert.equal(c.colors.down, L.resolveTheme('mono-light').colors.down); assert.equal(c.mode, 'light')
 assert.equal(L.resolveTheme('missing').id, 'terminal-dark')
@@ -214,7 +219,7 @@ const cp = L.cleanPortfolio({ holdings: [{ sym: 'TCS', qty: 10, avg: 1, et: '834
 assert.deepEqual(cp.holdings.map((h) => h.sym), ['TCS']); assert.deepEqual(cp.alerts.map((a) => a.kind), ['below', 'pabove']); assert.equal(cp.notify, 'hourly')
 assert.deepEqual(L.cleanPortfolio(null), { v: 1, hide: false, hideNw: false, plan: L.cleanPlan(null), watchlists: [{ id: 'main', name: 'Watchlist' }], fmv: {}, fmvSrc: {}, imported: null, assets: [], updates: true, portfolios: [{ id: 'main', name: 'My portfolio' }], holdings: [], watch: [], alerts: [], actions: [], divs: [], sells: [], events: [], notify: 'hourly', filings: true,
   nudges: { goal: true, due: true, streak: true, sipup: true, infl: true, spend: true, month: true, week: true, stale: true, year: true, tax: true, away: true }, engage: { opened: null, rest: null, things: 0, cal: [], stale: [], streak: null, sip: null, goals: [] },
-  daily: { on: false, at: '09:00' }, payday: null, spends: [], evening: { on: false, at: '21:00' }, dayLimit: null, tapSeen: 0, perDay: null, wishes: [], envelopes: null, hits: [], guess: { on: false, weeks: [] }, split: null, work: null, levels: null, dates: [], calendar: { remind: true, tax: false, done: {} }, subs: [], family: { exported: null, people: [], info: {}, policies: [] } })
+  daily: { on: false, at: '09:00' }, payday: null, spends: [], evening: { on: false, at: '21:00' }, dayLimit: null, tapSeen: 0, perDay: null, wishes: [], envelopes: null, hits: [], guess: { on: false, weeks: [] }, split: null, work: null, levels: null, dates: [], calendar: { remind: true, tax: false, done: {} }, subs: [], family: { exported: null, people: [], info: {}, policies: [] }, lent: [], me: { income: null, spend: null, family: true }, itr: { salary: null, other: null, tds: null, c80: null, d80: null, nps: null, home: null, hra: null }, fees: {} })
 { // check-in switches and the job's inputs: off stays off, junk dropped
   const p = L.cleanPortfolio({ nudges: { week: false, x: false }, engage: { opened: '2026-12-06', rest: 12345.6, stale: ['EPF', 7, 'x'.repeat(60)] } })
   assert.equal(p.nudges.week, false); assert.equal(p.nudges.goal, true); assert.equal('x' in p.nudges, false)
@@ -483,6 +488,36 @@ assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].si
   assert.deepEqual(at({ retire: { month: 60, monthly: 10000 } }), { month: null, empty: 67 }, '60,000 lasts 6 months'); assert.equal(at({ loans: [{ value: 5000, rate: 0, emi: 50 }] }).month, 120, 'a loan cleared by then')
   assert.equal(at({}, 1000, [{ value: 5000, rate: 0, counts: false }, { value: 0, rate: 0, add: 100 }]).month, 10)
 }
+{ // money check-up
+  const pf = L.cleanPortfolio({ me: { income: 100000, spend: 50000 }, assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 150000 }, { id: 'l', kind: 'loan', name: 'Home', value: 2000000, rate: 9, emi: 20000 }, { id: 'lent:old', kind: 'other', name: 'stale', value: 9 }, { id: 'e', kind: 'epf', name: 'EPF', value: 1, d: '2026-04-01', adds: [{ d: '2026-05-01', amt: 60000 }, { d: '2026-03-01', amt: 9 }] }],
+    lent: [{ id: 'r', dir: 'to', name: 'Ravi', amt: 5000, d: '2026-03-05', by: '2026-12-20', nw: true, paid: [{ d: '2026-04-01', amt: 1000 }] }, { id: 'q', dir: 'from', name: 'Asha', amt: 700, d: '2026-03-05' }, { id: 'bad', name: 'x', amt: -1, d: '2026-01-01' }],
+    family: { policies: [{ id: 'p', name: 'Term', type: 'life', cover: 2600000, amt: 12000 }, { id: 'h', name: 'Health', type: 'health', cover: 500000 }] } })
+  assert.deepEqual(pf.assets.map((a) => [a.id, a.value]), [['b', 150000], ['l', 2000000], ['e', 1], ['lent:r', 4000]], 'only what counts in net worth'); assert.deepEqual(L.cleanPortfolio(JSON.parse(JSON.stringify(pf))), pf)
+  assert.deepEqual(L.calendarItems(pf, '2026-12-07').map((x) => [x.key, x.kind, x.name, x.amt]), [['lent:r', 'lent', 'Ravi owes you', 4000]])
+  const rows = [{ sym: 'TCS', name: 'TCS', value: 150000 }, { sym: 'MF1', kind: 'mf', name: 'Fund', value: 0 }], f = L.moneyFacts(pf, rows, '2026-12-07', null)
+  assert.deepEqual([f.income, f.spend, f.safe, f.emi, f.owed, f.life, f.health], [100000, 50000, 150000, 20000, 2000000, 2600000, 500000])
+  const c = L.coverCheck(f); assert.deepEqual([c.need, c.left, c.years, c.lifeGap, c.healthGap], [8000000, 600000, 1, 5400000, 500000], 'pays off the loan, leaves 1 year')
+  const h = L.healthScore(f); assert.deepEqual(h.parts.map((p) => p.pts), [10, 20, 8, 20, 0]); assert.deepEqual([h.score, h.known, h.fix.k], [58, 5, 'spread'])
+  assert.equal(L.healthScore(L.moneyFacts(L.cleanPortfolio(null), [], '2026-12-07', null)).score, null)
+  // X-ray: names matched loosely, overlap = the common part, fees
+  const hold = { A: L.parseFundHoldings({ data: [['', 'HDFC Bank Limited', '', 'Equity', 1, 10], ['', 'ITC Limited', '', 'Equity', 1, 30], ['', 'TREPS', '', 'Treps/Reverse Repo', 0, 60]] }), B: [{ name: 'HDFC Bank Ltd.', pct: 25 }, { name: 'ITC Ltd', pct: 12 }] }
+  assert.deepEqual(hold.A.map((x) => x.name), ['ITC Limited', 'HDFC Bank Limited'])
+  const x = L.xray([{ sym: 'A', code: '1', kind: 'mf', name: 'FA', value: 400 }, { sym: 'A', code: '1', kind: 'mf', name: 'FA', value: 600 }, { sym: 'B', code: '2', kind: 'mf', name: 'FB', value: 1000 }, { sym: 'HDFCBANK', name: 'HDFC Bank', value: 2000 }], hold, { 1: { fee: 2, direct: 0.5 } }, { 2: 1 })
+  assert.deepEqual([x.funds.length, x.fees, x.save, x.feeKnown], [2, 30, 15, 2]); assert.deepEqual([x.stocks[0].value, x.stocks[0].own, x.stocks[0].via.length, x.stocks[0].pct], [2350, 2000, 2, 58.75]); assert.deepEqual([x.pairs[0].pct, x.pairs[0].same], [22, 2])
+  const names = Array.from({ length: 97 }, (_, i) => `Fund ${String(i).padStart(3, '0')}`), asked = [], page = async (p) => { asked.push(p); return { meta: { pageCount: 10 }, data: names.slice((p - 1) * 10, p * 10).map((n, i) => ({ Scheme_Name: n, R_TER: '1.5000', D_TER: '0.5000' })) } }
+  for (const n of ['Fund 000', 'FUND 042', 'Fund 096']) assert.deepEqual(await L.findFee(page, n), { regular: 1.5, direct: 0.5 }, n)
+  assert.equal(await L.findFee(page, 'Fund 0425'), null); assert.equal(await L.findFee(page, 'Zzz'), null); assert.equal(await L.findFee(async () => null, 'x'), null)
+  // tax, FY 2026-27
+  assert.deepEqual([1200000, 1210000, 1425000, 2400000, 2500000].map((t) => L.slabTax(t, 'now')), [0, 10000, 93750, 300000, 330000]); assert.deepEqual([500000, 510000, 1300000].map((t) => L.slabTax(t, 'old')), [0, 14500, 202500]); assert.equal(L.slabTax(1150000, 'now', 100000), 55000, 'gains past the limit end the rebate')
+  const none = L.taxOn(0, 0), tp = L.taxPlan({ salary: 1500000, c80: 100000, tds: 50000 }, [{ name: 'EPF', amt: 60000 }], none, '2026-12-07')
+  assert.deepEqual([tp.now.total, tp.old.total, tp.better, tp.used80c, tp.left80c, tp.due], [97500, 210600, 'now', 150000, 0, 47500]); assert.deepEqual(tp.advance.map((a) => [a.d, a.amt]), [['2026-06-15', 7125], ['2026-09-15', 21375], ['2026-12-15', 35625], ['2027-03-15', 47500]])
+  assert.equal(L.taxPlan({ salary: 1275000 }, [], none, '2026-12-07').now.total, 0); assert.deepEqual(L.auto80c(pf, '2026-12-07'), [{ name: 'EPF', amt: 60000 }, { name: 'Term', amt: 12000 }])
+  // decisions
+  const pr = { bal: 1000000, rate: 9, emi: 20000, extra: 100000 }, lo = L.prepayOrInvest({ ...pr, inv: 4 }), hi = L.prepayOrInvest({ ...pr, inv: 20 }); assert.ok(lo.prepay > lo.invest && hi.invest > hi.prepay && lo.saved > 0 && lo.months > 5); assert.equal(L.prepayOrInvest({ ...pr, emi: 100, inv: 9 }), null)
+  const same = L.prepayOrInvest({ ...pr, inv: (Math.pow(1.0075, 12) - 1) * 100 }); assert.ok(Math.abs(same.prepay - same.invest) / same.invest < 0.06, 'at the loan\'s own rate: about even')
+  const rb = { price: 8000000, down: 20, rate: 8.5, rent: 20000, stay: 10, grow: 5, up: 6, inv: 12 }; assert.ok(L.rentOrBuy(rb).rent > L.rentOrBuy(rb).buy); const b2 = L.rentOrBuy({ ...rb, rent: 70000, grow: 9 }); assert.ok(b2.buy > b2.rent && b2.even <= 10); assert.equal(Math.round(L.rentOrBuy(rb).emi), 55541)
+  const car = L.newOrUsed({ nw: 1200000, used: 700000, keep: 6, nup: 25000, uup: 45000, inv: 10 }); assert.ok(car.used < car.fresh && car.freshSale > car.usedSale)
+}
 { // money calendar, subscriptions, family file
   assert.deepEqual([0, 1, 2, 13].map((n) => L.nthDate('2026-01-31', 1, n)), ['2026-01-31', '2026-02-28', '2026-03-31', '2027-02-28']); assert.equal(L.nthDate('2024-02-29', 12, 1), '2025-02-28')
   const e = { d: '2026-01-05', every: 'month' }, due = (o, t = '2026-03-10') => L.nextDue({ ...e, ...o }, t)
@@ -560,7 +595,7 @@ assert.deepEqual([cps.assets[0].sip, cps.assets[0].adds.length, cps.assets[1].si
   const go = (q) => L.findPlaces(L.PLACES, q)[0]?.id
   assert.deepEqual(['tax', 'ltcg', 'net wor', 'theme', 'backup', 'add goal', 'xirr', 'a', 'reliance'].map(go), ['tax', 'tax', 'networth', 'appearance', 'data', 'addgoal', 'returns', undefined, undefined])
   assert.equal(new Set(L.PLACES.map((p) => p.id)).size, L.PLACES.length)
-  const app = readFileSync(new URL('./assets/app.js', import.meta.url), 'utf8') + readFileSync(new URL('./assets/reports.js', import.meta.url), 'utf8') + readFileSync(new URL('./assets/projection.js', import.meta.url), 'utf8') + readFileSync(new URL('./assets/games.js', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('./assets/app.js', import.meta.url), 'utf8') + readFileSync(new URL('./assets/reports.js', import.meta.url), 'utf8') + readFileSync(new URL('./assets/projection.js', import.meta.url), 'utf8') + ['games.js', 'life.js', 'money.js', 'settings.js'].map((f) => readFileSync(new URL(`./assets/${f}`, import.meta.url), 'utf8')).join('')
   for (const p of L.PLACES) {
     if (p.then) assert.ok(app.includes(p.then[0] === '#' ? `id="${p.then.slice(1)}"` : p.then.slice(1, -1).replace(/^data-h="hide:.*/, 'data-h="hide:')), `search: nothing matches ${p.then}`)
     assert.ok(app.includes(`  ${p.icon}: svg(`), `search: no icon ${p.icon}`)
@@ -708,7 +743,7 @@ console.log('mobile/check.mjs: all passed')
   // than the screen and shifts every page sideways. Scans every template in the app's own files.
   const MARGINED = ['panel', 'chartbox', 'tscroll'], FULL = ['li', 'hin', 'in']
   const bad = []
-  for (const f of ['app.js', 'reports.js', 'projection.js', 'games.js', 'life.js', 'watchlists.js', 'index.html']) {
+  for (const f of ['app.js', 'reports.js', 'projection.js', 'games.js', 'life.js', 'money.js', 'settings.js', 'watchlists.js', 'index.html']) {
     const src = readFileSync(new URL(`./assets/${f}`, import.meta.url), 'utf8')
     for (const m of src.matchAll(/<[a-z]+\b[^<>]*\bclass="([^"$]*)"[^<>]*>/g)) {
       const cls = m[1].split(/\s+/), style = (m[0].match(/style="([^"]*)"/) || [])[1] || ''

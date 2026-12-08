@@ -59,6 +59,17 @@ const THEMES = [
   { id: 'ocean', label: 'Ocean (colour-blind safe)', mode: 'dark', colors: { background: '#07121c', card: '#0c1b29', 'panel-head': '#091723', muted: '#122536', foreground: '#dbe7f0', 'muted-foreground': '#7f97ab', border: '#183044', input: '#24425c', accent: '#38bdf8', up: '#3b82f6', down: '#f97316', warning: '#facc15' } },
   { id: 'dusk', label: 'Dusk', mode: 'dark', colors: { background: '#141021', card: '#1d1730', 'panel-head': '#181328', muted: '#262040', foreground: '#e6dff7', 'muted-foreground': '#9488b3', border: '#2e2648', input: '#40365f', accent: '#c084fc', up: '#2dd4bf', down: '#fb7185', warning: '#fbbf24' } },
   { id: 'paper', label: 'Paper', mode: 'light', colors: { background: '#f4efe6', card: '#fbf8f2', 'panel-head': '#f0e9dc', muted: '#ebe3d4', foreground: '#2b2620', 'muted-foreground': '#7a6f60', border: '#e0d6c4', input: '#cfc3ae', accent: '#9a5b13', up: '#2f7d32', down: '#b3261e', warning: '#b7791f' } },
+  { id: 'nord', label: 'Nordic', mode: 'dark', colors: { background: '#2e3440', card: '#3b4252', 'panel-head': '#353c4a', muted: '#434c5e', foreground: '#eceff4', 'muted-foreground': '#a3adbf', border: '#4c566a', input: '#5b667c', accent: '#88c0d0', up: '#a3be8c', down: '#e8808a', warning: '#ebcb8b' } },
+  { id: 'forest', label: 'Forest', mode: 'dark', colors: { background: '#0d1410', card: '#141e18', 'panel-head': '#101812', muted: '#1c2a21', foreground: '#dde8df', 'muted-foreground': '#85998b', border: '#233329', input: '#32473a', accent: '#8fd694', up: '#4ade80', down: '#f2777a', warning: '#e6c364' } },
+  { id: 'rose', label: 'Rosé', mode: 'dark', colors: { background: '#191724', card: '#1f1d2e', 'panel-head': '#1b1927', muted: '#2a273f', foreground: '#e0def4', 'muted-foreground': '#9a94b5', border: '#312e48', input: '#45405f', accent: '#ebbcba', up: '#7cc5b0', down: '#eb6f92', warning: '#f6c177' } },
+  { id: 'ember', label: 'Ember', mode: 'dark', colors: { background: '#282420', card: '#322d28', 'panel-head': '#2c2823', muted: '#3d3731', foreground: '#ebdbb2', 'muted-foreground': '#b0a08a', border: '#453e36', input: '#5a5147', accent: '#fe9a3d', up: '#b8bb26', down: '#fb6a58', warning: '#fabd2f' } },
+  { id: 'neon', label: 'Neon', mode: 'dark', colors: { background: '#0b0714', card: '#140e22', 'panel-head': '#100a1b', muted: '#1e1533', foreground: '#ece6ff', 'muted-foreground': '#9384b8', border: '#2a1e45', input: '#3d2c63', accent: '#ff4fd8', up: '#21f3a5', down: '#ff5470', warning: '#ffe14d' } },
+  { id: 'graphite', label: 'Graphite', mode: 'dark', colors: { background: '#1c1c1e', card: '#28282a', 'panel-head': '#222224', muted: '#343437', foreground: '#f2f2f7', 'muted-foreground': '#98989f', border: '#3a3a3d', input: '#4c4c50', accent: '#0a84ff', up: '#30d158', down: '#ff5c52', warning: '#ffb340' } },
+  { id: 'navy', label: 'Navy & Gold', mode: 'dark', colors: { background: '#0a1628', card: '#10203a', 'panel-head': '#0c1a31', muted: '#182c4c', foreground: '#e8edf6', 'muted-foreground': '#8a9bb8', border: '#1f3557', input: '#2e4870', accent: '#e0b04a', up: '#45c48c', down: '#f0716b', warning: '#e0b04a' } },
+  { id: 'mint', label: 'Mint', mode: 'light', colors: { background: '#eaf4f0', card: '#ffffff', 'panel-head': '#f3faf7', muted: '#e0efe9', foreground: '#1c2f29', 'muted-foreground': '#5d7269', border: '#d0e3db', input: '#b9d2c8', accent: '#0b7f63', up: '#0f8a4f', down: '#cf3a3f', warning: '#a86f0c' } },
+  { id: 'sky', label: 'Sky', mode: 'light', colors: { background: '#e9f1fa', card: '#ffffff', 'panel-head': '#f4f8fd', muted: '#e0eaf6', foreground: '#1b2838', 'muted-foreground': '#5c6f85', border: '#d2dfee', input: '#bccde1', accent: '#0b69c7', up: '#0d8a5f', down: '#d13440', warning: '#a86f0c' } },
+  { id: 'blossom', label: 'Blossom', mode: 'light', colors: { background: '#faeef1', card: '#fffbfc', 'panel-head': '#fdf5f7', muted: '#f5e3e8', foreground: '#33222a', 'muted-foreground': '#7e626d', border: '#ecd5dc', input: '#dcbdc7', accent: '#b8326a', up: '#23804a', down: '#b3261e', warning: '#a86f0c' } },
+  { id: 'sand', label: 'Solar Sand', mode: 'light', colors: { background: '#eee8d5', card: '#fdf6e3', 'panel-head': '#f5efdc', muted: '#e6dfca', foreground: '#3b4a50', 'muted-foreground': '#6f7c7f', border: '#dbd3bb', input: '#c9c0a5', accent: '#1f76b8', up: '#5f7d00', down: '#c9302c', warning: '#a37a00' } },
 ]
 const SWATCHES = ['#000000', '#0a0c0f', '#15181c', '#1e293b', '#ffffff', '#f4efe6', '#d5d9de', '#7d848d', '#2ebd85', '#22c55e', '#3b82f6', '#38bdf8', '#5b9cf5', '#7c8cff', '#c084fc', '#2dd4bf', '#ef5350', '#f97316', '#fb7185', '#ffb000', '#facc15', '#6e6e6e', '#a3a3a3', '#f5f5f5']
 
@@ -802,7 +813,11 @@ function cleanPortfolio(o) {
   const events = (Array.isArray(o?.events) ? o.events : []).filter((x) => x && SYM_RE.test(x.sym) && date(x.d) && typeof x.kind === 'string').slice(0, 100)
     .map((x) => ({ sym: x.sym, kind: x.kind.slice(0, 30), d: x.d, title: str(x.title, 120) || '' }))
   // net worth items (everything beyond holdings), 100 at most
-  const assets = (Array.isArray(o?.assets) ? o.assets : []).filter((a) => a && ASSET_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value >= 0).slice(0, 100)
+  // money lent (dir 'to') or borrowed ('from'); one that counts in net worth is an item there too (id 'lent:<id>'), made here
+  const lent = (Array.isArray(o?.lent) ? o.lent : []).filter((x) => x && str(x.id, 30) && str(x.name, 40)?.trim() && ok(x.amt) && x.amt > 0 && date(x.d)).slice(-200)
+    .map((x) => ({ id: str(x.id, 30), dir: x.dir === 'from' ? 'from' : 'to', name: str(x.name, 40).trim(), amt: x.amt, d: x.d, by: date(x.by) || null, nw: x.nw === true, paid: (Array.isArray(x.paid) ? x.paid : []).filter((p) => p && date(p.d) && ok(p.amt) && p.amt > 0).slice(-100).map((p) => ({ d: p.d, amt: p.amt })) }))
+  const lentItems = lent.filter((x) => x.nw && lentLeft(x) > 0).map((x) => ({ id: `lent:${x.id}`, kind: x.dir === 'to' ? 'other' : 'loan', name: x.dir === 'to' ? `${x.name} owes you` : `You owe ${x.name}`, value: lentLeft(x) }))
+  const assets = [...(Array.isArray(o?.assets) ? o.assets : []).filter((a) => !String(a?.id ?? '').startsWith('lent:')), ...lentItems].filter((a) => a && ASSET_KINDS.some(([k]) => k === a.kind) && ok(a.value) && a.value >= 0).slice(0, 100)
     .map((a) => isThing(a) ? {
       id: str(a.id, 40) || `n${a.kind}${Math.round(a.value)}`, pf: pfx(a.pf), kind: 'thing', name: str(a.name, 40)?.trim() || kindOf('thing')[1], value: a.value, d: date(a.d) || date(a.bought) || null,
       type: THING_TYPES.some(([t]) => t === a.type) ? a.type : 'other', cost: ok(a.cost) && a.cost > 0 ? a.cost : a.value, bought: date(a.bought) || date(a.d) || null,
@@ -842,6 +857,10 @@ function cleanPortfolio(o) {
     // take-home a month and hours a week (a price in hours of work); net worth levels reached (null: never looked; on null: before that)
     work: ok(o?.work?.pay) && o.work.pay > 0 && ok(o.work.hours) && o.work.hours >= 1 && o.work.hours <= 120 ? { pay: o.work.pay, hours: o.work.hours } : null,
     levels: Array.isArray(o?.levels) ? LEVELS.map((a) => o.levels.find((x) => x?.a === a)).filter(Boolean).map((x) => ({ a: x.a, on: date(x.on) || null })) : null,
+    // the money check-up: pay and spending a month, whether anyone depends on it; tax numbers; fund fees typed in
+    lent, me: { income: ok(o?.me?.income) && o.me.income > 0 ? o.me.income : null, spend: ok(o?.me?.spend) && o.me.spend > 0 ? o.me.spend : null, family: o?.me?.family !== false },
+    itr: Object.fromEntries(['salary', 'other', 'tds', 'c80', 'd80', 'nps', 'home', 'hra'].map((k) => [k, ok(o?.itr?.[k]) && o.itr[k] > 0 ? o.itr[k] : null])),
+    fees: Object.fromEntries(Object.entries(o?.fees && typeof o.fees === 'object' ? o.fees : {}).filter(([k, v]) => SYM_RE.test(k) && ok(v) && v >= 0 && v < 5).slice(0, 200)),
     // money calendar: dates you added (d: the first one, done: the last one dealt with, a: the loan or card it's for), what's
     // done of the automatic ones; subscriptions; the family file (no passwords or PINs)
     dates: (Array.isArray(o?.dates) ? o.dates : []).filter((x) => x && str(x.id, 40) && str(x.name, 40)?.trim() && date(x.d)).slice(0, 100)
@@ -1077,12 +1096,16 @@ const PLACES = [
   ['dividends', 'Dividends', 'Received and expected', 'wallet', 'reports/dividends', 'reports income payout'],
   ['actions', 'Splits & bonuses', 'Corporate actions', 'repeat', 'reports/actions', 'reports corporate split bonus'],
   ['settings', 'Settings', 'Theme, notifications, data', 'gear', 'settings', 'preferences options'],
-  ['appearance', 'Theme', 'Settings', 'gear', 'settings', 'appearance colours colors dark light template', '#set-appearance'],
-  ['fonts', 'Fonts', 'Settings', 'gear', 'settings', 'text size zoom typeface', '#set-fonts'],
-  ['notify', 'Notifications', 'Settings', 'gear', 'settings', 'reminders alerts check-ins payday daily', '#set-notify'],
-  ['privacy', 'Privacy & widgets', 'Settings', 'gear', 'settings', 'app lock fingerprint hide home screen', '#set-privacy'],
-  ['data', 'Data & backup', 'Settings', 'gear', 'settings', 'import export csv excel cas broker sync restore erase delete', '#set-data'],
-  ['about', 'About', 'Settings', 'gear', 'settings', 'version credits', '#set-about'],
+  ['appearance', 'Theme', 'Settings', 'palette', 'settings/appearance', 'appearance dark light template'],
+  ['colours', 'Custom colours', 'Settings', 'palette', 'settings/colours', 'colors appearance'],
+  ['fonts', 'Fonts & text size', 'Settings', 'type', 'settings/fonts', 'zoom typeface'],
+  ['charts', 'Charts & refresh', 'Settings', 'markets', 'settings/chart', 'candles line range auto-refresh reload'],
+  ['feedset', 'Feed filter & templates', 'Settings', 'feed', 'settings/feed', 'cards seen'],
+  ['notify', 'Notifications', 'Settings', 'bell', 'settings/notify', 'reminders alerts check-ins payday daily'],
+  ['privacy', 'Privacy', 'Settings', 'lock', 'settings/privacy', 'app lock fingerprint hide'],
+  ['widgets', 'Widgets', 'Settings', 'widgets', 'settings/widgets', 'home screen'],
+  ['data', 'Data & backup', 'Settings', 'save', 'settings/data', 'import export csv excel cas broker sync restore erase delete'],
+  ['about', 'About', 'Settings', 'info', 'settings/about', 'version credits updates request feature report problem bug feedback'],
   ['addholding', 'Add a holding', 'A stock, ETF or mutual fund', 'plus', 'holdings/pf', 'buy new stock fund', '[data-h="add"]'],
   ['addasset', 'Add an asset or loan', 'To net worth', 'plus', 'holdings/nw', 'new bank fd epf ppf gold property credit card phone laptop car bike gadget vehicle things', '[data-r="nwadd"]'],
   ['addgoal', 'Add a goal', 'With an amount and a date', 'plus', 'holdings/goals', 'new saving target', '[data-p="goaladd"]'],
@@ -1095,6 +1118,12 @@ const PLACES = [
   ['race', 'Inflation race', 'FD, gold and stocks against rising prices', 'trend', 'games/race', 'inflation fd gold nifty real return'],
   ['levels', 'Net worth levels', 'Your badges', 'star', 'holdings/nw', 'badge reward lakh crore milestone', '#set-levels'],
   ['year', 'Your year in money', 'Best month, longest streak, total skipped', 'star', 'games/year', 'story december wrapped review reward'],
+  ['money', 'Money check-up', 'Your money health score', 'star', 'money', 'health score financial fitness emergency fund savings rate'],
+  ['cover', 'Insurance check', 'Is your cover enough?', 'lock', 'money/cover', 'life term health cover policy'],
+  ['lent', 'Lent and borrowed', 'Who owes whom', 'wallet', 'money/lent', 'owe friend iou udhaar debt pay back'],
+  ['xray', 'Portfolio X-ray', 'Overlap, fees and big bets', 'search', 'money/xray', 'fund overlap expense ratio fees concentration'],
+  ['taxplan', 'Tax planner', 'Old or new regime', 'wallet', 'money/tax', '80c advance salary regime income'],
+  ['decide', 'Big decisions', 'Rent or buy, prepay or invest', 'trend', 'money/decide', 'rent buy house home car used new prepay loan invest calculator'],
   ['calendar', 'Money calendar', 'Bills, renewals, EMIs and maturities', 'repeat', 'life/calendar', 'due date reminder card bill insurance emi advance tax fd maturity'],
   ['subs', 'Subscriptions', 'Keep or cancel', 'repeat', 'life/subs', 'leak ott gym app cloud renew membership'],
   ['family', 'Family file', 'Nominees, insurance and who to call', 'wallet', 'life/family', 'nominee emergency locked pdf will death'],
@@ -1105,12 +1134,12 @@ const PLACES = [
   ['guess', 'Guess your week', 'What did you spend?', 'wallet', 'games/guess', 'game spending recap'],
   ['split', 'Payday split', 'Salary into jars', 'wallet', 'games/split', 'game budget salary bills fun jar'],
   ['spendlog', 'Log spending', 'Today\'s total', 'plus', 'holdings/goals', 'expense spent', '[data-p="spendlog"]'],
-  ['limit', 'Daily spending limit', 'Settings', 'wallet', 'settings', 'budget cap quick spend widget', '[data-p="limit"]'],
-  ['evening', 'Evening spending question', 'Settings', 'gear', 'settings', 'notification reply ask spent today tile widget', '#set-spend'],
+  ['limit', 'Daily spending limit', 'Settings', 'wallet', 'settings/notify', 'budget cap quick spend widget', '[data-p="limit"]'],
+  ['evening', 'Evening spending question', 'Settings', 'bell', 'settings/notify', 'notification reply ask spent today tile widget', '#set-spend'],
   ['alerts', 'Price alerts', 'Your alerts', 'trend', 'holdings/pf', 'notify above below', '[data-h="alerts"]'],
-  ['hidepf', 'Hide or show portfolio amounts', 'Settings', 'eye', 'settings', 'mask privacy', '[data-h="hide:pf"]'],
-  ['hidenw', 'Hide or show net worth amounts', 'Settings', 'eye', 'settings', 'mask privacy', '[data-h="hide:nw"]'],
-  ['leaves', 'What leaves this phone', 'Privacy', 'eye', 'settings', 'network data sent tracking', '[data-act="pv-leaves"]'],
+  ['hidepf', 'Hide or show portfolio amounts', 'Settings', 'eye', 'settings/privacy', 'mask privacy', '[data-h="hide:pf"]'],
+  ['hidenw', 'Hide or show net worth amounts', 'Settings', 'eye', 'settings/privacy', 'mask privacy', '[data-h="hide:nw"]'],
+  ['leaves', 'What leaves this phone', 'Privacy', 'eye', 'settings/privacy', 'network data sent tracking', '[data-act="pv-leaves"]'],
 ].map(([id, title, sub, icon, to, more, then]) => ({ id, title, sub, icon, to, more, then: then || null }))
 /** Items ({ title, more }) matching `q`, best first; nothing for a single letter. */
 const findPlaces = (items, q) => q.trim().length < 2 ? [] : items.map((x, i) => ({ x, i, r: matchRank(q, x.title, x.more) })).filter((m) => m.r != null).sort((a, b) => a.r - b.r || a.i - b.i).map((m) => m.x)
@@ -1747,6 +1776,7 @@ function calendarItems(pf, today, done = pf.calendar.done) {
   for (const a of pf.assets) if (a.kind === 'fd' && a.maturity && a.value > 0) add({ key: `fd:${a.id}`, src: 'fd', id: a.id, kind: 'fd', name: a.name, amt: Math.round(assetValue(a, a.maturity)), before: 15 }, { d: a.maturity, every: 'once', done: done[`fd:${a.id}`] })
   for (const x of pf.family.policies) if (x.d) add({ key: `ins:${x.id}`, src: 'ins', id: x.id, kind: 'insurance', name: x.name, amt: x.amt, before: 15 }, x)
   for (const x of pf.subs) if (x.d && x.mark !== 'gone') add({ key: `sub:${x.id}`, src: 'sub', id: x.id, kind: 'sub', name: x.name, amt: x.amt, before: 3, cancel: x.mark === 'cancel' }, { ...x, auto: true })
+  for (const x of pf.lent || []) if (x.by && lentLeft(x) > 0) add({ key: `lent:${x.id}`, src: 'lent', id: x.id, kind: x.dir === 'to' ? 'lent' : 'other', name: x.dir === 'to' ? `${x.name} owes you` : `You owe ${x.name}`, amt: lentLeft(x), before: 3 }, { d: x.by, every: 'once', done: done[`lent:${x.id}`] })
   if (pf.calendar.tax) TAX_DAYS.forEach(([md, pct], i) => add({ key: `tax:${i}`, src: 'tax', id: md, kind: 'tax', name: `Advance tax: ${pct} of the year's`, amt: null, before: 7, auto: false }, { d: nthDate(`2020-${md}`, 12, +today.slice(0, 4) - 2020 - (md > today.slice(5) ? 1 : 0)), every: 'year', done: [done[`tax:${i}`] || '', new Date(dayMs(today) - 30 * DAY).toISOString().slice(0, 10)].sort().at(-1) }))
   return out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : 0)
 }
@@ -1901,9 +1931,11 @@ const NETWORK = [
   ['www.screener.in', 'Screener', 'fundamentals, results, filings', 'the stock symbols you open, hold or watch', 'fetch'],
   ['portal.amfiindia.com', 'AMFI', 'the daily list of every fund\'s NAV (fund search, matching an import)', 'nothing about you', 'fetch'],
   ['api.mfapi.in', 'mfapi.in', 'a fund\'s NAV history; fund search if AMFI\'s list can\'t be read', 'the scheme codes of funds you hold or open; only then, fund names you search', 'fetch'],
+  ['www.amfiindia.com', 'AMFI', 'funds\' yearly fees (Portfolio X-ray)', 'pages of the public list, never a fund\'s name', 'fetch'],
+  ['staticassets.zerodha.com', 'Zerodha', 'what a fund holds (Portfolio X-ray)', 'the ISINs of funds you hold', 'fetch'],
   ['api.github.com', 'GitHub', 'is there a newer Stoklore?', 'nothing about you (the release list is public)', 'fetch'],
   ['api.dhan.co', 'Dhan', 'your holdings - only if you set up broker sync', 'your own access token, to Dhan only', 'fetch'],
-  ['fonts.googleapis.com', 'Google Fonts', 'a font you picked in Settings (and the About card\'s)', 'the font\'s name', 'webview'],
+  ['fonts.googleapis.com', 'Google Fonts', 'a font you picked in Settings', 'the font\'s name', 'webview'],
   ['fonts.gstatic.com', 'Google Fonts', 'the font files', 'nothing about you', 'webview'],
   ['github.com', 'GitHub', 'downloading an update', 'nothing - only when you tap Download', 'tap'],
 ]
@@ -2107,4 +2139,129 @@ function cleanPlan(p) {
   }
 }
 
-if (typeof module !== 'undefined') module.exports = { cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, THING_TYPES, yearsSince, assetValue, dueContributions, savingsStreak, goalPace, nthDate, nextDue, doneDate, calendarItems, calendarAhead, subTotals, hasSecret, familyRows, familyDoc, LEVELS, hourly, hoursText, habit, RACE, raceAt, yearStory, goalMonth, freedom, envelopeOrder, loanCost, loanHit, DRILLS, drillRun, guessState, applyTaps, spendWeek, sipSooner, moneyIn, moneyTotals, moneyCsv, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, fundLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, matchRank, parseFunds, planText, searchFunds, fundNavs, fundBars, fundReturns, PLACES, findPlaces, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }
+// ---- money check-up (assets/money.js) ----
+const lentLeft = (x) => Math.max(0, x.amt - x.paid.reduce((t, p) => t + p.amt, 0))
+/** What the check-up needs to know. Pay and spending: typed (pf.me), else what the app already knows. safe: money you can
+ *  reach (bank, cash, FDs, liquid items) after cards. top: the biggest single stock, % of money that isn't property or things. */
+function moneyFacts(pf, rows, today, goldNow) {
+  const n = netWorth(rows, pf.assets, today, goldNow), f = freedom(rows, pf, today, goldNow), sum = (xs, g) => xs.reduce((t, x) => t + g(x), 0), kind = (k) => n.items.filter((a) => a.kind === k)
+  const card = sum(kind('card'), (a) => a.now), cover = (t) => sum(pf.family.policies.filter((x) => x.type === t), (x) => x.cover || 0)
+  const base = n.gross - sum(n.split.filter((x) => x.cls === 'realestate' || x.cls === 'things'), (x) => x.value), by = new Map()
+  for (const r of rows) if (r.value > 0 && r.kind !== 'mf' && !/\betf\b|bees$/i.test(`${r.name || ''} ${r.sym}`) && !/^INF/.test(r.isin || '')) by.set(r.sym, { name: r.name || r.sym, value: (by.get(r.sym)?.value || 0) + r.value })
+  const top = [...by.values()].sort((a, b) => b.value - a.value)[0]
+  return { income: pf.me.income || pf.work?.pay || pf.plan.income || null, spend: pf.me.spend || (f.perDay ? f.perDay * 365 / 12 : null), family: pf.me.family, loans: kind('loan').length, emi: sum(kind('loan'), (a) => a.emi || 0), owed: n.owed, card,
+    safe: Math.max(0, sum(n.items.filter((a) => !a.liability && !isThing(a) && !a.id.startsWith('lent:') && (a.liquid || ['bank', 'cash', 'fd'].includes(a.kind))), (a) => a.now) - card),
+    life: cover('life'), health: cover('health'), policies: pf.family.policies.length, invested: rows.some((r) => r.value > 0), top: top && base > 0 ? { name: top.name, pct: top.value / base * 100 } : null }
+}
+/** Life cover against loans + 10 years of spending, health against ₹10 lakh. left: the life cover after loans; years it then pays for. */
+function coverCheck(f) {
+  const need = f.family && f.spend ? f.owed + f.spend * 120 : 0, left = f.life - f.owed
+  return { need, left, years: f.spend ? Math.max(0, left) / (f.spend * 12) : 0, lifeGap: Math.max(0, need - f.life), healthGap: Math.max(0, 1e6 - f.health) }
+}
+/** Out of 100: five parts of 20 (pts null = not known, left out and the rest scaled up); fix: the known part that loses most. */
+function healthScore(f) {
+  const lin = (v, zero, full) => Math.round(20 * Math.max(0, Math.min(1, (v - zero) / (full - zero)))), c = coverCheck(f)
+  const parts = [
+    { k: 'safe', label: 'Emergency fund', pts: f.spend ? lin(f.safe / f.spend, 0, 6) : null },
+    { k: 'loans', label: 'Loans', pts: !f.income ? (f.owed ? null : 20) : f.loans && !f.emi ? null : Math.max(0, lin(f.emi / f.income, 0.5, 0.2) - (f.card > f.income ? 10 : 0)) },
+    { k: 'cover', label: 'Insurance', pts: !f.policies || (f.family && !f.spend) ? null : Math.round(10 * Math.min(1, f.health / 1e6) + 10 * (c.need ? Math.min(1, f.life / c.need) : 1)) },
+    { k: 'save', label: 'Savings rate', pts: f.income && f.spend ? lin(1 - f.spend / f.income, 0, 0.3) : null },
+    { k: 'spread', label: 'Spread', pts: !f.invested ? null : f.top ? lin(f.top.pct, 40, 10) : 20 },
+  ]
+  const got = parts.filter((p) => p.pts != null), told = f.income || f.spend, worst = got.filter((p) => p.pts < 15).sort((a, b) => a.pts - b.pts)[0]
+  return { parts, known: got.length, score: told && got.length >= 2 ? Math.round(got.reduce((t, p) => t + p.pts, 0) / got.length * 5) : null, fix: told && worst || null }
+}
+/** A fund's holdings file -> its shares [{ name, pct }], biggest first. */
+const parseFundHoldings = (j) => (Array.isArray(j?.data) ? j.data : []).filter((x) => Array.isArray(x) && /^(equity|foreign securities)/i.test(x[3] || '') && x[5] > 0).map((x) => ({ name: String(x[1]), pct: x[5] })).sort((a, b) => b.pct - a.pct)
+const companyKey = (s) => words(s).filter((w) => !/^(limited|ltd|the|inc|corp|corporation|co|company|and|of|india)$/.test(w)).join('')
+/** A fund's fee in AMFI's list, which is in order of name: halving the pages finds it. page(n) -> that page. */
+async function findFee(page, name) {
+  const key = (s) => words(s).join(' '), want = key(name)
+  let lo = 1, hi = (await page(1))?.meta?.pageCount || 0
+  for (let i = 0; lo <= hi && i < 20; i++) {
+    const mid = (lo + hi) >> 1, d = (await page(mid))?.data || [], hit = d.filter((x) => key(x.Scheme_Name) === want).at(-1)
+    if (hit) return { regular: parseNum(hit.R_TER), direct: parseNum(hit.D_TER) }
+    if (!d.length) return null
+    if (key(d.at(-1).Scheme_Name) < want) lo = mid + 1; else if (key(d[0].Scheme_Name) > want) hi = mid - 1; else return null
+  }
+  return null
+}
+/** rows: priced holdings; hold: { sym: shares of that fund }; fees: { code: { fee, direct } }, own: typed ones. */
+function xray(rows, hold, fees, own = {}) {
+  const total = rows.reduce((t, r) => t + r.value, 0), by = new Map(), isFund = (r) => r.kind === 'mf' || /^INF/.test(r.isin || ''), one = new Map()
+  for (const r of rows) { const x = one.get(r.sym); one.set(r.sym, x ? { ...x, value: x.value + r.value } : r) } // the same fund in two portfolios
+  const add = (name, value, via) => { const k = companyKey(name), x = by.get(k) || { name, value: 0, own: 0, via: [] }; x.value += value; if (via) x.via.push(via); else x.own += value; by.set(k, x) }
+  const funds = []
+  for (const r of one.values()) {
+    if (!isFund(r)) { add(r.name || r.sym, r.value); continue }
+    const t = fees[r.code], mine = own[r.code || r.sym], fee = mine ?? t?.fee ?? null
+    funds.push({ sym: r.sym, code: r.code, name: r.name || r.sym, value: r.value, fee, save: mine == null && t?.direct != null && fee > t.direct ? r.value * (fee - t.direct) / 100 : 0, seen: !!hold[r.sym]?.length })
+    for (const s of hold[r.sym] || []) add(s.name, r.value * s.pct / 100, r.sym)
+  }
+  const pairs = [], seen = funds.filter((f) => f.seen)
+  for (let i = 0; i < seen.length; i++) for (let j = i + 1; j < seen.length; j++) {
+    const b = new Map(hold[seen[j].sym].map((s) => [companyKey(s.name), s.pct])), same = hold[seen[i].sym].map((s) => ({ name: s.name, pct: Math.min(s.pct, b.get(companyKey(s.name)) || 0) })).filter((s) => s.pct > 0).sort((x, y) => y.pct - x.pct), pct = same.reduce((t, s) => t + s.pct, 0)
+    if (pct >= 20) pairs.push({ a: seen[i].name, b: seen[j].name, pct, same: same.length, names: same.slice(0, 3).map((s) => s.name) })
+  }
+  const known = funds.filter((f) => f.fee != null)
+  return { total, funds: funds.sort((a, b) => b.value - a.value), fees: known.reduce((t, f) => t + f.value * f.fee / 100, 0), feeKnown: known.length, save: funds.reduce((t, f) => t + f.save, 0), pairs: pairs.sort((a, b) => b.pct - a.pct),
+    stocks: [...by.values()].map((x) => ({ ...x, pct: total ? x.value / total * 100 : 0 })).sort((a, b) => b.value - a.value) }
+}
+// Income tax, FY 2026-27 (unchanged by Budget 2026), under 60: [slab width, rate]; rebate: no tax up to this income
+const REGIMES = { now: { slabs: [[4e5, 0], [4e5, 0.05], [4e5, 0.1], [4e5, 0.15], [4e5, 0.2], [4e5, 0.25], [Infinity, 0.3]], std: 75000, rebate: 12e5 }, old: { slabs: [[2.5e5, 0], [2.5e5, 0.05], [5e5, 0.2], [Infinity, 0.3]], std: 50000, rebate: 5e5 } }
+/** Slab tax on `taxable` before cess. gains: share gains, taxed apart - they count towards the rebate's limit but get none. */
+function slabTax(taxable, regime, gains = 0) {
+  const r = REGIMES[regime]
+  let left = taxable, tax = 0
+  for (const [w, rate] of r.slabs) { const x = Math.min(left, w); tax += x * rate; left -= x; if (left <= 0) break }
+  if (taxable + gains <= r.rebate) return 0
+  return regime === 'now' && !gains ? Math.min(tax, taxable - r.rebate) : tax // just past the limit: never more than what's past it
+}
+/** What already counts for 80C this financial year: EPF and PPF money in, ELSS bought, life premiums. */
+function auto80c(pf, today) {
+  const from = `${fyOf(today)}-04-01`, out = []
+  for (const a of pf.assets) if (a.kind === 'epf' || a.kind === 'ppf') out.push({ name: a.name, amt: (a.adds || []).filter((x) => x.d >= from && x.d <= today).reduce((t, x) => t + x.amt, 0) })
+  for (const h of pf.holdings) if (/elss|tax ?saver/i.test(h.name || '')) out.push({ name: h.name, amt: lotsOf(h).filter((l) => l.d >= from && l.d <= today && l.p > 0).reduce((t, l) => t + l.q * l.p, 0) })
+  for (const x of pf.family.policies) if (x.type === 'life' && x.amt) out.push({ name: x.name, amt: x.amt * 12 / EVERY[x.every] })
+  return out.filter((x) => x.amt >= 1).map((x) => ({ ...x, amt: Math.round(x.amt) }))
+}
+/** Both regimes on your numbers (pf.itr). gains: taxOn() of the year's share sales, the same in both. */
+function taxPlan(itr, auto, gains, today) {
+  const n = (k, max = Infinity) => Math.min(itr[k] || 0, max), income = n('salary') + n('other'), g = gains.st + gains.lt, std = (r) => Math.min(REGIMES[r].std, n('salary'))
+  const all80c = auto.reduce((t, x) => t + x.amt, 0) + n('c80'), used80c = Math.min(150000, all80c)
+  const side = (r, ded) => { const taxable = Math.max(0, income - std(r) - ded); return { taxable, total: Math.round((slabTax(taxable, r, g) + gains.tax) * 1.04) } }
+  const rest = n('d80', 100000) + n('nps', 50000) + n('home', 200000) + n('hra'), now = side('now', 0), old = side('old', used80c + rest), better = old.total < now.total ? 'old' : 'now'
+  const due = Math.min(now.total, old.total) - n('tds'), fy = fyOf(today)
+  return { now, old, better, diff: Math.abs(now.total - old.total), used80c, left80c: 150000 - used80c, oldFull: side('old', 150000 + rest).total, due,
+    advance: due >= 10000 ? [['06-15', 15], ['09-15', 45], ['12-15', 75], ['03-15', 100]].map(([md, pct]) => ({ d: `${md < '04' ? fy + 1 : fy}-${md}`, pct, amt: Math.round(due * pct / 100) })) : [] }
+}
+/** Spare money into the loan, or invested? Both judged on the day the loan would have ended, after 12.5% tax on gains.
+ *  Prepaying keeps the EMI, so the loan ends sooner and the EMIs after that are invested. */
+function prepayOrInvest({ bal, rate, emi, extra, inv }) {
+  extra = Math.min(extra, bal)
+  const was = loanCost(bal, rate, emi), now = loanCost(bal - extra, rate, emi), i = Math.pow(1 + inv / 100, 1 / 12) - 1
+  if (!was || !now) return null
+  let a = bal, b = bal - extra, pot = 0, put = 0
+  for (let m = 0; m < was.months; m++) { const pay = (x) => Math.min(emi, x * (1 + rate / 1200)), pa = pay(a), pb = pay(b); a = a * (1 + rate / 1200) - pa; b = b * (1 + rate / 1200) - pb; pot = pot * (1 + i) + (pa - pb); put += pa - pb }
+  const net = (v, cost) => v - Math.max(0, v - cost) * TAX.lt
+  return { saved: was.interest - now.interest, months: was.months - now.months, prepay: net(pot, put), invest: net(extra * Math.pow(1 + i, was.months), extra) }
+}
+/** Rent or buy: what you'd be worth after `stay` years. Whoever pays less each month invests the difference. */
+function rentOrBuy({ price, down, rate, rent, stay, grow, up, inv }) {
+  const loan = price * (1 - down / 100), r = rate / 1200, emi = !loan ? 0 : r ? loan * r / (1 - Math.pow(1 + r, -240)) : loan / 240, upfront = price - loan + price * 0.07, i = Math.pow(1 + inv / 100, 1 / 12) - 1
+  let bal = loan, rentPot = upfront, buyPot = 0, even = null, out = null
+  for (let m = 1; m <= 360; m++) {
+    const y = Math.floor((m - 1) / 12), home = price * Math.pow(1 + grow / 100, m / 12), own = (bal > 0.5 ? emi : 0) + price * Math.pow(1 + grow / 100, y) * 0.01 / 12, pay = rent * Math.pow(1 + up / 100, y)
+    bal = Math.max(0, bal * (1 + r) - (bal > 0.5 ? emi : 0)); rentPot = rentPot * (1 + i) + Math.max(0, own - pay); buyPot = buyPot * (1 + i) + Math.max(0, pay - own)
+    const buy = home - bal + buyPot
+    if (m % 12 === 0 && even == null && buy >= rentPot) even = m / 12
+    if (m === Math.round(stay) * 12) out = { buy, rent: rentPot }
+  }
+  return { ...out, emi, upfront, even }
+}
+/** A car's cost a month: what it loses, its upkeep, and what the money would have earned. */
+function newOrUsed({ nw, used, keep, nup, uup, inv }) {
+  const one = (p, dep, upkeep) => { const sale = p * Math.pow(1 - dep, keep); return { sale, month: (p - sale + upkeep * keep + p * (Math.pow(1 + inv / 100, keep) - 1)) / (keep * 12) } }, a = one(nw, 0.15, nup), b = one(used, 0.12, uup)
+  return { fresh: a.month, used: b.month, freshSale: a.sale, usedSale: b.sale }
+}
+if (typeof module !== 'undefined') module.exports = { lentLeft, moneyFacts, coverCheck, healthScore, parseFundHoldings, findFee, xray, slabTax, auto80c, taxPlan, prepayOrInvest, rentOrBuy, newOrUsed, cleanPlan, PROJ_CLASSES, CRASHES, projectPlan, sipFor, projectionStart, loanAfter, NETWORK, NEVER_SENT, netByHost, inWatchlist, GF_DATE, taxCost, equityTaxed, schedule112A, ASSET_KINDS, ASSET_CLASSES, THING_TYPES, yearsSince, assetValue, dueContributions, savingsStreak, goalPace, nthDate, nextDue, doneDate, calendarItems, calendarAhead, subTotals, hasSecret, familyRows, familyDoc, LEVELS, hourly, hoursText, habit, RACE, raceAt, yearStory, goalMonth, freedom, envelopeOrder, loanCost, loanHit, DRILLS, drillRun, guessState, applyTaps, spendWeek, sipSooner, moneyIn, moneyTotals, moneyCsv, holdingClass, netWorth, importDiff, MASK, maskMsg, dhanRows, eventDate, upcomingEvents, MARKET_KINDS, sellHolding, xirr, portfolioFlows, benchmark, TAX, isLong, realised, taxOn, openLots, harvest, cleanLots, lotsOf, withLots, actionFactor, applyAction, parseAction, fyOf, fyLabel, dividendSummary, fmt, pctText, croreShort, hexRgb, isHex, luminance, heat, bucketColors, THEMES, THEME_TOKENS, resolveTheme, sectorRow, sectorSummary, sortRows, allStocks, movers, indexRow, mcQuote, mcHistoryUrl, mcBars, barStats, ticks, researchLinks, fundLinks, RANGES, feedPools, feedPage, barFacts, saneSector, rssItems, mergeNews, NEWS_EVERY, feedFiltered, filterOn, FEED_KINDS, FONTS, fontNameOk, fontStack, fontKind, googleFontUrl, newerVersion, latestRelease, RELEASES_API, squarify, pdfLines, casHoldings, parseAmfiNav, matchRank, parseFunds, planText, searchFunds, fundNavs, fundBars, fundReturns, PLACES, findPlaces, filingKind, parseScreener, resultsSummary, screenerUrl, cleanFilter, sameFilter, FEED_TEMPLATES, cleanTemplates, saveTemplate, marketOpen, parseNum, splitCsv, parseHoldings, decodeText, bracketSymbol, fileKind, xlsxSheets, htmlTableCsv, cleanSymbol, inPortfolio, holdingId, normDate, mergeHoldings, valuePortfolio, heldFor, cleanPortfolio, ALERT_KINDS, ALERT_METRICS, ALERT_MODES, levelAlertOk, FEED_PAGE1, FEED_PAGE, FEED_THEMES }

@@ -326,7 +326,7 @@ function taxHtml() {
     <div class="panel hsum"><div class="fk">Estimated tax on sales · ${fyLabel(fy)}</div><div class="fbig">${inr(t.tax)}</div>
     <div class="kv">${kvHtml([['Short-term gains', `<span class="${pctClass(st)}">${sinr(st)}</span>`], ['Long-term gains', `<span class="${pctClass(lt)}">${sinr(lt)}</span>`],
       ['Long-term tax-free left', inr(t.exemptLeft)], ['Loss to carry forward', inr(t.carry)]])}</div></div>
-    <div class="btnrow"><button class="btn primary" data-r="pick:sell">Record a sale</button><button class="btn" data-r="taxcsv:${fy}">Export for ITR</button></div>
+    <div class="btnrow"><button class="btn primary" data-r="pick:sell">Record a sale</button><button class="btn" data-r="taxcsv:${fy}">Export for ITR</button></div><div class="btnrow"><button class="btn" data-push="money/tax">Tax planner: old or new regime ›</button></div>
     ${needFmv ? `<div class="note" style="padding-top:0"><b>${needFmv} bought before Feb 2018</b> without a 31 Jan 2018 value - their long-term gains count in full until it's in. <button class="pill" data-r="fmv">add values</button></div>`
       : Object.keys(pf.fmv).length ? '<div class="note" style="padding-top:0">Pre-Feb-2018 buys are grandfathered at their 31 Jan 2018 value. <button class="pill" data-r="fmv">check values</button></div>' : ''}
     ${other.length ? `<div class="note" style="padding-top:0">Not in this estimate: ${other.length} sale lot${other.length > 1 ? 's' : ''} of debt or gold funds / ETFs (gain ${sinr(other.reduce((a, r) => a + r.gain, 0))}) - debt funds bought since April 2023 are taxed at your slab rate, gold has its own rules.</div>` : ''}
@@ -629,7 +629,7 @@ async function brokerSync() {
   setTimeout(() => { reviewRows(rows, 'Dhan'); if (hd.review && inPortfolio(portfolio().holdings, hd.review.pf).length) { hd.review.mode = 'replace'; renderReview() } }, 50)
 }
 
-const rerender = () => current.name === 'reports' ? renderReports() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : current.name === 'holdings' && renderHoldings()
+const rerender = () => current.name === 'reports' ? renderReports() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : current.name === 'money' ? renderMoney() : current.name === 'holdings' && renderHoldings()
 
 function repTap(el) {
   const [k, v] = el.dataset.r.split(/:(.*)/s)
@@ -682,7 +682,7 @@ function repTap(el) {
     case 'tsoldyes':
       if (savePortfolio({ ...pf, assets: pf.assets.filter((x) => x.id !== rp.form.id) })) { closeSheet(); toast('Removed. Now update your bank balance with what you got'); rerender() }
       return
-    case 'nwedit': rp.del = null; return assetSheet(v)
+    case 'nwedit': if (v.startsWith('lent:')) return push('money/lent'); rp.del = null; return assetSheet(v)
     case 'nakind': readAssetForm(); rp.form.kind = v; rp.form.cls = null; return renderAssetSheet()
     case 'nacls': readAssetForm(); rp.form.cls = v; return renderAssetSheet()
     case 'naliq': readAssetForm(); rp.form.liquid = v === '1'; return renderAssetSheet()

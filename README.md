@@ -49,6 +49,7 @@ A WebView app that reads public market feeds straight from the phone. It has no 
 - **Freedom days, a wish freezer and what-if sliders:** how long you could live without a salary, a 7-day wait before buying, and how saving more moves a goal's date.
 - **Games:** 100 envelopes, a loan boss fight, a crash drill, guess your week and a payday split.
 - **Eye-openers and rewards:** a price in work hours, what a daily habit becomes, an inflation race, net worth badges and your year in money.
+- **Money check-up:** a health score, insurance check, portfolio X-ray, tax planner, and help with big decisions.
 - **Money calendar, subscriptions and a family file:** reminders before every bill and renewal, what subscriptions really cost, and a locked PDF for your family.
 - **Check-ins:** goal milestones and deadlines, savings streaks, spending, inflation, monthly net worth, a weekly recap, and the March tax check.
 - **Privacy:** an app lock, encrypted backups, hide-amounts switches, and a "What leaves this phone" screen.

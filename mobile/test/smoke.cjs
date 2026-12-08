@@ -91,10 +91,10 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
 
   await sleep(6000)
   if (process.env.ONLY === 'play') { // the Google Play build: no update check, no APK download, no GitHub
-    await go('#/settings', 800)
+    await go('#/settings/about', 800)
     const gh = !!$('[data-act="upd-check"]') && /api\.github\.com/.test((() => { w.eval('leavesSheet()'); return $('#sheet').textContent })())
     w.eval('closeSheet()'); w.Native.store = () => 'play'
-    await go('#/feed', 300); await go('#/settings', 800)
+    await go('#/feed', 300); await go('#/settings/about', 800)
     const play = !$('[data-act="upd-check"]') && /Updates come from Google Play/.test($('#view').textContent)
     w.eval('leavesSheet()'); const noGh = !/api\.github\.com|downloading an update/.test($('#sheet').textContent) && /priceapi\.moneycontrol\.com/.test($('#sheet').textContent)
     w.eval('closeSheet()'); w.__toasts = []; w.eval("{ const t0 = toast; toast = (m) => { window.__toasts.push(m); t0(m) } }"); w.eval('checkUpdate(true)'); await sleep(200)
@@ -184,6 +184,30 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     await go('#/search', 300); w.eval('cache.clear()'); w.Native.get = (id) => setTimeout(() => w.onNative(id, 0, 'offline'), 5)
     await type('tata go', 2000); await type('goals', 2000)
     step('offline: places still work, stocks and funds say why not', /In the app/.test(txt()) && /Couldn't search stocks/.test(txt()) && /Couldn't search mutual funds/.test(txt()), txt())
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
+  if (process.env.ONLY === 'money') { // the money check-up
+    const saved = () => JSON.parse(files['portfolio.json']), txt = () => $('#view').textContent.replace(/\s+/g, ' '), day = (n) => w.eval(`new Date(Date.now() + 19800e3 + ${n} * 864e5).toISOString().slice(0, 10)`)
+    const g0 = w.Native.get, eq = (n, p) => ['Crores', n, '', 'Equity', 1, p, 1, '']
+    w.Native.get = (id, url) => { const r = /scheme-portfolio\/INF000000011/.test(url) ? { data: [eq('Infosys Limited', 40), eq('ITC Limited', 30)] } : /scheme-portfolio/.test(url) ? { data: [eq('Infosys Ltd', 35), eq('ITC Ltd', 10)] } : /NAVAll/.test(url) ? 'Open Ended Schemes(Equity Scheme - Flexi Cap Fund)\nA Mutual Fund\n11;INF000000011;-;Alpha Fund;Regular Plan;Growth;100;07-Dec-2026\n12;INF000000012;-;Beta Fund;Direct Plan;Growth;100;07-Dec-2026'
+      : /te-rdata/.test(url) ? { meta: { pageCount: 1 }, data: [{ Scheme_Name: 'Alpha Fund', R_TER: '2.0000', D_TER: '0.5000' }, { Scheme_Name: 'Beta Fund', R_TER: '2.0000', D_TER: '1.0000' }] } : /api\.mfapi\.in\/mf\//.test(url) ? { data: [{ date: '07-12-2026', nav: '100' }, { date: '04-12-2026', nav: '99' }] } : null
+      if (!r) return g0.call(w.Native, id, url); w.setTimeout(() => w.onNative(id, 200, typeof r === 'string' ? r : JSON.stringify(r)), 5) }
+    files['portfolio.json'] = JSON.stringify({ assets: [{ id: 'b', kind: 'bank', name: 'Bank', value: 100000 }, { id: 'l', kind: 'loan', name: 'Home loan', value: 2000000, rate: 9, emi: 20000 }], holdings: [{ sym: 'MF11', kind: 'mf', code: '11', name: 'Alpha Fund', qty: 1000, avg: 90 }, { sym: 'MF12', kind: 'mf', code: '12', name: 'Beta Fund', qty: 1000, avg: 90 }] })
+    w.eval("hd.pf = null; hd.val = null; cache.clear(); store.set('backup.asked', '1'); closeSheet()"); await go('#/money', 800); const ask = /Add your pay and spending to get a score/.test(txt())
+    click('[data-mn="me"]'); await sleep(50); $('#mninc').value = '100000'; $('#mnsp').value = '50000'; click('[data-mn="mesave"]'); await sleep(150)
+    step('health: a score and one thing to fix', ask && /\d+ \/ 100/.test(txt()) && /Fix this month/.test(txt()) && /2 months of spending set aside/.test(txt()) && /EMIs take 20%/.test(txt()), txt())
+    await go('#/money/cover', 400); click('[data-lf="policy"]'); await sleep(50); $('#lfname').value = 'Term'; $('#lfcover').value = '2600000'; click('[data-lf="policysave"]'); await sleep(150)
+    step('insurance: pays off the loans, leaves a year', /pays off the loans, and leaves 1 year of expenses/.test(txt()) && /₹54,00,000 short/.test(txt()), txt())
+    await go('#/money/lent', 400); click('[data-mn="lentadd:to"]'); await sleep(50); $('#mnname').value = 'Ravi'; $('#mnamt').value = '5000'; $('#mnby').value = day(2); click('[data-mn="lentnw:1"]'); click('[data-mn="lentsave"]'); await sleep(150); const x = saved().lent[0], inNw = saved().assets.some((a) => a.id === `lent:${x.id}` && a.value === 5000), cal = saved().engage.cal.some((c) => c.name === 'Ravi owes you')
+    click(`[data-mn="lent:${x.id}"]`); await sleep(50); $('#mnback').value = '2000'; click('[data-mn="lentback"]'); await sleep(150); const part = /₹3,000/.test(txt()) && saved().assets.find((a) => a.id === `lent:${x.id}`).value === 3000; click(`[data-mn="lent:${x.id}"]`); await sleep(50); click('[data-mn="lentall"]'); await sleep(150)
+    step('lent: in net worth if chosen, a reminder, paid back', inNw && cal && part && /Settled/.test(txt()) && !saved().assets.some((a) => a.id.startsWith('lent:')) && !saved().engage.cal.length, txt())
+    await go('#/money/xray', 1500); await until(() => /2\.00% a year/.test(txt()), 20000); step('x-ray: fees, overlap, biggest bet', /₹3,000/.test(txt()) && /Direct plans would cost ₹1,500 a year less/.test(txt()) && /45%/.test(txt()) && /Infosys Limitedin 2 funds ?37\.5%/.test(txt()), txt())
+    click('[data-mn="fee:11"]'); await sleep(50); $('#mnfee').value = '1'; click('[data-mn="feesave"]'); await sleep(150); step('x-ray: a fee typed in wins', /1\.00% a year/.test(txt()) && /₹2,000/.test(txt()), txt())
+    await go('#/money/tax', 400); click('[data-mn="itr"]'); await sleep(50); $('#mn_salary').value = '1500000'; $('#mn_tds').value = '50000'; click('[data-mn="itrsave"]'); await sleep(150); const tx = txt(); click('[data-mn="taxcal"]'); await sleep(100)
+    step('tax: regimes, 80C, advance tax', /₹97,500/.test(tx) && /new regime saves you/.test(tx) && /₹1,50,000 left/.test(tx) && /₹35,625/.test(tx) && saved().calendar.tax, tx)
+    await go('#/money/decide', 400); const first = $('#mnv_bal').value === '2000000' && $('#mnv_emi').value === '20000', o1 = $('#mnout').textContent; $('#mnv_inv').value = '3'; $('#mnv_inv').dispatchEvent(new w.Event('input', { bubbles: true })); const o2 = $('#mnout').textContent; let others = ''; for (const k of ['rent', 'car']) { click(`[data-mn="dec:${k}"]`); await sleep(50); others += $('#mnout').textContent }
+    step('decisions: your loan, live answers', first && /Prepay the loan/.test(o2) && o1 !== o2 && /better off after 10 years/.test(others) && /a month less to own/.test(others), o1 + o2 + others)
+    for (const p of ['', '/cover', '/lent', '/tax', '/decide']) { await go(`#/money${p}`, 200); if (p === '') { w.eval('savePortfolio({ ...portfolio(), hideNw: true })'); w.eval('renderMoney()') } step(`hidden amounts: ${p || 'score'}`, !/₹\d/.test(txt().replace(/₹10 lakh|₹1\.5 lakh|₹50 lakh|₹10,000/g, '')) && (p !== '/decide' || $('#mnv_nw, #mnv_bal').value === ''), txt()) }
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   if (process.env.ONLY === 'life') { // money calendar, subscriptions, family file
@@ -314,7 +338,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     step('a tap made under an open form survives saving it', held === 2 && q.length === 0 && saved().assets[0].name === 'My PPF' && saved().assets[0].adds.length === 0 && saved().spends[0].amt === 390, JSON.stringify(saved().assets))
     const save = w.Native.savePortfolio; w.Native.savePortfolio = () => 'disk full'; q = [{ id: 1005, k: 'spend', d: day, amt: 10 }]; w.onTaps(); const kept = q.length; w.Native.savePortfolio = save; w.onTaps(); await sleep(100)
     step('a failed save keeps the tap, and counts it once', kept === 1 && q.length === 0 && saved().spends[0].amt === 400, JSON.stringify(saved().spends))
-    await go('#/settings', 600); const off = saved().evening.on; click('[data-p="evening"]'); await sleep(100); $('#eveningat').value = '20:15'; $('#eveningat').dispatchEvent(new w.Event('change', { bubbles: true }))
+    await go('#/settings/notify', 600); const off = saved().evening.on; click('[data-p="evening"]'); await sleep(100); $('#eveningat').value = '20:15'; $('#eveningat').dispatchEvent(new w.Event('change', { bubbles: true }))
     click('[data-p="limit"]'); await sleep(100); $('#dlim').value = '300'; click('[data-p="limsave"]'); await sleep(200)
     step('evening question (off at first) and daily limit', off === false && saved().evening.on && saved().evening.at === '20:15' && saved().dayLimit === 300)
     await go('#/holdings/goals', 800); step('over the limit is red', /₹400 of ₹300/.test(txt()) && !!d.querySelector('.gx-top .b.down'), txt().slice(-300))
@@ -345,11 +369,11 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     await go('#/holdings/nw', 800); click('[data-r="nwedit:b1"]'); await sleep(100); click('[data-r="st:a:b1"]'); await sleep(400)
     step('net worth and item statements', /Statement\s*Net worth/.test(nwS) && /\+₹5,000/.test(nwS) && masked && /Statement\s*Bank/.test($('#top').textContent), nwS.slice(0, 200))
     await go('#/statement/g%3A99', 400); step('a statement for a deleted goal falls back to everything', /Statement\s*Everything/.test($('#top').textContent))
-    await go('#/settings', 800); const off = saved().daily.on
+    await go('#/settings/notify', 800); const off = saved().daily.on
     click('[data-p="daily"]'); await sleep(100); $('#dailyat').value = '07:30'; $('#dailyat').dispatchEvent(new w.Event('change', { bubbles: true }))
     step('daily reminder: off until turned on, at the chosen time', off === false && saved().daily.on && saved().daily.at === '07:30')
     click('[data-p="payday"]'); await sleep(100); $('#pdday').value = '1'; $('#pdamt').value = '15000'; click('[data-p="pdsave"]'); await sleep(200)
-    step('payday reminder saved for the goal', JSON.stringify(saved().payday) === '{"day":1,"amt":15000,"goal":"House"}' && /Day 1: move ₹15,000 to House first/.test(txt()), JSON.stringify(saved().payday))
+    step('payday reminder saved for the goal', JSON.stringify(saved().payday) === '{"day":1,"amt":15000,"goal":"House"}' && /Day 1: ₹15,000 to House/.test(txt()), JSON.stringify(saved().payday))
     await go('#/holdings/goals', 800); click('[data-p="gopen:0"]'); await sleep(50); click('[data-p="gedit:0"]'); await sleep(100); $('#pgname').value = 'Flat'; click('[data-p="goalsave"]'); await sleep(300)
     step('renaming the goal keeps its payday reminder', saved().payday.goal === 'Flat', JSON.stringify(saved().payday))
     click('[data-h="hide:nw"]'); await sleep(200)
@@ -362,14 +386,14 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
       { t: t - 3000, host: 'evil.example', status: -1, src: 'app' }, { t: t - 2000, host: 'fonts.googleapis.com', status: -2, src: 'app' }])
     let erased = 0; w.Native.eraseAll = () => { erased++; return '' }
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', qty: 1, avg: 1 }] }); w.eval('hd.pf = null')
-    await go('#/settings', 800)
+    await go('#/settings/privacy', 800)
     click('[data-act="pv-leaves"]'); await sleep(100)
     const leaves = $('#sheet').textContent
     step('What leaves this phone: every host, what it carries, what never leaves', /Never sent anywhere/.test(leaves) && /priceapi\.moneycontrol\.com/.test(leaves) && /api\.dhan\.co/.test(leaves) && /fonts\.googleapis\.com/.test(leaves) && /quantities, buy prices/.test(leaves))
     w.eval('closeSheet()'); click('[data-act="pv-log"]'); await sleep(100)
     const log = $('#sheet').textContent.replace(/\s+/g, ' ')
     step('Network activity: per host today, an unknown host flagged, refused / failed shown', /evil\.example not on the list/.test(log) && /1 refused/.test(log) && /1 failed/.test(log) && /1 by the background check/.test(log), log.slice(0, 160))
-    w.eval('closeSheet()'); w.localStorage.setItem('theme.id', 'mono-dark')
+    w.eval('closeSheet()'); w.localStorage.setItem('theme.id', 'mono-dark'); await go('#/settings/data', 400)
     click('[data-act="pv-erase"]'); await sleep(200)
     const armed = erased === 0 && /Tap again: erase everything/.test($('#view').textContent)
     click('[data-act="pv-erase"]'); await sleep(200)
@@ -464,7 +488,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     const savedH = JSON.parse(files['portfolio.json'])
     step('hide amounts: Portfolio and Net worth each have their own switch', pfHidden && nwStillShown && nwHidden && pfBack && savedH.hide === false && savedH.hideNw === true, `${pfHidden} ${nwStillShown} ${nwHidden} ${pfBack}`)
     click('[data-h="hview:nw"]'); await sleep(100); click('[data-h="hide:nw"]'); await sleep(200); click('[data-h="hview:pf"]'); await sleep(200)
-    await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 12 3000\nINFY 5 1400\nHDFCBANK 3 1600'; click('[data-h="pasted"]'); await until(matched, 15000); await sleep(300)
+    await go('#/settings/data', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 12 3000\nINFY 5 1400\nHDFCBANK 3 1600'; click('[data-h="pasted"]'); await until(matched, 15000); await sleep(300)
     step('import review shows what changed', /1 new/.test($('#view').textContent) && /1 changed/.test($('#view').textContent) && /TCS 10 → 12/.test($('#view').textContent), $('#view .panel .t2')?.textContent.replace(/\s+/g, ' ').trim())
     click('[data-h="rcancel"]'); await sleep(200)
     await go('#/reports/networth', 1500)
@@ -502,7 +526,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     w.eval('closeSheet()'); await go('#/reports/returns', 6000)
     const rep = !/₹\s?\d/.test($('#view').textContent) && /%/.test($('#view').textContent)
     step('hide amounts: Holdings, the card and Reports show percentages only', shown && hid && card && rep, `${shown} ${hid} ${card} ${rep} · ${$('#view .fbig')?.textContent} · leak: ${(txt0.match(/.{30}₹\s?\d.{20}/g) || []).join(' | ')}`)
-    await go('#/settings', 500); click('[data-h="hide:pf"]'); await sleep(300)
+    await go('#/settings/privacy', 500); click('[data-h="hide:pf"]'); await sleep(300)
     step('shown again from Settings', JSON.parse(files['portfolio.json']).hide === false)
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
@@ -513,7 +537,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
   // app updates: the real releases list (the stand-in bridge reports version 2.0, so the published 3.x is newer)
-  await go('#/settings', 600)
+  await go('#/settings/about', 600)
   click('[data-act="upd-check"]'); await sleep(6000)
   w.Native.version = () => '99.0-dev.3'; w.eval('closeSheet()')
   click('[data-act="upd-check"]'); await sleep(6000)
@@ -523,11 +547,10 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('update check offers the newer release', /Stoklore \d+\.\d+(\.\d+)? is available/.test($('#sheet').textContent) && !!$('#sheet [data-ext*="github.com/Karthik002002/Stoklore/releases/"]'), $('#sheet h3')?.textContent)
   const offered = $('#sheet [data-act="upd-later"]')?.dataset.v; click('[data-act="upd-later"]'); await sleep(100)
   step('"Later" skips that version', w.localStorage.getItem('update.skip') === offered && !$('#sheet').classList.contains('on'))
-  // the author's credit on Settings → About (ONLY=about runs just this)
-  await go('#/settings', 800)
-  const sigOk = $('.sigglass .nm')?.textContent === 'Made by Karthik' && $('.sigglass .brand')?.textContent === 'STOKLORE' && !!$('[data-ext="https://github.com/Karthik002002/Stoklore"]')
-    && !d.querySelector('[data-ext^="mailto:"]') && !/linkedin/i.test($('#view').innerHTML)
-  step('About: glass credit card and GitHub repo only, no personal details', sigOk, $('.sigglass')?.textContent)
+  // Settings → About (ONLY=about runs just this)
+  await go('#/settings/about', 800)
+  step('About: name, version, repo; nobody\'s name', $('.abt h2')?.textContent === 'Stoklore' && /\d/.test($('.abt-v')?.textContent) && !!$('[data-ext="https://github.com/Karthik002002/Stoklore"]') && !!$('[data-act="pv-leaves"]') && !!$('[data-act="upd-auto"]') && !!$('[data-ext*="/issues/new?title=Feature"]')
+    && !/karthik/i.test($('#view').textContent) && !d.querySelector('[data-ext^="mailto:"]') && !/linkedin/i.test($('#view').innerHTML), $('#view').textContent)
   if (process.env.ONLY === 'about') { console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0) }
   await go('#/feed', 300)
   // Dhan's holdings exports (test/fixtures, personal lines replaced), shared to the app; ONLY=dhan runs just this
@@ -554,7 +577,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
 
   await go('#/holdings', 800)
   step('holdings: empty state', /Your holdings, live/.test($('#view').textContent))
-  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100)
+  await go('#/settings/data', 800); click('[data-h="paste"]'); await sleep(100)
   $('#hpaste').value = 'TCS 10 3450\nTata Motors, 20, 712.40\nNIFTYBEES 100 250\nINE009A01021 5 1400\nHDFC Bank 7\n'
   click('[data-h="pasted"]'); await until(matched, 13000); await sleep(300)
   const rv = w.eval('hd.review.rows.map(r => r.name + "=" + (r.sym || "-") + ":" + r.status).join(" | ")')
@@ -580,7 +603,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     `suggested ${suggested}, zone ${zone}; ${al.map((a) => a.kind + '/' + (a.mode || '') + ':' + (a.sym || '') + ':' + a.value + (a.value2 != null ? '..' + a.value2 : '')).join(', ')}`)
   click('[data-h="alerts"]'); await sleep(100)
   step('alert lines read', /crosses above ₹/.test($('#sheet').textContent) && /today leaves/.test($('#sheet').textContent), [...d.querySelectorAll('#sheet .t1')].map((x) => x.textContent).filter((x) => /above|below|leaves|Protect/.test(x)).join(' | '))
-  click('[data-h="close"]'); await go('#/settings', 1500); click('[data-h="notify:2h"]'); await sleep(100)
+  click('[data-h="close"]'); await go('#/settings/notify', 1500); click('[data-h="notify:2h"]'); await sleep(100)
   step('notify setting saved (Settings → Notifications)', JSON.parse(files['portfolio.json']).notify === '2h')
   await go('#/holdings', 3000)
 
@@ -588,7 +611,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('holding card opens', $('#sheet').classList.contains('on') && /Chart/.test($('#sheet').textContent))
   w.eval('closeSheet()')
 
-  await go('#/settings', 800); click('[data-h="export"]'); await sleep(200)
+  await go('#/settings/data', 800); click('[data-h="export"]'); await sleep(200)
   const bk = JSON.parse(exported || '{}')
   step('backup export', bk.app === 'stoklore' && bk.portfolio.holdings.length === 4 && bk.portfolio.alerts.length === 4, Object.keys(bk.settings || {}).join(','))
   files['portfolio.json'] = '{}'; w.eval('hd.pf = null')
@@ -596,7 +619,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('backup import', JSON.parse(files['portfolio.json']).holdings.length === 4)
 
   // auto-backup: pick a folder, a save writes it; a "reinstall" (phone emptied, folder access lost) restores from it
-  await go('#/settings', 800)
+  await go('#/settings/data', 800)
   click('[data-act="bk-pick"]'); await sleep(300)
   const bk1 = folderFiles['stoklore-backup.json'] && JSON.parse(folderFiles['stoklore-backup.json'])
   step('auto-backup written to the folder', bk1?.portfolio?.holdings.length === 4 && Object.keys(folderFiles).length === 2 && /Auto-backup/.test($('#view').textContent), Object.keys(folderFiles).join(','))
@@ -610,7 +633,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('reinstall: restored from the folder', JSON.parse(files['portfolio.json']).holdings.length === 4 && JSON.parse(files['portfolio.json']).alerts.length === JSON.parse(before).alerts.length)
 
   // v3.5: encrypted backups - export sealed, restore asks for the passphrase
-  await go('#/settings', 800)
+  await go('#/settings/data', 800)
   click('[data-act="bk-pass"]'); await sleep(100)
   $('#bkp1').value = 'hunter22pass'; $('#bkp2').value = 'hunter22pass'; click('[data-act="bk-setpass"]'); await sleep(300)
   click('[data-h="export"]'); await sleep(200)
@@ -667,11 +690,11 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const ma = JSON.parse(files['portfolio.json']).alerts.filter((a) => ['hi52', 'volx'].includes(a.kind))
   click('[data-h="alerts"]'); await sleep(100)
   step('52-week high and volume spike alerts', ma.length === 2 && ma[0].sym === null && ma[1].value === 3 && /new 52-week high/.test($('#sheet').textContent), ma.map((a) => `${a.kind}:${a.sym}:${a.value}`).join(' '))
-  w.eval('closeSheet()'); await go('#/settings', 800); click('[data-r="broker"]'); await sleep(100)
+  w.eval('closeSheet()'); await go('#/settings/data', 800); click('[data-r="broker"]'); await sleep(100)
   $('#bktok').value = 'expired-token-xxxxxxxxxxxx'; w.__toasts = []; w.eval("{ const t0 = toast; toast = (m) => { (window.__toasts = window.__toasts || []).push(m); t0(m) } }")
   click('[data-r="bksave"]'); await sleep(300)
   const refused = (w.__toasts || []).some((m) => /expired/.test(m))
-  w.Native.setBroker('good-token-xxxxxxxxxxxxxxxx'); await go('#/settings', 800); click('[data-r="broker"]'); await sleep(100); click('[data-r="bksync"]'); await sleep(6000)
+  w.Native.setBroker('good-token-xxxxxxxxxxxxxxxx'); await go('#/settings/data', 800); click('[data-r="broker"]'); await sleep(100); click('[data-r="bksync"]'); await sleep(6000)
   const dr = w.eval('hd.review ? hd.review.from + ":" + hd.review.mode + ":" + hd.review.rows.map(r => r.sym + "=" + r.status + ":" + r.qty).join(",") : "no review"')
   step('Dhan sync: expired token explained, holdings into the review (replace)', refused && /^Dhan:replace:/.test(dr) && /TCS=ok:10/.test(dr) && /INFY=ok:4/.test(dr), dr)
   click('[data-h="rcancel"]'); await sleep(200)
@@ -693,7 +716,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const saved = JSON.parse(w.localStorage.getItem('feed.templates') || '[]')
   step('own template saved', saved[0]?.name === 'Big news' && saved[0].filter.kinds.join() === 'losers,news' && saved[0].filter.caps.join() === 'large', JSON.stringify(saved[0]))
   w.eval('closeSheet()')
-  await go('#/settings', 800)
+  await go('#/settings/feed', 800)
   click(`[data-act="tpl-use"][data-v="${saved[0].id}"]`); await sleep(300)
   step('template used from Settings', w.eval('JSON.stringify(fd.filter)') === JSON.stringify(saved[0].filter) && /in use/.test($('#view').textContent))
   click('[data-act="tpl-use"][data-v="b:Gainers only"]'); await sleep(200)
@@ -715,7 +738,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   step('auto-refresh every 15s', w.localStorage.getItem('refresh.every') === '15' && w.eval('current.at') > at0, `${(w.eval('current.at') - at0) / 1000}s later`)
   w.marketOpen = () => false; const at1 = w.eval('current.at'); await sleep(16000)
   step('15s beat sleeps while the market is shut', w.eval('current.at') === at1)
-  await go('#/settings', 500); click('[data-act="refresh-every"][data-v="0"]'); await sleep(100)
+  await go('#/settings/chart', 500); click('[data-act="refresh-every"][data-v="0"]'); await sleep(100)
 
   // fundamentals from screener.in: results, ratios, growth, every tab
   await go('#/stock/TCS', 9000)
@@ -767,7 +790,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('#hres [data-h^="pickmf:"]'); await sleep(200)
   step('add: picking a fund asks for units', /Units/.test($('#sheet').textContent) && /Average NAV/.test($('#sheet').textContent))
   w.eval('closeSheet()')
-  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100)
+  await go('#/settings/data', 800); click('[data-h="paste"]'); await sleep(100)
   step('paste box uses the theme text colour', w.getComputedStyle($('#hpaste')).color !== 'rgb(0, 0, 0)' && w.getComputedStyle($('#hpaste')).color !== '', w.getComputedStyle($('#hpaste')).color)
   w.eval('closeSheet()')
   await go('#/stock/INFY', 3000); await until(() => $('[data-act="watch"]'), 8000)
@@ -788,7 +811,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   const fam = JSON.parse(files['portfolio.json']).portfolios.find((x) => x.name === 'Family')
   step('portfolio added and selected', !!fam && w.eval('hd.sel') === fam.id, JSON.stringify(fam))
   w.eval('closeSheet()')
-  await go('#/settings', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 3 3000'; click('[data-h="pasted"]'); await until(matched, 12000); await sleep(300)
+  await go('#/settings/data', 800); click('[data-h="paste"]'); await sleep(100); $('#hpaste').value = 'TCS 3 3000'; click('[data-h="pasted"]'); await until(matched, 12000); await sleep(300)
   click('[data-h="rsave"]'); await sleep(4000)
   const hs = JSON.parse(files['portfolio.json']).holdings.filter((h) => h.sym === 'TCS')
   step('same stock in two portfolios kept apart', hs.length === 2 && hs.some((h) => h.pf === fam.id && h.qty === 3) && hs.some((h) => h.pf === 'main' && h.qty === 10), hs.map((h) => `${h.pf}:${h.qty}`).join(' '))
@@ -798,8 +821,13 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   click('[data-h="alerts"]'); await sleep(50); click('[data-h="alert"]'); await sleep(100); click(`[data-h="apf:${fam.id}"]`); await sleep(100); click('[data-h="asave"]'); await sleep(200)
   step('alert on one portfolio', JSON.parse(files['portfolio.json']).alerts.some((x) => x.pf === fam.id && x.kind === 'value'))
 
-  await go('#/settings', 800)
-  step('settings: privacy + widget', /App lock/.test($('#view').textContent) && /Widgets/.test($('#view').textContent) && !!d.querySelector('[data-act="lock"][data-v="1"]'))
+  await go('#/settings/privacy', 800)
+  step('settings: privacy + widget', /App lock/.test($('#view').textContent) && !!d.querySelector('[data-act="lock"][data-v="1"][aria-checked="false"]'))
+  await go('#/settings', 400); const hub = [...d.querySelectorAll('#view [data-push^="settings/"]')].map((x) => x.dataset.push), blank = []
+  for (const h of [...hub, 'settings/colours']) { await go(`#/${h}`, 200); if (!$('#top [data-back]') || $('#view').textContent.trim().length < 60) blank.push(h) }
+  step('settings: a hub and a page for each topic', hub.length === 9 && !blank.length, hub.join() + ' blank: ' + blank)
+  await go('#/settings/notify', 300); const sw0 = $('[data-h="filings"]').getAttribute('aria-checked'); click('[data-h="filings"]'); await sleep(100); const sw1 = $('[data-h="filings"]').getAttribute('aria-checked'); click('[data-h="filings"]'); await sleep(100)
+  click('[data-lf="remind"]'); await sleep(100); const calOff = $('[data-lf="remind"]').getAttribute('aria-checked') === 'false'; click('[data-lf="remind"]'); await sleep(100); step('settings: switches flip where they are', sw0 !== sw1 && calOff && $('#top h1').textContent.includes('Notifications'))
 
   // the sector map as each chart; a tap on a bar / bubble opens that sector
   await go('#/sectors', 4000)

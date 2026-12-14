@@ -40,3 +40,5 @@ local_data/
 .mcp.json
 
 .claude/bar-replay-features.md
+# design/ - local design mockups and suggestion pages (HTML), never committed
+design/

@@ -24,9 +24,20 @@ npm run build-storybook    # static build in frontend/storybook-static/
 | Terminal Light | light | the light pair of Terminal Dark (the sun/moon toggle flips between them) |
 | Midnight | dark | blue-tinted, violet accent |
 | Amber Terminal | dark | all-mono, amber accent, square corners |
+| Monochrome Black, Ocean (colour-blind safe), Dusk, Nordic, Forest, Rosé, Ember, Neon, Graphite, Navy & Gold | dark | ported from the mobile app's themes, 4px radius |
+| Monochrome White, Paper, Mint, Sky, Blossom, Solar Sand | light | ported from the mobile app; Monochrome Black/White are a pair |
+| Lagoon, Espresso, Volt (true black), Bordeaux, Cobalt | dark | designed for both apps (also in `mobile/assets/lib.js`), 4px radius |
+| Phosphor Terminal | dark | green-screen sibling of Amber Terminal: all-mono, square corners |
+| Sage, Ink, Solar Night, Dimmed (all "soft"), Candlelight (low blue) | dark | eye-safe: text contrast held to about 7–12:1 instead of 13–16:1, no pure black, muted warm accents |
+| Mocha, Vampire, Onyx, Night City, Night Owl, Molten, Pale Night, Mirage, Carbon | dark | after popular code-editor colour schemes, under their own names |
+
+The ported presets take their surfaces, text, accent and market colours from `mobile/assets/lib.js`
+and derive the rest: `popover` = `panel-head`, `primary` = `foreground`, the `*-foreground` tokens
+are near-black or white by the colour's luminance, and charts reuse accent / warning / up / muted
+text / down. The selector groups presets into Dark and Light, each a 5-column grid of tiles (a tiny mock of the theme: page, panel, text lines, accent bar, up/down dots); the popover is about 5 rows tall and scrolls, with sticky section headers.
 
 **Picking a theme** — `ThemeSelector` (top bar) or the paintbrush in Storybook's toolbar.
-`ThemeModeToggle` flips to a preset's light/dark `pair`.
+`ThemeModeToggle` flips to a preset's light/dark `pair`. On a preset without a pair it stays visible but disabled (with a hint), as does the switch inside the compact menu.
 
 **Changing colors yourself** — `ThemeCustomizer` (Storybook: *Theme › Customizer*). Each editable
 token has a color picker and a text box (any CSS color: hex, `rgb()`, `oklch()`…), plus radius

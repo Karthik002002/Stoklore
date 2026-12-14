@@ -294,6 +294,31 @@ to guard rails you can see and control.
   shared cache on demand. **Hide it** with the button at its foot or `⌘\` / `Ctrl+\`
   (rebindable in Settings › Shortcuts) - the full-screen charts take the room, a tab on the
   left edge brings it back, and the choice is remembered per browser
+- **Navigation style** (Settings › Appearance, per browser; `src/nav/`): the trading-day rail
+  (the default), the icon rail above, or
+  - **Radial menu** - one orb on the left edge. Hover or click it (or focus it and press Enter) and
+    the five groups fan out along an arc; hover a group and its pages fan out in an evenly spaced
+    column that bends along a wider arc and stays on screen. ↑/↓ between groups, → into its pages,
+    ← back, 1-7 to jump, Esc closes; moving well away or clicking the dimmed page closes it too.
+    The rail's foot (reload, profile, settings, theme, sign out, hide) sits in a small cluster at
+    the bottom-left.
+  - **Trading-day rail** - a sidebar ordered by NSE's clock (IST): **Pre-open** (Events, Earnings,
+    Top news, Scans, Leaders), **Market** (Stocks, Chart, Options, Paper, Live, Alerts, Book risk),
+    **Post-market** (Holdings, Trade Simulation, Bar Replay, Shareholding) and **Evening** (the rest;
+    also all of the weekend). The phase you're in is open, the others and **All pages** (the
+    category view) open on hover. A day bar under the clock marks where the session is.
+    Collapsing it (its foot button or the sidebar shortcut, which is instant) leaves a 64px rail
+    instead of hiding it: a countdown to the next phase change ("3h 48m to close"), one icon per
+    phase (sunrise, pulse, sunset, moon; others open their pages on hover), and the current phase's
+    pages hanging under its icon. Resting on the collapsed rail for 300ms slides the full rail out
+    over the page without moving it; "Keep it open" pins it.
+- **Profile button**: a ring around the avatar fills toward today's time goal (green when met);
+  the missed-days count sits on it as a pill. Clicking it opens a small card beside the button:
+  today's time as a ring against the goal, streak / best / 7-day average, one line on what to do
+  next ("3 days missed in a row - trade, analyze or review today to start a new streak"), today's
+  traded / analyzed / reviewed as ticks, and the last 16 weeks. **Full history** (and the command
+  palette's Profile) opens a side sheet next to the nav with the same numbers and the whole year,
+  now with month labels and today outlined.
 
 <div align="right">
 
@@ -1191,11 +1216,11 @@ Full details: [docs/finance.md](finance.md).
   (`frontend/src/lib/shortcuts.ts`), so the Settings tab, the tooltips and what
   actually fires cannot drift apart. Stored per browser, not per account — a
   keyboard belongs to the machine you're sitting at
-- **Consistency tracker (the Profile modal)** — daily streak, best streak,
+- **Consistency tracker (the Profile card and sheet)** — daily streak, best streak,
   time on the app today against a goal, and a year-long usage graph. Time is
   counted **in the browser**, in `localStorage`, per local calendar day
   (`frontend/src/lib/activityTime.ts`), and pushed to the server every couple
-  of minutes as a per-day backlog. The modal counts **live** while it is open —
+  of minutes as a per-day backlog. The card and sheet count **live** while open —
   the tracker publishes every second to whoever is watching, and does nothing
   at all when nobody is. It used to be counted server-side over a
   WebSocket ticking every 20s — when that socket couldn't connect it retried

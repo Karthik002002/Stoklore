@@ -57,6 +57,7 @@ from app.routers import (
     watch_rules,
     watchlists,
     workflows,
+    autopilot,
 )
 
 router = APIRouter()
@@ -97,6 +98,7 @@ for _module in (
     agent,
     voice,
     workflows,
+    autopilot,
     dashboards,
 ):
     router.include_router(_module.router)

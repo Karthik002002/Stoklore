@@ -33,7 +33,18 @@ const STYLE_KEYS = [
 ] as const
 export type ChartStyle = Pick<ChartSettings, (typeof STYLE_KEYS)[number]>
 
-export type ChartTemplate = { id: string; name: string; indicators: IndicatorConfig[]; style: ChartStyle }
+export type ChartTemplate = {
+  id: string
+  name: string
+  indicators: IndicatorConfig[]
+  style: ChartStyle
+  /** What the trade/position charts draw (TradingChart's "On chart" switches). Bar Replay ignores it;
+   *  absent on a template saved before it existed, which reads as everything on. */
+  layers?: Partial<Record<ChartLayer, boolean>>
+}
+
+/** Things TradingChart can switch off, besides indicators. */
+export type ChartLayer = 'arrows' | 'path' | 'levels' | 'controls' | 'volume' | 'card'
 
 export const styleOf = (s: ChartSettings): ChartStyle =>
   Object.fromEntries(STYLE_KEYS.map((k) => [k, s[k]])) as ChartStyle
@@ -70,7 +81,10 @@ export const useChartTemplates = create<TemplateState>()(
             : [...s.templates, t],
         })),
       remove: (id) =>
-        set((s) => ({ templates: s.templates.filter((t) => t.id !== id), activeId: s.activeId === id ? null : s.activeId })),
+        set((s) => ({
+          templates: s.templates.filter((t) => t.id !== id),
+          activeId: s.activeId === id ? null : s.activeId,
+        })),
       setActiveId: (activeId) => set({ activeId }),
     }),
     { name: 'chartTemplates', version: 1 },

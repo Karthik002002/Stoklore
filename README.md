@@ -22,9 +22,10 @@ A local React and FastAPI app backed by Postgres with pgvector and a local LLM.
 - **Data:** it scrapes NSE market data, news and filings, analyses them, and only alerts you when something actually happened.
 - **Analysis:** stock pages with 30+ indicators; sentiment analysis.
 - **Research:** a chat agent with tool calling and visible guard rails; watchlist events.
-- **Practice and testing:** backtesting, Bar Replay from 1 minute to 1 month, paper trading, and a C++ algo engine.
+- **Practice and testing:** backtesting, Bar Replay from 1 minute to 1 month, paper trading, and a C++ algo engine whose run page sums a run up as an overview, scorecard, grades, checklist or radar ([docs/engine.md](docs/engine.md)). Trade and position charts outside Bar Replay are slim: arrows and entry→exit lines on records, a template's indicators on open positions, each switchable from one ▦ menu ([docs/WEB.md](docs/WEB.md)).
+- **Autopilot:** a screener.in screen or one of your watchlists picks each day's stocks before the open, an engine strategy trades them (backtest, paper or live), and an evening summary reaches Telegram - [docs/autopilot.md](docs/autopilot.md).
 - **Tracking:** broker-synced holdings, a trade journal with Monte Carlo simulation, and net worth with goals.
-- **Navigation:** a sidebar ordered by the trading day (default; collapses to a slim rail that peeks open on hover), or an icon rail or a radial menu (Settings › Appearance).
+- **Navigation:** a sidebar ordered by the trading day (default; collapses to a slim rail; click its empty space to peek the full rail open), or an icon rail or a radial menu (Settings › Appearance).
 - **Themes:** 40 colour themes (34 dark, including 5 easy on the eyes; 6 light), the same set as the Android app, each editable in the theme customizer.
 
 | | |

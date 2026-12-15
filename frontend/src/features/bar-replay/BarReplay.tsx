@@ -26,6 +26,7 @@ import {
   withStopsAtBreakeven,
 } from './orderEngine'
 import ReplayChart from './ReplayChart'
+import type { ReplayChartHandle } from './ReplayChart'
 import ReplayCommandDialog from './ReplayCommandDialog'
 import SettingsDialog from './SettingsDialog'
 import StrategyDialog from './StrategyDialog'
@@ -46,12 +47,6 @@ type QueuedClose = {
   chartImage?: Blob | null
 }
 
-/** What ReplayChart exposes imperatively - just the screenshot the close dialog attaches. */
-type ReplayChartHandle = {
-  captureScreenshot: () => Promise<Blob | null>
-  /** Puts the price scale back on autoscale after a jump moved the bars out from under it. */
-  autoscalePrice: () => void
-}
 
 /** A wallet movement, as GET /api/manual-trades/balance-adjustments returns them. */
 type BalanceAdjustment = { type: 'add' | 'subtract'; amount: number; account_id: number | null }

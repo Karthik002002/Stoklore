@@ -2960,3 +2960,144 @@ export const checkSource = (id: string) =>
   optionsSend<NonNullable<CustomSource['update']>>(`/api/options/sources/${id}/check`)
 export const syncSource = (id: string) => optionsSend<CustomSource['job']>(`/api/options/sources/${id}/sync`)
 export const deleteSource = (id: string) => optionsSend<CustomSource[]>(`/api/options/sources/${id}`, undefined, 'DELETE')
+
+// --- Autopilot (/autopilot) ----------------------------------------------------------------------
+// A screener.in screen -> an engine strategy -> a daily summary. Backend: app/routers/autopilot.py.
+
+export type AutopilotMode = 'backtest' | 'paper' | 'live'
+
+export type AutopilotConfig = {
+  name: string
+  /** where the day's stocks come from: a screener.in screen, or one of the app's watchlists */
+  source: 'screen' | 'watchlist'
+  screen_url: string
+  watchlist: string
+  universe: { max: number; rank: 'screen' | 'turnover'; min_turnover_cr: number; price_min: number; price_max: number }
+  strategy: string
+  interval: string
+  params: Record<string, number>
+  cost_bps: number
+  risk: { capital: number; max_positions: number; max_loss_day: number; max_qty: number; auto_pause_dd: number }
+  schedule: { pick: string; summary: string }
+  notify: { telegram: 'summary' | 'failures' | 'off' }
+  mode: AutopilotMode
+}
+
+export type AutopilotStock = {
+  symbol: string
+  name: string | null
+  rank: number
+  turnover_cr: number | null
+  close: number | null
+  security_id: string | null
+  note: string | null
+}
+
+export type AutopilotDrop = { symbol: string; reason: string }
+
+export type AutopilotStepName = 'pick' | 'check' | 'handover' | 'collect' | 'backtest' | 'summary'
+export type AutopilotStep = { status: 'running' | 'ok' | 'skipped' | 'failed'; at: string; note: string | null }
+
+export type AutopilotNumbers = {
+  net: number
+  trades: number
+  wins: number
+  worst: number
+  costs: number
+  profit_factor: number | null
+}
+
+export type AutopilotRegime = {
+  trend: 'up' | 'down' | 'flat' | null
+  vol: 'low' | 'normal' | 'high' | null
+  nifty_pct: number | null
+  vix: number | null
+}
+
+export type AutopilotDay = {
+  autopilot_id: number
+  day: string
+  config_id: number | null
+  screen: { name: string | null; kind?: 'screen' | 'watchlist'; total: number | null; fetched: number } | null
+  universe: AutopilotStock[] | null
+  dropped: AutopilotDrop[] | null
+  steps: Partial<Record<AutopilotStepName, AutopilotStep>>
+  backtest: AutopilotNumbers | null
+  backtest_run: string | null
+  paper: AutopilotNumbers | null
+  paper_report: string | null
+  regime: AutopilotRegime | null
+  summary: string | null
+}
+
+export type Autopilot = {
+  id: number
+  config: AutopilotConfig
+  paused: boolean
+  paused_reason: string | null
+  created_at: string
+  updated_at: string
+  next: { pick: string; summary: string }
+  running: ('morning' | 'evening')[]
+  last_day: AutopilotDay | null
+  spark: { day: string; net: number | null }[]
+}
+
+export type AutopilotReview = {
+  days: number
+  net: number
+  green: number
+  grid: Record<string, { days: number; net: number; trades: number; wins: number; avg: number; win_rate: number | null }>
+  weekday: Record<string, { days: number; net: number; avg: number }>
+  rolling: { day: string; equity: number; win_rate: number | null }[]
+  drawdown: number
+  current_drawdown: number
+  best: string | null
+  worst: string | null
+  gap: { days: number; avg: number | null }
+  overlap: number[]
+}
+
+export type AutopilotHistory = { id: number; autopilot_id: number; config: AutopilotConfig; changes: string[]; at: string }
+
+export type AutopilotPreview = {
+  name: string | null
+  total: number | null
+  fetched: number
+  truncated: boolean
+  kept: AutopilotStock[]
+  dropped: AutopilotDrop[]
+}
+
+const send = (method: string, url: string, body?: unknown) =>
+  fetch(url, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+export const getAutopilots = () => fetch('/api/autopilots').then(json<Autopilot[]>)
+export const getAutopilot = (id: number) => fetch(`/api/autopilots/${id}`).then(json<Autopilot>)
+export const getAutopilotDefaults = () =>
+  fetch('/api/autopilots/defaults').then(json<{ config: AutopilotConfig; live_after_days: number; live_confirm: string }>)
+export const createAutopilot = (config: AutopilotConfig) =>
+  send('POST', '/api/autopilots', { config }).then(json<Autopilot>)
+export const updateAutopilot = (id: number, config: AutopilotConfig, confirm?: string) =>
+  send('PUT', `/api/autopilots/${id}`, { config, confirm }).then(json<Autopilot>)
+export const pauseAutopilot = (id: number, paused: boolean) =>
+  send('POST', `/api/autopilots/${id}/pause`, { paused }).then(json<Autopilot & { stand_down_error: string | null }>)
+export const deleteAutopilot = (id: number) =>
+  send('DELETE', `/api/autopilots/${id}`).then(json<{ deleted: number; stand_down_error: string | null }>)
+export const getAutopilotDays = (id: number) => fetch(`/api/autopilots/${id}/days`).then(json<AutopilotDay[]>)
+export const getAutopilotReview = (id: number) => fetch(`/api/autopilots/${id}/review`).then(json<AutopilotReview>)
+export const getAutopilotHistory = (id: number) => fetch(`/api/autopilots/${id}/history`).then(json<AutopilotHistory[]>)
+export const runAutopilot = (id: number, half: 'morning' | 'evening', day?: string) =>
+  send('POST', `/api/autopilots/${id}/run`, { half, day }).then(json<{ started: string; day: string }>)
+export const previewAutopilot = (c: AutopilotConfig) =>
+  send('POST', '/api/autopilots/preview', {
+    source: c.source,
+    screen_url: c.screen_url,
+    watchlist: c.watchlist,
+    universe: c.universe,
+    mode: c.mode,
+  }).then(json<AutopilotPreview>)

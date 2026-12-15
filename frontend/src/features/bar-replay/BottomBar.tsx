@@ -341,7 +341,7 @@ function IndicatorsPopover({
 
 // Drawings: pick a tool here, draw on the chart. Same popover-off-the-bar shape as Indicators and
 // Positions - the chart itself stays uncovered, so the only thing on the candles is the drawing.
-function DrawingsPopover({ draw }: { draw: DrawBag }) {
+export function DrawingsPopover({ draw }: { draw: DrawBag }) {
   const { tool, onToolChange, count, selected, onDeleteSelected, onClearAll } = draw
   const ICONS: Record<string, ComponentType<{ className?: string }>> = {
     trendline: SlashIcon,

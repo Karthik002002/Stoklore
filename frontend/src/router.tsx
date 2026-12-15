@@ -3,6 +3,8 @@ import type { SearchSchemaInput } from '@tanstack/react-router'
 import AgentPage from './agent/AgentPage'
 import DashboardList from './dashboards/DashboardList'
 import DashboardPage from './dashboards/DashboardPage'
+import { AUTOPILOT_TABS, AutopilotDetail, AutopilotList, AutopilotSetup } from './autopilot/Autopilot'
+import type { AutopilotTab } from './autopilot/Autopilot'
 import WorkflowData from './workflows/WorkflowData'
 import WorkflowEditor from './workflows/WorkflowEditor'
 import WorkflowLayout, { WorkflowsShell } from './workflows/WorkflowLayout'
@@ -675,6 +677,39 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 })
 
+// Autopilot: a screener.in screen -> an engine strategy -> a daily summary (autopilot/Autopilot.tsx).
+const autopilotRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot',
+  component: AutopilotList,
+})
+const autopilotNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/new',
+  component: () => <AutopilotSetup />,
+})
+const autopilotDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/$autopilotId',
+  validateSearch: (search): { tab?: AutopilotTab; day?: string } => ({
+    tab: AUTOPILOT_TABS.includes(search.tab as AutopilotTab) ? (search.tab as AutopilotTab) : undefined,
+    day: typeof search.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.day) ? search.day : undefined,
+  }),
+  component: function AutopilotDetailPage() {
+    const { autopilotId } = autopilotDetailRoute.useParams()
+    const { tab, day } = autopilotDetailRoute.useSearch()
+    return <AutopilotDetail key={autopilotId} autopilotId={Number(autopilotId)} tab={tab ?? 'today'} day={day} />
+  },
+})
+const autopilotEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/$autopilotId/edit',
+  component: function AutopilotEditPage() {
+    const { autopilotId } = autopilotEditRoute.useParams()
+    return <AutopilotSetup key={autopilotId} autopilotId={Number(autopilotId)} />
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chartRoute,
@@ -719,6 +754,10 @@ const routeTree = rootRoute.addChildren([
   engineRoute,
   engineRunRoute,
   engineAutotuneRoute,
+  autopilotRoute,
+  autopilotNewRoute,
+  autopilotDetailRoute,
+  autopilotEditRoute,
   autoBacktestDetailRoute,
   barReplayRoute,
   dashboardsRoute,

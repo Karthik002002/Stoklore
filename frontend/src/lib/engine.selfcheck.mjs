@@ -147,6 +147,8 @@ assert.equal(intervalSeconds('1D'), 86400, 'a day, not a minute')
 assert.equal(intervalSeconds('15m'), 900)
 assert.deepEqual([holdText(45.4), holdText(210), holdText(40107.5)], ['45m', '3.5h', '27.9d'])
 // A short scalp still gets bar-padding on both sides, not just its own two points.
+const one = markerRange(tradeMarkers([['INFY', 1000, 1900, 1, 1, 1, 1]], 'INFY', C), 0.05, 36000)
+assert.equal(one.to - one.from, 36000) // a 15-minute trade still opens 120 5m bars wide
 const scalp = focusRange(1000, 1300, '5m', 10)
 assert.deepEqual(scalp, { from: 1000 - 3000, to: 1300 + 3000 })
 // A trade held a long time pads proportionally to its own length instead, once that's the bigger term.
@@ -700,6 +702,7 @@ assert.equal(paramLabel('zscore_mr', 'risk', '0'), 'risk · off')
 const SHIPPED = {
   ema_cross: ['atr_stop', 'fast', 'qty', 'reentry', 'rsi_hi', 'rsi_len', 'rsi_lo', 'slow', 'stop_pct', 'trail_atr'],
   kalman_pair: ['delta', 'entry_z', 'exit_z', 'flip', 'qty', 've'],
+  pullback_long: ['atr_stop', 'fast', 'last_entry', 'max_open', 'per_day', 'qty', 'risk_rs', 'rsi_len', 'rsi_lo', 'slow', 'target_r', 'touch_pct'],
   zscore_mr: ['entry_z', 'exit_z', 'lookback', 'max_hl', 'min_r2', 'qty', 'risk', 'stop_z'],
 }
 for (const [strategy, keys] of Object.entries(SHIPPED))

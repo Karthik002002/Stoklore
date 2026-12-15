@@ -271,7 +271,8 @@ def run_backtest(req, job=None):
 
         def run(i, combo):
             kv = [f"{k}={v:g}" for k, v in combo.items()]
-            args = [req.strategy, *files, *kv, f"cost_bps={req.cost_bps:g}", *_sizing(req.sizing), "--json", *_hold(req.interval)]
+            args = [req.strategy, *files, *kv, f"cost_bps={req.cost_bps:g}", *_sizing(req.sizing), "--json", *_hold(req.interval),
+                    *([f"--trade-from={req.trade_from}"] if req.trade_from else [])]
             t0 = time.monotonic()
             result = _engine(root, *args)
             result.update(id=f"bt-{batch}-{i}", source="backtest", created=created, batch=batch,

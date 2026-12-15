@@ -14,6 +14,7 @@ import { Link, useParams, useSearch } from '@tanstack/react-router'
 import { ArrowLeftIcon, ChevronDownIcon } from 'lucide-react'
 import {
   Badge,
+  currentChartColors,
   Button,
   Select,
   SelectContent,
@@ -23,17 +24,14 @@ import {
   Spinner,
 } from '@/design-system'
 import { cn } from '@/lib/utils'
-import { ChartControls } from '@/features/bar-replay/ChartControls'
 import { fmt, formatDateTime, inr } from '@/lib/format'
-import { useChartAlerts } from '@/lib/useChartAlerts'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { expectedR, RESULT_META, tradePnl, tradeReturnPct, tradeRR } from '@/lib/manualTrades'
 import { accountFor, accountsById, tradeCosts, tradeNetPnl } from '@/lib/tradeCosts'
 import { excursionReading } from '@/lib/tradeContext'
-import ReplayChart from '@/features/bar-replay/ReplayChart'
-import { useBarReplayStore } from '@/features/bar-replay/store'
+import TradingChart from '@/features/bar-replay/TradingChart'
 import { BUY_COLOR, SELL_COLOR } from '@/lib/entryMarker'
-import type { ChartMarker } from '@/features/bar-replay/ReplayChart'
+import type { ChartMarker, ChartPath } from '@/features/bar-replay/ReplayChart'
 import type { ReplayBar, ReplayOrder } from '@/features/bar-replay/store'
 import type { DailyBar, Trade } from '@/lib/types'
 import { getManualTrades, getPriceHistory, getTradeAccounts } from '@/services/api'
@@ -44,6 +42,9 @@ import { getManualTrades, getPriceHistory, getTradeAccounts } from '@/services/a
 //
 // Not a data range: the bars are fetched once (see `days` below) and sliced here, so switching
 // ranges is instant and never refetches.
+/** Sessions of earlier history added per scroll to the left edge. */
+const OLDER_CHUNK = 120
+
 const RANGES: [label: string, sessionsEitherSide: number][] = [
   ['1M', 11],
   ['3M', 33],
@@ -120,6 +121,25 @@ const tradeMarkers = (trade: Trade, bars: ReplayBar[]): ChartMarker[] => {
   return out
 }
 
+/** Entry fill to exit fill as one dashed line, green when the trade made money. */
+const tradePath = (trade: Trade, bars: ReplayBar[]): ChartPath[] => {
+  const barOn = (iso: string | null | undefined) =>
+    iso ? (bars.find((b) => b.date.slice(0, 10) >= iso.slice(0, 10)) ?? null) : null
+  const a = barOn(trade.entried_at ?? trade.traded_at)
+  const b = barOn(trade.exited_at)
+  if (!a || !b || trade.exit_price == null) return []
+  const won = (trade.exit_price - trade.entry_price) * (trade.direction === 'long' ? 1 : -1) >= 0
+  const { up, down } = currentChartColors()
+  return [
+    {
+      id: String(trade.id),
+      from: { time: a.time, price: trade.entry_price },
+      to: { time: b.time, price: trade.exit_price },
+      color: won ? up : down,
+    },
+  ]
+}
+
 /** One line of the trade panel: label left, value right - the same data-window rows the open
  *  position's panel uses (paper/PaperPositionChart), so the two pages read alike. */
 function Row({
@@ -164,8 +184,6 @@ export default function PaperTradeDetail() {
 
   const trade = trades.find((t) => String(t.id) === tradeId) ?? null
   usePageTitle(trade ? `${trade.symbol} · paper trade` : 'Paper trade')
-  // the trade is a record, but an alert on its stock is about the market from now on
-  const chartAlerts = useChartAlerts(trade?.symbol)
 
   // Asked for by symbol and window, so the same fetch is shared with any other trade in the same
   // stock rather than being keyed to this one trade.
@@ -180,10 +198,6 @@ export default function PaperTradeDetail() {
   const [range, setRange] = useState('6M')
   // The trade panel sits on the candles; collapsed, it's one line.
   const [panelOpen, setPanelOpen] = useState(true)
-  // The same chart the open-position page draws, with the same indicators and settings - a trade
-  // should not look like a different instrument once it is closed.
-  const indicators = useBarReplayStore((st) => st.indicators)
-  const chartSettings = useBarReplayStore((st) => st.settings)
 
   // The window actually drawn: the trade's own bars, plus the selected padding either side.
   const visible = useMemo((): ReplayBar[] => {
@@ -370,76 +384,85 @@ export default function PaperTradeDetail() {
     // The whole viewport beside the nav rail, like the open position's page: a thin symbol bar on
     // top and the chart under it, nothing else competing for height.
     <div className="fixed inset-y-0 right-0 left-[var(--sidebar-w,3.5rem)] z-40 flex flex-col bg-background">
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2">
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          nativeButton={false}
-          aria-label="Back to trades"
-          render={<Link to="/paper" search={{ view: 'trades', account }} />}
-        >
-          <ArrowLeftIcon className="size-4" />
-        </Button>
-        <h1 className="text-sm font-semibold">{trade.symbol}</h1>
-        <span className="text-xs whitespace-nowrap text-muted-foreground capitalize">
-          {trade.direction} · {trade.quantity} qty · paper
-        </span>
-        {meta && <Badge variant={meta.badgeVariant}>{meta.label}</Badge>}
-        <span className="ml-auto hidden truncate text-xs text-muted-foreground tabular-nums lg:inline">
-          {formatDateTime(trade.entried_at ?? trade.traded_at)}
-          {trade.exited_at && ` → ${formatDateTime(trade.exited_at)}`}
-        </span>
-        <div className="flex items-center gap-1 border-l pl-2">
-          <ChartControls />
-        </div>
-        <div className="flex items-center border-l pl-2">
-          <Select value={range} onValueChange={(v) => setRange(v as string)}>
-            <SelectTrigger
-              size="sm"
-              className="h-7 w-20 font-mono text-xs"
-              title="Bars either side of the trade"
+      <TradingChart
+        className="flex min-h-0 flex-1 flex-col"
+        headerClassName="flex h-10 shrink-0 items-center gap-2 border-b px-2"
+        chartClassName=""
+        header={
+          <>
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              nativeButton={false}
+              aria-label="Back to trades"
+              render={<Link to="/paper" search={{ view: 'trades', account }} />}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent alignItemWithTrigger={false}>
-              {RANGES.map(([label]) => (
-                <SelectItem key={label} value={label} className="font-mono text-xs">
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
-
-      {/* ReplayChart is absolutely positioned inside its parent, so it needs a sized relative box. */}
-      <div className="relative min-h-0 flex-1">
-        {barsPending ? (
-          <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Spinner className="size-4" /> Loading {trade.symbol} history…
-          </div>
-        ) : visible.length === 0 ? (
-          <div className="flex h-full items-center justify-center p-8 text-center text-sm text-muted-foreground">
-            No synced price history covering this trade — run a price sync for {trade.symbol}.
-          </div>
-        ) : (
-          <ReplayChart
-            {...chartAlerts}
-            bars={visible}
-            indicators={indicators}
-            orders={[asOrder(trade)]}
-            // Arrows on the entry and exit bars: the side, the size and the fill price.
-            markers={tradeMarkers(trade, visible)}
-            settings={chartSettings}
-            topLeft={panel}
-            // A finished trade is a record: the levels are drawn, and none of them can be moved,
-            // removed or resized from here.
-            readOnly
-            // Changing the window tears the chart down rather than updating it.
-            resetKey={`${trade.id}-${range}`}
-          />
-        )}
-      </div>
+              <ArrowLeftIcon className="size-4" />
+            </Button>
+            <h1 className="text-sm font-semibold">{trade.symbol}</h1>
+            <span className="text-xs whitespace-nowrap text-muted-foreground capitalize">
+              {trade.direction} · {trade.quantity} qty · paper
+            </span>
+            {meta && <Badge variant={meta.badgeVariant}>{meta.label}</Badge>}
+            <span className="hidden truncate text-xs text-muted-foreground tabular-nums lg:inline">
+              {formatDateTime(trade.entried_at ?? trade.traded_at)}
+              {trade.exited_at && ` → ${formatDateTime(trade.exited_at)}`}
+            </span>
+          </>
+        }
+        headerEnd={
+          <>
+            <div className="flex items-center border-l pl-2">
+              <Select value={range} onValueChange={(v) => setRange(v as string)}>
+                <SelectTrigger
+                  size="sm"
+                  className="h-7 w-20 font-mono text-xs"
+                  title="Bars either side of the trade"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent alignItemWithTrigger={false}>
+                  {RANGES.map(([label]) => (
+                    <SelectItem key={label} value={label} className="font-mono text-xs">
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </>
+        }
+        placeholder={
+          barsPending ? (
+            <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+              <Spinner className="size-4" /> Loading {trade.symbol} history…
+            </div>
+          ) : visible.length === 0 ? (
+            <div className="flex h-full items-center justify-center p-8 text-center text-sm text-muted-foreground">
+              No synced price history covering this trade — run a price sync for {trade.symbol}.
+            </div>
+          ) : undefined
+        }
+        symbol={trade.symbol}
+        bars={visible}
+        orders={[asOrder(trade)]}
+        // Arrows on the entry and exit bars: the side, the size and the fill price.
+        markers={tradeMarkers(trade, visible)}
+        paths={tradePath(trade, visible)}
+        topLeft={panel}
+        // A finished trade is a record: the levels are drawn, and none of them can be moved,
+        // removed or resized from here.
+        readOnly
+        // Changing the window tears the chart down rather than updating it.
+        resetKey={`${trade.id}-${range}`}
+        mode="trade"
+        // Scrolling left pages in earlier sessions from the history already fetched.
+        loadOlder={async (first) => {
+          const all = withTime(history)
+          const at = all.findIndex((b) => b.time >= first.time)
+          return all.slice(Math.max(0, at - OLDER_CHUNK), Math.max(0, at))
+        }}
+      />
     </div>
   )
 }

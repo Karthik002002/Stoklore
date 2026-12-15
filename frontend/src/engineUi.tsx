@@ -2,7 +2,7 @@
 // (EngineJobs.tsx): panels, stats, exports, and the run charts that read the engine's own reports.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CandlestickSeries, HistogramSeries, createChart, createSeriesMarkers } from 'lightweight-charts'
+import { HistogramSeries, createChart } from 'lightweight-charts'
 import type { UTCTimestamp } from 'lightweight-charts'
 import { DownloadIcon, InfoIcon } from 'lucide-react'
 import {
@@ -17,7 +17,16 @@ import {
   PopoverTrigger,
   useChartColors,
 } from '@/design-system'
-import { coverageNotes, focusRange, historyText, istTime, markerRange, tradeMarkers } from '@/lib/engine'
+import {
+  coverageNotes,
+  focusRange,
+  intervalSeconds,
+  historyText,
+  holdText,
+  istTime,
+  markerRange,
+  tradeMarkers,
+} from '@/lib/engine'
 import type { RunTrade } from '@/lib/engine'
 import { downloadCsv, downloadXlsx } from '@/lib/exportFile'
 import type { SheetData } from '@/lib/exportFile'
@@ -25,10 +34,15 @@ import { fmt, inr } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import type { Help } from '@/lib/engineHelp'
 import { getIntradayBars } from '@/services/api'
+import TradingChart, { intradayLoaders } from '@/features/bar-replay/TradingChart'
+import type { ChartMarker, ChartPath } from '@/features/bar-replay/ReplayChart'
+import type { ReplayBar } from '@/features/bar-replay/store'
 import type { EngineCoverage, EngineHistory, EngineRun, EngineRunRow, EngineSkipped } from '@/services/api'
 
 //: How many markers (two per trade) the executions chart frames when it opens - see ExecutionsChart.
 export const OPENING_MARKERS = 40
+/** The opening view is at least this many bars wide, however short the trades it covers. */
+const OPENING_BARS = 120
 
 /** sessionStorage: a backtest request the Backtests form fills itself in from on its next mount -
  *  the run page's "Re-run & edit". Read once, then removed. */
@@ -191,8 +205,15 @@ export function DailyBars({ daily }: { daily: [number, number][] }) {
     if (!ref.current || !daily.length) return
     const chart = createChart(ref.current, {
       autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: COLORS.mutedText, attributionLogo: false },
-      grid: { vertLines: { visible: false }, horzLines: { color: COLORS.grid } },
+      layout: {
+        background: { color: 'transparent' },
+        textColor: COLORS.mutedText,
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { visible: false },
+        horzLines: { color: COLORS.grid },
+      },
       timeScale: { borderVisible: false },
       rightPriceScale: { borderVisible: false },
       localization: { priceFormatter: (p: number) => inr(p) },
@@ -221,8 +242,10 @@ export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrad
   const [symbol, setSymbol] = useState(run.symbols[0] ?? '')
   // the run's own dates: a backtest on an old range would otherwise get today's newest bars, and
   // its arrows would land on candles that were never loaded
-  const period = { start: istTime(run.summary.from).slice(0, 10), end: istTime(run.summary.to).slice(0, 10) }
-  const ref = useRef<HTMLDivElement>(null)
+  const period = {
+    start: istTime(run.summary.from).slice(0, 10),
+    end: istTime(run.summary.to).slice(0, 10),
+  }
   const {
     data: bars,
     isLoading,
@@ -239,92 +262,195 @@ export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrad
     if (focus) setSymbol(focus[0])
   }, [focus])
 
-  const markers = useMemo(() => tradeMarkers(run.trades, symbol, COLORS), [run.trades, symbol, COLORS])
+  // Bare arrows: the numbers live in the hover card, where they don't collide with the candles.
+  const markers = useMemo(
+    () => tradeMarkers(run.trades, symbol, COLORS).map((m) => ({ ...m, text: '' })),
+    [run.trades, symbol, COLORS],
+  )
+  const mine = useMemo(() => run.trades.filter((t) => t[0] === symbol).slice(-300), [run.trades, symbol])
   const total = useMemo(() => run.trades.filter((t) => t[0] === symbol).length, [run.trades, symbol])
-
-  useEffect(() => {
-    const rows = bars?.bars
-    if (!ref.current || !rows?.length) return
-    const chart = createChart(ref.current, {
-      autoSize: true,
-      layout: { background: { color: 'transparent' }, textColor: COLORS.mutedText, attributionLogo: false },
-      grid: { vertLines: { visible: false }, horzLines: { color: COLORS.grid } },
-      // Bar times are already IST-shifted (see minute_data.py) and the chart renders UTC, so the
-      // axis reads as market-local time.
-      timeScale: { borderVisible: false, timeVisible: run.interval !== '1D', secondsVisible: false },
-      rightPriceScale: { borderVisible: false },
-      localization: { priceFormatter: (p: number) => fmt(p) },
-    })
-    const candles = chart.addSeries(CandlestickSeries, {
-      upColor: COLORS.up,
-      downColor: COLORS.down,
-      wickUpColor: COLORS.up,
-      wickDownColor: COLORS.down,
-      borderVisible: false,
-    })
-    candles.setData(
-      rows.map((b) => ({
-        time: b.time as UTCTimestamp,
-        open: b.open,
-        high: b.high,
-        low: b.low,
-        close: b.close,
+  const paths = useMemo<ChartPath[]>(
+    () =>
+      mine.map((t, i) => ({
+        id: `${i}`,
+        from: { time: t[1], price: t[4] },
+        to: { time: t[2], price: t[5] },
+        color: t[6] >= 0 ? COLORS.up : COLORS.down,
       })),
+    [mine, COLORS],
+  )
+  // ‹ n / N ›: steps through this stock's trades; a clicked trade in the log sets it too.
+  const [step, setStep] = useState<number | null>(null)
+  useEffect(() => setStep(null), [symbol, run.id])
+  useEffect(() => {
+    if (focus && focus[0] === symbol) setStep(mine.indexOf(focus))
+  }, [focus, symbol, mine])
+  const daily = run.interval.endsWith('D')
+  // keep the picked chip in view - sideways only, never scrolling the page
+  const chipsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = chipsRef.current
+    const chip = step == null ? null : (row?.children[step] as HTMLElement | undefined)
+    if (!row || !chip) return
+    if (
+      chip.offsetLeft < row.scrollLeft ||
+      chip.offsetLeft + chip.offsetWidth > row.scrollLeft + row.clientWidth
     )
-    if (markers.length) createSeriesMarkers(candles, markers as never)
-    // A clicked trade wins: zoom tight on its own entry/exit. Otherwise open on the LAST few trades,
-    // not on all of them - 300 trades can span months of 5m bars, and at that zoom every arrow is a
-    // smear. The rest are still there to pan and zoom out to.
-    const range =
-      focus && focus[0] === symbol
-        ? focusRange(focus[1], focus[2], run.interval)
-        : markerRange(markers.slice(-OPENING_MARKERS))
-    if (range) {
-      chart.timeScale().setVisibleRange({ from: range.from as UTCTimestamp, to: range.to as UTCTimestamp })
-    } else {
-      chart.timeScale().fitContent()
-    }
-    return () => chart.remove()
-  }, [bars, markers, focus, symbol, run.interval, COLORS])
+      row.scrollLeft = chip.offsetLeft - row.clientWidth / 2 + chip.offsetWidth / 2
+  }, [step])
+  const stepTo = (d: number) =>
+    setStep((s) => (mine.length ? ((s ?? (d > 0 ? -1 : mine.length)) + d + mine.length) % mine.length : null))
+  const hoverCard = (time: ReplayBar['time']) => {
+    const t = [...mine].reverse().find((x) => x[1] <= (time as number) && (time as number) <= x[2])
+    if (!t) return null
+    const [sym, en, ex, qty, enPx, exPx, pnl] = t
+    return (
+      <>
+        <div className="mb-1.5 flex justify-between font-semibold">
+          <span>
+            {sym} · {qty > 0 ? 'long' : 'short'}
+          </span>
+          <span className={cn('tabular-nums', pnl >= 0 ? 'text-success' : 'text-destructive')}>
+            {pnl >= 0 ? '+' : '−'}₹{fmt(Math.abs(pnl))}
+          </span>
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+          <dt className="text-muted-foreground">Entry</dt>
+          <dd className="text-right">
+            {istTime(en).slice(11, 16)} · ₹{fmt(enPx)}
+          </dd>
+          <dt className="text-muted-foreground">Exit</dt>
+          <dd className="text-right">
+            {istTime(ex).slice(11, 16)} · ₹{fmt(exPx)}
+          </dd>
+          <dt className="text-muted-foreground">Qty</dt>
+          <dd className="text-right">{Math.abs(qty)}</dd>
+          <dt className="text-muted-foreground">Held</dt>
+          <dd className="text-right">{holdText((ex - en) / 60)}</dd>
+          <dt className="text-muted-foreground">Return</dt>
+          <dd className="text-right">{fmt((exPx / enPx - 1) * 100 * Math.sign(qty) || 0)}%</dd>
+        </dl>
+      </>
+    )
+  }
+  // A clicked trade wins: zoom tight on its own entry/exit. Otherwise open on the LAST few trades,
+  // not on all of them - 300 trades can span months of 5m bars, and at that zoom every arrow is a
+  // smear. The rest are still there to pan and zoom out to.
+  const win = useMemo(
+    () =>
+      step != null && mine[step]
+        ? focusRange(mine[step][1], mine[step][2], run.interval)
+        : markerRange(markers.slice(-OPENING_MARKERS), 0.05, intervalSeconds(run.interval) * OPENING_BARS),
+    [step, mine, markers, run.interval],
+  )
+  // Bar times are already IST-shifted (see minute_data.py) and the chart renders UTC, so the axis
+  // reads as market-local time. The endpoint sends no `date`; ReplayChart only reads it for string times.
+  const rows = (bars?.bars ?? []) as unknown as ReplayBar[]
+  const loaders = useMemo(() => intradayLoaders(symbol, run.interval), [symbol, run.interval])
 
   if (!run.symbols.length) return null
-  return (
-    <div>
-      <div className="mb-1 flex flex-wrap items-center gap-2">
-        <p className="text-xs text-muted-foreground">
-          Executions on {run.interval} candles
-          {total > markers.length / 2 ? ` (latest ${markers.length / 2} of ${total} trades)` : ''}
-        </p>
-        <span className="text-[12px] text-muted-foreground">
-          ▲ buy · ▼ sell · exit arrow green when that trade made money
-        </span>
-        {run.symbols.length > 1 && (
-          <div className="ml-auto flex gap-1">
-            {run.symbols.map((sym) => (
-              <Button
-                key={sym}
-                size="sm"
-                variant={sym === symbol ? 'secondary' : 'ghost'}
-                onClick={() => setSymbol(sym)}
-              >
-                {sym}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-      {error ? (
-        <p className="rounded-md border border-border p-4 text-sm text-destructive">
-          {error instanceof Error ? error.message : 'Could not load bars'}
-        </p>
-      ) : isLoading ? (
-        <div className="flex h-96 items-center justify-center gap-2 rounded-md border border-border text-sm text-muted-foreground">
-          <Spinner className="size-4" /> Loading {symbol} {run.interval} bars — the first fetch of a symbol
-          takes a few seconds
+  const toolbar = (
+    <>
+      <p className="text-xs text-muted-foreground">
+        Executions on {run.interval} candles
+        {total > mine.length ? ` (latest ${mine.length} of ${total} trades)` : ''}
+      </p>
+      {run.symbols.length > 1 && (
+        <div className="flex gap-1">
+          {run.symbols.map((sym) => (
+            <Button
+              key={sym}
+              size="sm"
+              variant={sym === symbol ? 'secondary' : 'ghost'}
+              onClick={() => setSymbol(sym)}
+            >
+              {sym}
+            </Button>
+          ))}
         </div>
-      ) : (
-        <div ref={ref} className="h-96 rounded-md border border-border" />
       )}
-    </div>
+      {mine.length > 0 && (
+        <div className="flex h-7 items-center rounded-md border border-border">
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="h-6.5"
+            aria-label="Previous trade"
+            onClick={() => stepTo(-1)}
+          >
+            ‹
+          </Button>
+          <span className="min-w-16 px-1 text-center text-xs tabular-nums">
+            {step == null ? '–' : step + 1} / {mine.length}
+          </span>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="h-6.5"
+            aria-label="Next trade"
+            onClick={() => stepTo(1)}
+          >
+            ›
+          </Button>
+        </div>
+      )}
+    </>
+  )
+  if (error)
+    return (
+      <p className="rounded-md border border-border p-4 text-sm text-destructive">
+        {error instanceof Error ? error.message : 'Could not load bars'}
+      </p>
+    )
+  if (isLoading || !bars)
+    return (
+      <div className="flex h-96 items-center justify-center gap-2 rounded-md border border-border text-sm text-muted-foreground">
+        <Spinner className="size-4" /> Loading {symbol} {run.interval} bars — the first fetch of a symbol
+        takes a few seconds
+      </div>
+    )
+  return (
+    <TradingChart
+      bars={rows}
+      symbol={symbol}
+      mode="run"
+      markers={markers as ChartMarker[]}
+      paths={paths}
+      hoverCard={hoverCard}
+      window={win}
+      resetKey={`${run.id}-${symbol}-${run.interval}`}
+      header={toolbar}
+      // scroll left for the bars before the run; a paper/live session also gets today's new bars
+      loadOlder={loaders.loadOlder}
+      loadNewer={run.source === 'backtest' ? undefined : loaders.loadNewer}
+      footer={
+        mine.length > 0 && (
+          // one chip per trade on this stock: click pans the chart to it, same as the stepper
+          <div ref={chipsRef} className="flex gap-2 overflow-x-auto overscroll-x-contain pt-2 pb-1">
+            {mine.map((t, i) => {
+              const [, en, ex, , , , pnl] = t
+              const at = (s: number) => istTime(s).slice(daily ? 5 : 11, daily ? 10 : 16)
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setStep(i)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-2 rounded-md border px-2.5 py-1 font-mono text-xs tabular-nums transition-transform duration-150 ease-out active:scale-[0.97]',
+                    i === step ? 'border-foreground' : 'border-border hover:bg-muted',
+                  )}
+                >
+                  <i className={cn('size-1.5 rounded-full', pnl >= 0 ? 'bg-success' : 'bg-destructive')} />
+                  {at(en)}→{at(ex)}
+                  <span className={pnl >= 0 ? 'text-success' : 'text-destructive'}>
+                    {pnl >= 0 ? '+' : '−'}₹{fmt(Math.abs(pnl))}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )
+      }
+    />
   )
 }

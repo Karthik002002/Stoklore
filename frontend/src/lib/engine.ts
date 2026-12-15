@@ -140,11 +140,16 @@ export function tradeMarkers(
 
 /** Where to look when the chart opens: the marked trades, plus a margin so the arrows aren't on the
  *  edge. Null when there is nothing to frame, which means "leave the chart where it is". */
-export function markerRange(markers: TradeMarker[], marginRatio = 0.05) {
+export function markerRange(markers: TradeMarker[], marginRatio = 0.05, minSpan = 0) {
   if (!markers.length) return null
   const from = markers[0].time
   const to = markers[markers.length - 1].time
-  const margin = Math.max(Math.round((to - from) * marginRatio), 60)
+  // at least `minSpan` seconds wide: one 15-minute trade would otherwise fill the chart with 5 bars
+  const margin = Math.max(
+    Math.round((to - from) * marginRatio),
+    60,
+    Math.ceil((minSpan - (to - from)) / 2),
+  )
   return { from: from - margin, to: to + margin }
 }
 

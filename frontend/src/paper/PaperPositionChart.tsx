@@ -9,18 +9,18 @@ import { toast } from 'sonner'
 import { Button, Spinner } from '@/design-system'
 import { cn } from '@/lib/utils'
 import { fmt, inr } from '@/lib/format'
-import { useChartAlerts } from '@/lib/useChartAlerts'
 import { usePageTitle } from '@/lib/usePageTitle'
 import type { ReplayBar, ReplayOrder } from '@/features/bar-replay/store'
 import type { PaperModifyRequest, PaperPosition } from '@/services/api'
-import ReplayChart from '@/features/bar-replay/ReplayChart'
+import PositionTicket from '@/components/PositionTicket'
+import TradingChart, { intradayLoaders, isIntraday } from '@/features/bar-replay/TradingChart'
 import { riskReward } from '@/features/bar-replay/orderEngine'
 import type { ChartMarker } from '@/features/bar-replay/ReplayChart'
 import { DRAFT_ID, editDraft, useTicketDraft } from '@/lib/ticketDraft'
 import { BUY_COLOR, SELL_COLOR, barOfFill } from '@/lib/entryMarker'
 import { useBarReplayStore } from '@/features/bar-replay/store'
 import { closePaperPosition, getLivePositions, getPaperPositions, modifyPaperPosition } from '@/services/api'
-import { ChartControls, TimeframeSelect, chartQuery } from '@/features/bar-replay/ChartControls'
+import { TimeframeSelect, chartQuery } from '@/features/bar-replay/ChartControls'
 
 // A paper position is the same object the replay chart already knows how to draw - an entry, a
 // direction, a quantity and two ladders of legs - so it's mapped rather than re-rendered. The whole
@@ -135,15 +135,9 @@ export function PaperChart({
   const setRange = onRangeChange ?? setOwnRange
   // The position panel sits on the candles; collapsed, it's one line - the summary is still there.
   const [panelOpen, setPanelOpen] = useState(true)
-  // The Bar Replay chart config - indicators, candle colours, the applied template. Editable from
-  // this toolbar (ChartControls) as well as Bar Replay's; both write the same store.
-  const indicators = useBarReplayStore((st) => st.indicators)
-  const chartSettings = useBarReplayStore((st) => st.settings)
   // the zoom and the gap before the price axis, kept from one stock to the next (and across visits)
   const chartFrame = useBarReplayStore((st) => st.chartFrame ?? null)
   const setChartFrame = useBarReplayStore((st) => st.setChartFrame)
-  // price alerts on this stock, drawn and editable on the chart (same rows as the Alerts page)
-  const chartAlerts = useChartAlerts(symbol)
 
   const { data: positions = [], isPending } = useQuery({
     queryKey: ['paperPositions', account ?? null],
@@ -169,6 +163,7 @@ export function PaperChart({
   // whose time is a string (see its `stamp`), so these never reach that branch - hence the cast
   // rather than inventing a date field the API does not send.
   const bars = useMemo(() => (chart?.bars ?? []) as unknown as ReplayBar[], [chart])
+  const loaders = useMemo(() => intradayLoaders(symbol, range), [symbol, range])
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['paperPositions'] })
 
@@ -191,7 +186,20 @@ export function PaperChart({
     onError: (e) => toast.error(e.message),
   })
 
-  const legsOf = (p: PaperPosition) => ({ stop_losses: p.stop_losses ?? [], targets: p.targets ?? [] })
+  const closePart = useMutation({
+    mutationFn: ({ id, qty }: { id: number; qty: number }) => closePaperPosition(id, qty),
+    onSuccess: (data, { qty }) => {
+      refresh()
+      queryClient.invalidateQueries({ queryKey: ['manualTrades'] })
+      toast.success(`Closed ${qty} at ${inr(data.closed_at)}`)
+    },
+    onError: (e) => toast.error(e.message),
+  })
+
+  const legsOf = (p: PaperPosition) => ({
+    stop_losses: p.stop_losses ?? [],
+    targets: p.targets ?? [],
+  })
   const find = (id: string) => mine.find((p) => String(p.id) === id)
 
   // The order being typed into the ticket beside this chart (the chart modal's), drawn as a
@@ -239,15 +247,29 @@ export function PaperChart({
     if (!p) return
     const key = field === 'stopLoss' ? 'stop_losses' : 'targets'
     const legs = legsOf(p)
-    modify.mutate({ id: p.id, ...legs, [key]: legs[key].filter((l) => l.id !== legId) })
+    modify.mutate({
+      id: p.id,
+      ...legs,
+      [key]: legs[key].filter((l) => l.id !== legId),
+    })
   }
   const adjustLegQty = (id: string, field: 'stopLoss' | 'target', legId: string, qty: number) => {
-    if (id === DRAFT_ID) return editDraft({ kind: 'legQty', side: legSide(field), id: legId, qty })
+    if (id === DRAFT_ID)
+      return editDraft({
+        kind: 'legQty',
+        side: legSide(field),
+        id: legId,
+        qty,
+      })
     const p = find(id)
     if (!p || !(qty > 0)) return
     const key = field === 'stopLoss' ? 'stop_losses' : 'targets'
     const legs = legsOf(p)
-    modify.mutate({ id: p.id, ...legs, [key]: legs[key].map((l) => (l.id === legId ? { ...l, qty } : l)) })
+    modify.mutate({
+      id: p.id,
+      ...legs,
+      [key]: legs[key].map((l) => (l.id === legId ? { ...l, qty } : l)),
+    })
   }
   const moveToBreakeven = (id: string) => {
     const p = find(id)
@@ -275,7 +297,11 @@ export function PaperChart({
       ...legs,
       [key]: [
         ...legs[key],
-        { id: crypto.randomUUID(), price: Math.round(price * 100) / 100, qty: remaining },
+        {
+          id: crypto.randomUUID(),
+          price: Math.round(price * 100) / 100,
+          qty: remaining,
+        },
       ],
     })
   }
@@ -404,35 +430,71 @@ export function PaperChart({
     </p>
   )
 
+  // On the page (not the modal, which has its own order ticket) the position gets the ticket beside
+  // the chart; the corner panel stays for the modal and for "no position".
+  const ticket =
+    !side && !live && position ? (
+      <PositionTicket
+        direction={position.direction}
+        qty={position.quantity}
+        avg={position.entry_price}
+        last={position.current_price ?? null}
+        pnl={position.pnl ?? null}
+        stop={position.stop_losses?.[0]?.price ?? null}
+        target={position.targets?.[0]?.price ?? null}
+        venue="paper"
+        busy={modify.isPending || close.isPending || closePart.isPending}
+        onStopToBreakeven={() => moveToBreakeven(String(position.id))}
+        // a starting price to drag from: 1% against the entry for a stop, 2% with it for a target
+        onAddStop={() =>
+          placeLevel(
+            String(position.id),
+            'stopLoss',
+            position.entry_price * (position.direction === 'long' ? 0.99 : 1.01),
+          )
+        }
+        onAddTarget={() =>
+          placeLevel(
+            String(position.id),
+            'target',
+            position.entry_price * (position.direction === 'long' ? 1.02 : 0.98),
+          )
+        }
+        onClosePart={(qty) => closePart.mutate({ id: position.id, qty })}
+        onClose={() => close.mutate(position.id)}
+      />
+    ) : null
+
   return (
     <>
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b px-2">
-        {leading}
-        <h1 className="text-sm font-semibold">{symbol}</h1>
-        <StockLinks symbol={symbol} />
-        {position && (
-          <span className="text-xs whitespace-nowrap text-muted-foreground capitalize">
-            {position.direction} · {position.quantity} qty · paper
-          </span>
-        )}
-        <ResultsBadge symbol={symbol} />
-        <SurveillanceBadge symbol={symbol} />
-        <div className="ml-auto flex items-center gap-1 border-l pl-2">
-          <ChartControls />
-        </div>
-        <div className="flex items-center border-l pl-2">
-          <TimeframeSelect value={range} onChange={setRange} />
-        </div>
-        {trailing}
-      </div>
-
-      <div className="flex min-h-0 flex-1">
-        {/* ReplayChart is absolutely positioned inside its parent, so it needs a sized relative box -
-            exactly how BarReplay hosts it. Everything it draws here (entry line, SL/target ladders,
-            the pills and their actions) is the same code path the replay chart runs; only the
-            handlers differ, and they write to the paper API rather than a local store. */}
-        <div className="relative min-h-0 flex-1">
-          {chartPending || (isPending && !live) ? (
+      <TradingChart
+        className="flex min-h-0 flex-1 flex-col"
+        headerClassName="flex h-10 shrink-0 items-center gap-2 border-b px-2"
+        chartClassName=""
+        header={
+          <>
+            {leading}
+            <h1 className="text-sm font-semibold">{symbol}</h1>
+            <StockLinks symbol={symbol} />
+            {position && (
+              <span className="text-xs whitespace-nowrap text-muted-foreground capitalize">
+                {position.direction} · {position.quantity} qty · paper
+              </span>
+            )}
+            <ResultsBadge symbol={symbol} />
+            <SurveillanceBadge symbol={symbol} />
+          </>
+        }
+        headerEnd={
+          <>
+            <div className="flex items-center border-l pl-2">
+              <TimeframeSelect value={range} onChange={setRange} />
+            </div>
+            {trailing}
+          </>
+        }
+        placeholder={
+          chartPending || (isPending && !live) ? (
             <p className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
               <Spinner className="size-4" /> Loading {symbol}…
             </p>
@@ -440,33 +502,32 @@ export function PaperChart({
             <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
               No price history for {symbol}.
             </p>
-          ) : (
-            <ReplayChart
-              {...chartAlerts}
-              bars={bars}
-              indicators={indicators}
-              orders={draftOrder ? [...mine.map(asOrder), draftOrder] : mine.map(asOrder)}
-              markers={markers}
-              resetKey={`${symbol}-${range}`}
-              settings={chartSettings}
-              frame={chartFrame}
-              onFrameChange={setChartFrame}
-              topLeft={panel}
-              onAdjustOrder={adjustOrder}
-              onRemoveLevel={removeLevel}
-              onAdjustLegQty={adjustLegQty}
-              onMoveToBreakeven={moveToBreakeven}
-              onPlaceLevel={placeLevel}
-              onRequestClose={(order) => close.mutate(Number(order.id))}
-              onCancelPending={(id) =>
-                id === DRAFT_ID ? editDraft({ kind: 'clear' }) : close.mutate(Number(id))
-              }
-              onNewOrder={onNewOrder}
-            />
-          )}
-        </div>
-        {side}
-      </div>
+          ) : undefined
+        }
+        aside={side ?? ticket}
+        // Everything drawn here (entry line, SL/target ladders, the pills and their actions) is the
+        // same code path the replay chart runs; only the handlers differ, and they write to the
+        // paper API rather than a local store.
+        readOnly={false}
+        symbol={symbol}
+        bars={bars}
+        orders={draftOrder ? [...mine.map(asOrder), draftOrder] : mine.map(asOrder)}
+        markers={markers}
+        resetKey={`${symbol}-${range}`}
+        mode="position"
+        {...(isIntraday(range) ? loaders : {})}
+        frame={chartFrame}
+        onFrameChange={setChartFrame}
+        topLeft={ticket ? undefined : panel}
+        onAdjustOrder={adjustOrder}
+        onRemoveLevel={removeLevel}
+        onAdjustLegQty={adjustLegQty}
+        onMoveToBreakeven={moveToBreakeven}
+        onPlaceLevel={placeLevel}
+        onRequestClose={(order) => close.mutate(Number(order.id))}
+        onCancelPending={(id) => (id === DRAFT_ID ? editDraft({ kind: 'clear' }) : close.mutate(Number(id)))}
+        onNewOrder={onNewOrder}
+      />
       {footer}
     </>
   )

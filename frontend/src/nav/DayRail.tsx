@@ -32,7 +32,7 @@ const PHASES: Phase[] = [
   { id: 'pre', label: 'Pre-open', icon: IconSunrise, from: 8 * 60, to: 9 * 60 + 15, color: 'var(--warning)', status: 'Pre-open · market opens 09:15', until: 'to open', paths: ['/events', '/earnings', '/top-news', '/scans', '/leaders'] },
   { id: 'mkt', label: 'Market', icon: IconActivity, from: 9 * 60 + 15, to: 15 * 60 + 30, color: 'var(--up)', status: 'Market open · closes 15:30', until: 'to close', paths: ['/', '/chart', '/options', '/paper', '/live', '/alerts', '/risk'] },
   { id: 'post', label: 'Post-market', icon: IconSunset2, from: 15 * 60 + 30, to: 18 * 60, color: 'var(--accent)', status: 'Market closed · review time', until: 'to evening', paths: ['/holdings', '/simulation', '/backtest/replay', '/shareholding'] },
-  { id: 'eve', label: 'Evening', icon: IconMoon, from: 18 * 60, to: 32 * 60, color: 'var(--muted-foreground)', status: 'Evening · plan and automate', until: 'to pre-open', paths: ['/backtesting', '/engine', '/workflows', '/agent', '/finance', '/dashboards', '/microcaps'] },
+  { id: 'eve', label: 'Evening', icon: IconMoon, from: 18 * 60, to: 32 * 60, color: 'var(--muted-foreground)', status: 'Evening · plan and automate', until: 'to pre-open', paths: ['/backtesting', '/engine', '/autopilot', '/workflows', '/agent', '/finance', '/dashboards', '/microcaps'] },
 ]
 
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
@@ -317,7 +317,9 @@ export default function DayRail({
   footer,
   ...c
 }: Common & { collapsed: boolean; onExpand: () => void; footer: ReactNode }) {
-  // ---- peek: rest on the collapsed rail for 300ms and the full rail slides out over the page ----
+  // ---- peek: click an empty part of the collapsed rail and the full rail slides out over the page.
+  // Click, not hover: a hover-open panel covered the rail's own icons, so they couldn't be clicked.
+  // The icons stay plain links; it closes when the pointer leaves it, on Esc, or on navigation. ----
   const [peek, setPeek] = useState(false)
   const timer = useRef(0)
   const menus = useRef(0)
@@ -335,23 +337,28 @@ export default function DayRail({
   }, [collapsed])
   useEffect(() => setPeek(false), [c.pathname])
   useEffect(() => {
-    if (!peek) menus.current = 0
+    if (!peek) {
+      menus.current = 0
+      return
+    }
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setPeek(false)
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
   }, [peek])
 
   return (
     <>
       <aside
-        onPointerEnter={(e) => {
-          if (!collapsed || e.pointerType !== 'mouse') return
+        onClick={(e) => {
+          if (!collapsed || (e.target as Element).closest('a, button, input, [role="button"], [role="link"]')) return
           clearTimeout(timer.current)
-          timer.current = window.setTimeout(() => setPeek(true), 300)
+          setPeek(true)
         }}
-        onPointerLeave={() => !peek && clearTimeout(timer.current)}
         className={cn(
           'no-print sticky top-0 flex h-screen shrink-0 flex-col overflow-hidden border-r bg-background py-3',
           // the width change is the only animation, and only for the click: ⌘\ is instant
           'transition-[width] duration-[240ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none [[data-nav-instant]_&]:transition-none',
-          collapsed ? 'w-16 items-center gap-1 px-0' : 'w-60 gap-1 px-2',
+          collapsed ? 'w-16 cursor-e-resize items-center gap-1 px-0 [&_a]:cursor-pointer [&_button]:cursor-pointer' : 'w-60 gap-1 px-2',
         )}
       >
         {collapsed ? <CollapsedBody {...c} /> : <FullBody {...c} />}

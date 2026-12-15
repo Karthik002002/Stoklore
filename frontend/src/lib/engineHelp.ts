@@ -117,6 +117,62 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
       what: `Shares of y per entry. x is sized by the hedge ratio at entry (slope × qty × y₀/x₀) and that size is frozen until exit. ${QTY_NOTE}`,
     },
   },
+  pullback_long: {
+    fast: {
+      title: 'Pullback EMA (bars)',
+      what: 'The average price is expected to dip back to. An entry needs a bar whose low touched it (or came within touch_pct of it) and that closed back above it, green.',
+      effect: 'Smaller = shallower dips, more entries. Larger = deeper pullbacks, fewer and later.',
+      example: '20 on 5m bars ≈ the last 100 minutes.',
+    },
+    slow: {
+      title: 'Trend EMA (bars)',
+      what: 'The uptrend filter: only buys while the pullback EMA is above this one and the close is above it too. Long only - a downtrend never trades.',
+      effect: 'Larger demands a longer-standing trend. Keep it above fast.',
+      example: '50 on 5m bars ≈ the last four hours.',
+    },
+    touch_pct: {
+      title: 'Touch distance (%)',
+      what: 'How close the bar\'s low must come to the pullback EMA to count as a touch.',
+      effect: 'Larger accepts near-misses: more entries, some of them not really pullbacks.',
+      example: '0.1 = within 0.1% of the EMA.',
+    },
+    rsi_len: { title: 'RSI length (bars)', what: 'Lookback of the RSI used by rsi_lo (Wilder smoothing).' },
+    rsi_lo: {
+      title: 'RSI floor',
+      what: 'Skips the entry when RSI is below this - a dip that deep is more often a breakdown than a pullback.',
+      effect: 'Higher = only shallow dips in strong stocks; lower = buys deeper dips.',
+      example: '40',
+    },
+    last_entry: {
+      title: 'Last entry (HHMM)',
+      what: 'No new entries after this IST time. Everything is flat from 15:00 either way.',
+      example: '1430 = 2:30 pm.',
+    },
+    per_day: { title: 'Entries per stock per day', what: 'How many times one stock may be bought in a day.' },
+    max_open: {
+      title: 'Max open positions',
+      what: 'Positions held at once across all stocks. Autopilot sets it from Risk › Max positions.',
+    },
+    atr_stop: {
+      title: 'Stop (× ATR)',
+      what: 'Exit when the close is this many ATR(14) below the entry. Also the "1R" the target is measured in.',
+      effect: 'Wider = fewer stop-outs but a bigger loss each time.',
+      example: '2 × ATR',
+    },
+    target_r: {
+      title: 'Target (× risk)',
+      what: 'Exit when the close is this multiple of the stop distance above the entry.',
+      effect: 'Below 1 wins more often but smaller; above 1 wins less often but bigger.',
+      example: '1 = take profit as far above as the stop is below.',
+    },
+    qty: { title: 'Quantity (shares)', what: 'Shares per entry when risk_rs is 0. ' + QTY_NOTE },
+    risk_rs: {
+      title: 'Risk per trade (₹)',
+      what: 'When above 0, sizes each entry so hitting the stop loses about this much: shares = risk_rs ÷ stop distance. Overrides qty.',
+      example: '500 = lose about ₹500 at the stop.',
+      off: true,
+    },
+  },
   zscore_mr: {
     lookback: {
       title: 'Lookback (bars)',

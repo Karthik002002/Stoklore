@@ -557,6 +557,17 @@ def _resample(path, interval, limit=MAX_BARS, start=None, end=None):
     ]
 
 
+def refresh(symbol):
+    """Tops a cached symbol up now, ignoring TOPUP_EVERY - for a caller that needs today's bars
+    right after the close (Autopilot's evening backtest), when the last top-up may be from 10:00.
+    An uncached symbol is left to get_minute_bars, whose first extract already reaches today."""
+    symbol = symbol.upper()
+    with _extract_lock:
+        path = _cache_path(symbol)
+        if path.exists():
+            _top_up(symbol, path)
+
+
 def get_minute_bars(symbol, interval, limit=MAX_BARS, start=None, end=None):
     """interval: one of BUCKETS. Returns {bars, source} where source is 'dataset' or 'yfinance'.
     Bars are oldest-first {date, time, open, high, low, close, volume} - `date` the IST calendar

@@ -128,6 +128,11 @@ def _workflow_schedule_loop():
             from app.services import workflow_notify
 
             workflow_notify.release_held()
+            # Autopilot's morning and evening halves (app/services/autopilot.py) - each starts its own
+            # thread, so a slow screen or backtest never holds this loop up.
+            from app.services import autopilot
+
+            autopilot.tick()
             now = datetime.now(ist)
             today = now.date().isoformat()
             if now.hour >= DIGEST_HOUR and db.get_last_digest_date() != today:

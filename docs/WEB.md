@@ -310,11 +310,14 @@ to guard rails you can see and control.
     Collapsing it (its foot button or the sidebar shortcut, which is instant) leaves a 64px rail
     instead of hiding it: a countdown to the next phase change ("3h 48m to close"), one icon per
     phase (sunrise, pulse, sunset, moon; others open their pages on hover), and the current phase's
-    pages hanging under its icon. Resting on the collapsed rail for 300ms slides the full rail out
-    over the page without moving it; "Keep it open" pins it.
+    pages hanging under its icon. Clicking an empty part of the collapsed rail (not an icon) slides
+    the full rail out over the page without moving it; it closes when the pointer leaves, on Esc or
+    on navigation, and "Keep it open" pins it. It used to open on hover, which covered the icons.
 - **Profile button**: a ring around the avatar fills toward today's time goal (green when met);
   the missed-days count sits on it as a pill. Clicking it opens a small card beside the button:
-  today's time as a ring against the goal, streak / best / 7-day average, one line on what to do
+  today's time in a small ring against the goal (hours read as `1h 05m`, goals over an hour as
+  `1h 30m`), the last 7 days as bars against a dashed goal line (hover a bar for its time; the
+  7-day average above them), a streak / best line, one line on what to do
   next ("3 days missed in a row - trade, analyze or review today to start a new streak"), today's
   traded / analyzed / reviewed as ticks, and the last 16 weeks. **Full history** (and the command
   palette's Profile) opens a side sheet next to the nav with the same numbers and the whole year,
@@ -528,6 +531,10 @@ catalogs free tiers across hundreds of providers. `auto` (balanced),
 fail-open, so a paid provider can serve a request no free model fits. The app
 never retries across models itself: that is the gateway's job, and a second
 router would fight the first. See [Model Settings](model-settings.md).
+
+**Autopilot** at `/autopilot` — [docs](autopilot.md): a screener.in screen (or a watchlist) → an engine
+strategy → a daily summary, on the server's clock. It starts as a daily backtest, then paper on
+the VM, then live behind a 20-paper-day guard.
 
 **The agent has its own page** at `/agent` — [docs](agent.md): the chat, with
 a sidebar of every conversation. **Workflows** have their own section at
@@ -1504,3 +1511,36 @@ the copyright and license notice. If you run your own instance, a credit linking
 [back-to-top]: https://img.shields.io/badge/-BACK_TO_TOP-151515?style=flat-square
 [omniroute]: https://github.com/diegosouzapw/OmniRoute
 [litellm-proxy]: https://docs.litellm.ai/docs/simple_proxy
+
+**Charts:** `features/bar-replay/TradingChart.tsx` is the slim chart every page except Bar Replay
+uses - `ReplayChart` (crosshair + OHLCV legend, order lines, right-click menu) with one toolbar: Live
+and a **▦ menu** (`ChartMenu.tsx`). A page says which kind of chart it is with `mode`:
+
+- **run** (engine executions) and **trade** (a closed paper trade) are records: trade arrows, a dashed
+  entry→exit line per trade (green won, red lost), no indicators. The engine chart also has a hover
+  card with the trade's entry, exit, qty, hold and return, and a ‹ n / N › stepper that pans trade by
+  trade.
+- **position** (paper and live positions) is a live decision: indicators from a chart template, the
+  entry/stop/target lines with their drag/BE/✕ controls, and price alerts.
+  Beside the chart sits the **ticket** (`components/PositionTicket.tsx`): side, qty @ average, last,
+  P&L with its R multiple, stop, target and R:R, then the edits - **Stop → BE**, **+ Stop** / **+ Target**
+  (placed 1% against / 2% with the entry, then dragged), **Close part** (a quantity) and **Close
+  position**. On live positions the broker's order holds one stop and one target sized to the entry,
+  so the ticket has Stop → BE and Close (which asks first - it sends a market order) and says how to
+  scale out instead. The paper chart modal keeps its own order ticket and the corner summary.
+
+The ▦ menu is shaped like Bar Replay's Templates menu. On positions it lists the templates (pick one),
+the template's indicators with an on/off switch each, and the **On chart** switches (arrows, levels,
+order controls, volume); a change marks the template `*` and shows **Save**, which writes it back into
+the template - Bar Replay sees it too. "Save current as new…" and "Manage templates…" sit at the
+bottom. Run and trade charts get only the On chart switches (arrows, entry→exit line, levels or hover
+card, volume). Which template positions follow: the one picked here, else the one last applied in Bar
+Replay, else Bar Replay's current indicators ("from Bar Replay" in the menu). All of it is kept in
+localStorage (`tradeChart`), apart from Bar Replay's own state. Drawing, measure and chart settings
+live only in Bar Replay.
+
+The toolbar's **Live / Paused** toggle (remembered across pages) streams data into the chart without
+rebuilding it: scrolling or zooming out to the left edge loads the bars before the oldest one (a chunk
+of intraday history, or earlier sessions on a paper trade), and on paper/live positions the newest
+intraday bars are polled every 15s and merged in. The view stays put while bars arrive.
+Daily-and-up timeframes on the position pages already hold the whole history, so they don't page.

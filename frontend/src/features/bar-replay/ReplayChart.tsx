@@ -131,6 +131,20 @@ export type ReplayChartHandle = {
   captureScreenshot: () => Promise<Blob | null>
   /** Put the price scale back on autoscale, after a jump moved the bars out from under it. */
   autoscalePrice: () => void
+  /** Pan/zoom to bar times `from`..`to` without rebuilding the chart (a clicked trade). */
+  showTimeRange: (from: number, to: number) => void
+}
+
+/** Index of the first bar at or after `t`; bars are time-sorted (unix seconds or ISO days). */
+export function barIndexAt(bars: { time: unknown }[], t: number | string) {
+  let lo = 0
+  let hi = bars.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if ((bars[mid].time as number | string) < t) lo = mid + 1
+    else hi = mid
+  }
+  return lo
 }
 
 type ReplayChartProps = {
@@ -188,6 +202,10 @@ type ReplayChartProps = {
   onRemoveAlert?: (id: number) => void
   /** Right-click "Buy/Sell here": hands the side and price (null = market) to an order ticket. */
   onNewOrder?: (direction: 'long' | 'short', price: number | null) => void
+  /** Dashed entry-to-exit lines (TradingChart's trades). */
+  paths?: ChartPath[]
+  /** The bar under the crosshair, or null when the pointer leaves - for a host's hover card. */
+  onHoverTime?: (time: ReplayBar['time'] | null) => void
 }
 
 /** The framing a chart falls back to when nothing has been saved for it yet. */
@@ -221,6 +239,15 @@ export type ChartMarker = {
   text?: string
   /** Arrow size, 1 = lightweight-charts' default. */
   size?: number
+}
+
+/** A line between two (time, price) points - a trade's entry to its exit. Read-only, drawn in the
+ *  drawings layer so it follows pan and zoom; `time` matches a bar's own `time`. */
+export type ChartPath = {
+  id: string
+  from: { time: ReplayBar['time']; price: number }
+  to: { time: ReplayBar['time']; price: number }
+  color: string
 }
 
 /** A pinned price window on a pane's scale, as lightweight-charts reports it. */
@@ -473,6 +500,8 @@ const ReplayChart = forwardRef(function ReplayChart(
     onMoveAlert,
     onRemoveAlert,
     onNewOrder,
+    paths,
+    onHoverTime,
   }: ReplayChartProps,
   ref: React.Ref<ReplayChartHandle>,
 ) {
@@ -557,6 +586,20 @@ const ReplayChart = forwardRef(function ReplayChart(
   // re-rendered, and a fresh `bars` array re-ran setData over every candle and every indicator on
   // every frame of the drag.
   const viewRef = useRef(view)
+  // ...except when the host hands in a NEW view object (TradingChart opening another stock on a
+  // given window): picked up at the next rebuild, so the framing pass uses it. A host that passes
+  // one stable object (Bar Replay's initial view) never trips this.
+  const viewPropRef = useRef(view)
+  if (view !== viewPropRef.current) {
+    viewPropRef.current = view
+    viewRef.current = view
+  }
+  const barsRef = useRef(bars)
+  barsRef.current = bars
+  const onHoverTimeRef = useRef(onHoverTime)
+  onHoverTimeRef.current = onHoverTime
+  // The oldest bar's time as last drawn - when it moves earlier, history was prepended (see the data effect).
+  const firstTimeRef = useRef<unknown>(null)
   // Which oscillator type sits in each pane below the price pane, in order. Written by the
   // indicator effect, read by the height sampler - a ref so the sampler's interval doesn't have to
   // be torn down and restarted every time the indicator list changes.
@@ -576,6 +619,14 @@ const ReplayChart = forwardRef(function ReplayChart(
   // trade. `takeScreenshot` is lightweight-charts' own API (no html2canvas or similar needed);
   // canvas.toBlob is async, so this resolves a Blob (or null before the chart exists).
   useImperativeHandle(ref, () => ({
+    showTimeRange: (from, to) => {
+      const list = barsRef.current
+      if (!list.length) return
+      chartRef.current?.timeScale().setVisibleLogicalRange({
+        from: barIndexAt(list, from),
+        to: Math.min(barIndexAt(list, to), list.length - 1),
+      })
+    },
     captureScreenshot: () =>
       new Promise((resolve) => {
         const canvas = chartRef.current?.takeScreenshot()
@@ -660,11 +711,13 @@ const ReplayChart = forwardRef(function ReplayChart(
       if (time === hoverTimeRef.current) return
       hoverTimeRef.current = time
       setHoverTime(time)
+      onHoverTimeRef.current?.(time as ReplayBar['time'] | null)
     })
     indicatorSeriesRef.current = new Map()
     orderLinesRef.current = new Map()
     previewLinesRef.current = []
     hasFitRef.current = false
+    firstTimeRef.current = null
     restoredScalesRef.current = new Set()
     return () => {
       chart.remove()
@@ -1210,6 +1263,16 @@ const ReplayChart = forwardRef(function ReplayChart(
   useEffect(() => {
     const candles = candleSeriesRef.current
     if (!candles || bars.length === 0) return
+    // Older bars prepended (streaming history in as the user scrolls left): every logical index moves
+    // right by the number added, so the window is moved with them - otherwise the view jumps.
+    const prevFirst = firstTimeRef.current
+    const scale = chartRef.current?.timeScale()
+    const before =
+      hasFitRef.current && prevFirst != null && prevFirst !== bars[0].time
+        ? scale?.getVisibleLogicalRange()
+        : null
+    const added = before ? barIndexAt(bars, prevFirst as number) : 0
+    firstTimeRef.current = bars[0].time
     // b.time, not b.date: for daily timeframes the two are the same "YYYY-MM-DD" business day,
     // but intraday bars carry a unix timestamp there (b.date stays the calendar day, which is
     // what the date-jump pickers match on). See lib/replay.js.
@@ -1258,6 +1321,8 @@ const ReplayChart = forwardRef(function ReplayChart(
     // Attached after setData, so every marker lands on a bar that exists. The plugin replaces its
     // whole set on each call, which is what makes a range change an update rather than a leak.
     if (markers.length) createSeriesMarkers(candles, markers as never)
+    if (before && added > 0)
+      scale!.setVisibleLogicalRange({ from: before.from + added, to: before.to + added })
 
     if (!hasFitRef.current) {
       // Deferred a frame: with autoSize the chart measures its container asynchronously, so on a
@@ -1499,7 +1564,7 @@ const ReplayChart = forwardRef(function ReplayChart(
   // place. It re-reads coordinates ~60x/s instead of reacting to actual scale changes, and skips
   // React entirely so it costs a transform, not a render. If that ever shows up in a profile, swap
   // it for the chart's own subscribeVisibleLogicalRangeChange plus a ResizeObserver.
-  const hasDrawings = drawings.length > 0 || !!draft || !!measure
+  const hasDrawings = drawings.length > 0 || !!draft || !!measure || !!paths?.length
   useEffect(() => {
     if (orders.length === 0 && alerts.length === 0 && !hasDrawings) return
     let raf = 0
@@ -1637,6 +1702,22 @@ const ReplayChart = forwardRef(function ReplayChart(
         aria-hidden="true"
       >
         <title>Chart drawings</title>
+        {paths?.map((p) => (
+          <line
+            key={p.id}
+            data-shape="line"
+            data-a={`${barIndexAt(bars, p.from.time as number)},${p.from.price}`}
+            data-b={`${barIndexAt(bars, p.to.time as number)},${p.to.price}`}
+            stroke={p.color}
+            strokeWidth={1.5}
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+            x1={0}
+            y1={0}
+            x2={0}
+            y2={0}
+          />
+        ))}
         {drawings.map((d: Drawing) => (
           <DrawnShape key={d.id} drawing={d} selected={d.id === selectedId} />
         ))}

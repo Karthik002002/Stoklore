@@ -11,10 +11,13 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@/design-system'
 import UsageCommitGraph from '@/components/UsageCommitGraph'
 import { readStore, secondsOn, subscribeLive } from '@/lib/activityTime'
-import { formatDuration } from '@/lib/format'
+import { formatDuration, formatMinutes } from '@/lib/format'
 import { getActivitySummary, type ActivitySummary } from '@/services/api'
 
 // Profile is a single instance mounted once in App - same "dispatch a window event, distant
@@ -27,19 +30,30 @@ export function openProfile() {
   window.dispatchEvent(new CustomEvent(OPEN_EVENT))
 }
 
-/** Today's time against the daily goal; full (and green) once the goal is met. */
-function GoalRing({ seconds, goalSeconds, size }: { seconds: number; goalSeconds: number; size: number }) {
+/** Today's time against the daily goal; full (and green) once the goal is met. `compact` is the
+ *  popover's smaller ring, where the time sits in a smaller type so "1h 05m" still fits. */
+function GoalRing({
+  seconds,
+  goalSeconds,
+  size,
+  compact,
+}: {
+  seconds: number
+  goalSeconds: number
+  size: number
+  compact?: boolean
+}) {
   const pct = goalSeconds > 0 ? Math.min(100, (seconds / goalSeconds) * 100) : 0
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <svg viewBox="0 0 100 100" className="size-full -rotate-90" aria-hidden>
-        <circle cx="50" cy="50" r="45" fill="none" strokeWidth="9" className="stroke-muted" />
+        <circle cx="50" cy="50" r="45" fill="none" strokeWidth={compact ? 10 : 9} className="stroke-muted" />
         <circle
           cx="50"
           cy="50"
           r="45"
           fill="none"
-          strokeWidth="9"
+          strokeWidth={compact ? 10 : 9}
           strokeLinecap="round"
           pathLength={100}
           strokeDasharray={`${pct} 100`}
@@ -47,18 +61,74 @@ function GoalRing({ seconds, goalSeconds, size }: { seconds: number; goalSeconds
         />
       </svg>
       <div className="absolute inset-0 grid place-content-center text-center">
-        <span className="font-mono text-lg font-semibold tracking-tight tabular-nums">{formatDuration(seconds)}</span>
-        <span className="text-[11px] text-muted-foreground">of {Math.round(goalSeconds / 60)}m today</span>
+        <span
+          className={cn(
+            'font-mono font-semibold tracking-tight whitespace-nowrap tabular-nums',
+            compact ? 'text-[12.5px] leading-tight' : 'text-lg',
+          )}
+        >
+          {formatDuration(seconds)}
+        </span>
+        <span className={cn('text-muted-foreground', compact ? 'text-[9.5px] leading-tight' : 'text-[11px]')}>
+          of {formatMinutes(goalSeconds / 60)}
+          {compact ? '' : ' today'}
+        </span>
       </div>
     </div>
   )
 }
 
-function Stat({ value, label, className }: { value: string; label: string; className?: string }) {
+/** The last seven days as bars against a dashed goal line - which days fell short, at a glance.
+ *  The newest bar is today (accent until the goal is met). Hover a bar for its time. */
+function WeekBars({ days, goalSeconds, avgSeconds }: { days: { date: string; seconds_active: number }[]; goalSeconds: number; avgSeconds: number }) {
+  const week = days.slice(-7)
+  const top = Math.max(goalSeconds * 1.25, ...week.map((d) => d.seconds_active), 1)
+  const dayName = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2)
   return (
-    <div className={cn('rounded-lg border bg-card px-3 py-2', className)}>
-      <div className="font-mono text-lg font-semibold tracking-tight tabular-nums">{value}</div>
-      <div className="text-[11.5px] text-muted-foreground">{label}</div>
+    <div className="min-w-0 flex-1">
+      <div className="mb-1.5 flex justify-between text-[11px] text-muted-foreground">
+        <span>Last 7 days</span>
+        <span>
+          avg <b className="font-mono font-semibold text-foreground tabular-nums">{formatDuration(avgSeconds)}</b>
+        </span>
+      </div>
+      <div className="relative flex h-14 items-end gap-1.5">
+        <span
+          className="pointer-events-none absolute inset-x-0 border-t border-dashed border-muted-foreground/50"
+          style={{ bottom: `${(goalSeconds / top) * 100}%` }}
+          aria-hidden
+        />
+        {week.map((d, i) => {
+          const today = i === week.length - 1
+          const met = d.seconds_active >= goalSeconds
+          return (
+            <Tooltip key={d.date}>
+              <TooltipTrigger
+                render={<div className="flex h-full flex-1 items-end" />}
+                aria-label={`${dayName(d.date)}: ${d.seconds_active ? formatDuration(d.seconds_active) : 'no time'}`}
+              >
+                <i
+                  className={cn(
+                    'block w-full rounded-t-[3px] rounded-b-[1px]',
+                    met ? 'bg-up' : today ? 'bg-accent' : 'bg-[color-mix(in_srgb,var(--accent)_40%,var(--muted))]',
+                  )}
+                  style={{ height: `${Math.max(4, (d.seconds_active / top) * 100)}%` }}
+                />
+              </TooltipTrigger>
+              <TooltipContent>
+                {dayName(d.date)} · {d.seconds_active ? formatDuration(d.seconds_active) : 'no time'}
+              </TooltipContent>
+            </Tooltip>
+          )
+        })}
+      </div>
+      <div className="mt-1 flex gap-1.5">
+        {week.map((d) => (
+          <small key={d.date} className="flex-1 text-center text-[9.5px] text-muted-foreground">
+            {dayName(d.date)}
+          </small>
+        ))}
+      </div>
     </div>
   )
 }
@@ -234,13 +304,17 @@ export default function Profile() {
             <p className="px-4 py-6 text-xs text-muted-foreground">Loading…</p>
           ) : (
             <>
-              <div className="flex items-center gap-4 px-4 py-3">
-                <GoalRing seconds={todaySeconds} goalSeconds={goalSeconds} size={96} />
-                <div className="grid flex-1 grid-cols-2 gap-1.5">
-                  <Stat value={`${summary.current_streak}d`} label="Streak" />
-                  <Stat value={`${summary.best_streak}d`} label="Best" />
-                  <Stat value={formatDuration(summary.avg_seconds_7d)} label="7-day average / day" className="col-span-2" />
-                </div>
+              <div className="flex items-center gap-4 px-4 pt-3 pb-1.5">
+                <GoalRing seconds={todaySeconds} goalSeconds={goalSeconds} size={76} compact />
+                <WeekBars days={days} goalSeconds={goalSeconds} avgSeconds={summary.avg_seconds_7d} />
+              </div>
+              <div className="flex gap-3.5 px-4 pb-2 text-xs text-muted-foreground">
+                <span>
+                  Streak <b className="font-mono font-semibold text-foreground tabular-nums">{summary.current_streak}d</b>
+                </span>
+                <span>
+                  Best <b className="font-mono font-semibold text-foreground tabular-nums">{summary.best_streak}d</b>
+                </span>
               </div>
               <div className="px-4 pb-1">
                 <Nudge s={summary} />

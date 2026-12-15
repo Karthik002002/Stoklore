@@ -522,6 +522,9 @@ class EngineBacktestRequest(BaseModel):
     sizing: Sizing = Sizing()
     label: str | None = None
     range: BarRange = BarRange()
+    # the engine's --trade-from (IST-shifted epoch seconds): earlier bars only warm the indicators.
+    # Autopilot's shadow backtest uses it to trade one day on bars that start a week earlier.
+    trade_from: int | None = None
 
 
 class EngineSweepRequest(BaseModel):

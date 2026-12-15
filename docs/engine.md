@@ -50,6 +50,12 @@ Check an engine against it before pointing Stoklore at it:
     (% from entry), `trail_atr` (x ATR back from the best close); and `reentry` (0 waits for the next
     crossover after a stop, 1 re-enters while trend and RSI still agree). All of them sweep and
     auto-tune like any other param, e.g. `atr_stop=0,1.5,2,3` or `reentry=0,1`.
+    `pullback_long` (long only, built for [Autopilot](autopilot.md)): buys a green close back above
+    the `fast` EMA after the bar touched it (within `touch_pct`), while `fast` > `slow` and RSI ≥
+    `rsi_lo`; exits at `atr_stop` × ATR below or `target_r` × that risk above; `per_day` entries per
+    stock, `max_open` positions, none after `last_entry` (HHMM); `risk_rs` > 0 sizes to that ₹ risk.
+    A backtest request may carry `trade_from` (epoch seconds, IST-shifted) - passed as
+    `--trade-from`, so earlier bars only warm up; Autopilot's evening run uses it.
   - **History** picks the stretch of bars a run uses, for backtests, sweeps and Auto-tune alike:
     **All available** (the default here), **Last N years** (counted back from today; `0.5` is six
     months), or a **Date range** (either end may be left open; an end after today is today).
@@ -124,6 +130,16 @@ Check an engine against it before pointing Stoklore at it:
 - **Executions on candles:** the run's own bars with every fill marked — ▲ for a buy, ▼ for a sell,
   and each exit arrow green when that trade made money, red when it didn't. One tab per symbol when
   a run traded several.
+
+  It's the slim chart (`TradingChart` in run mode, wrapping Bar Replay's `ReplayChart`): crosshair with
+  the OHLCV legend, a dashed entry→exit line per trade (green won, red lost), and a card with the
+  trade's entry, exit, qty, hold and return when you hover a bar inside it. **‹ n / N ›** steps through
+  the symbol's trades and pans to each; so does the row of trade chips under the chart (time in→out and
+  P&L, the picked one outlined), and clicking a trade in the log. The ▦ Chart menu
+  switches arrows, lines, the hover card and volume on or off. No indicators or drawing - that's Bar
+  Replay's job. It's read-only: nothing on it places an order.
+  With **Live** on, scrolling left past the run's first bar loads the stock's earlier history, and a
+  paper/live session's chart also picks up new bars as they arrive.
 
   The candles come from the same source the backtest ran on (`minute_data`, at the run's interval),
   so an arrow sits on the exact bar that filled rather than on a resampled approximation of it —
@@ -296,6 +312,18 @@ report supports:
   trades per month, average and median hold, and cost drag. % figures are on the Compound capital
   for a sized run. A fixed-qty run has no capital, so they're on the most notional it ever had open
   at once, which is the money it actually needed.
+
+  The block has six views, picked with the switch above it (the choice is remembered):
+  **Overview** (net P&L, a one-line verdict, win rate / profit factor / max drawdown / trades and
+  the equity curve, then the rest grouped as Return, Risk, Trades and Activity), **Scorecard** (8
+  key figures, each on a red-to-green band), **Grades** (an A–F per figure plus an overall grade),
+  **Checklist** (pass/fail per figure against a bar), **Radar** (all 8 figures on one shape against
+  a dashed "good" ring) and **All figures** (every metric as tiles). The bad/good cut-offs are rough
+  intraday rules of thumb; each card says what its figure measures. Under 30 trades the run is
+  tagged *small sample*: Sharpe, SQN and the other ratios that need a sample show "—" instead of
+  a score, and no overall grade is given.
+- **Header**: the run's label as the title, strategy · interval · stocks, every param as a chip
+  (sweep-varied ones outlined), Re-run / Re-run & edit / Export / PDF, and Delete in the ⋯ menu.
 - **Equity, drawdown and consistency**: equity, an under-water chart (% below the peak), daily
   P&L and a rolling 63-session Sharpe.
 - **Monthly returns** heatmap with yearly totals, and the **worst drawdowns** with peak, trough,

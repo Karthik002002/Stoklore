@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import type { UTCTimestamp } from 'lightweight-charts'
-import { ArrowLeftIcon, CopyIcon, PencilIcon, PlayIcon, PrinterIcon, Trash2Icon } from 'lucide-react'
+import { ArrowLeftIcon, CopyIcon, EllipsisIcon, PencilIcon, PlayIcon, PrinterIcon, Trash2Icon } from 'lucide-react'
 import { toast } from 'sonner'
 import SeriesChart from '@/components/charts/SeriesChart'
 import { seriesColor } from '@/components/charts/colors'
@@ -14,6 +14,10 @@ import type { Dataset } from '@/components/charts/colors'
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Select,
   SelectContent,
@@ -53,6 +57,7 @@ import {
   pnlClass,
   runName,
 } from './engineUi'
+import { MIN_TRADES, RunSummary } from './EngineRunSummary'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const PAGE = 100
@@ -667,7 +672,7 @@ export default function EngineRunPage() {
         {back}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 className="text-lg font-medium">{runName(run)}</h1>
+            <h1 className="text-lg font-semibold">{run.source === 'backtest' ? (run.label ?? run.strategy) : runName(run)}</h1>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <Badge
                 variant={
@@ -677,6 +682,11 @@ export default function EngineRunPage() {
                 {run.source}
               </Badge>
               {run.halted && <Badge variant="destructive">halted</Badge>}
+              {s.trades < MIN_TRADES && (
+                <Badge variant="outline" className="border-warning/40 text-warning" title={`Under ${MIN_TRADES} trades - ratios are mostly luck`}>
+                  small sample
+                </Badge>
+              )}
               {sized && (
                 <Badge>
                   {run.sizing!.mode === 'all_in' ? 'All-in' : 'Scale qty'} · {inr(run.sizing!.capital)}
@@ -688,11 +698,24 @@ export default function EngineRunPage() {
                 </Link>
               )}
               <span>
-                {run.strategy} · {run.interval} · {run.symbols.join(', ')} ·{' '}
-                {Object.entries(run.params)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(' ')}
+                <span className="font-medium text-foreground">{run.strategy}</span> · {run.interval} ·{' '}
+                {run.symbols.join(' · ')}
               </span>
+            </div>
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {Object.entries(run.params).map(([k, v]) => (
+                <span
+                  key={k}
+                  className={cn(
+                    'inline-flex h-5 items-center gap-1 rounded border border-border bg-card px-1.5 text-[11px] text-muted-foreground',
+                    run.varied?.includes(k) && 'border-primary/50',
+                  )}
+                  title={run.varied?.includes(k) ? 'varied in this sweep' : undefined}
+                >
+                  {k}
+                  <b className="font-medium tabular-nums text-foreground">{k === 'cost_bps' ? `${v} bps` : String(v)}</b>
+                </span>
+              ))}
             </div>
             <p className="text-xs text-muted-foreground">
               {istTime(s.from)} → {istTime(s.to)} IST · created {formatDateTime(run.created)}
@@ -737,9 +760,16 @@ export default function EngineRunPage() {
             <Button size="sm" variant="outline" onClick={() => window.print()}>
               <PrinterIcon /> PDF
             </Button>
-            <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              <Trash2Icon /> Delete
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}>
+                <EllipsisIcon />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                  <Trash2Icon /> Delete run
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </div>
@@ -748,7 +778,7 @@ export default function EngineRunPage() {
         title="Performance"
         hint={`% figures on ${inr(a.capital)} - ${a.capitalBasis === 'compound' ? 'the Compound capital' : 'the most notional this run had open at once'}`}
       >
-        <MetricsGrid run={run} a={a} />
+        <RunSummary run={run} a={a} all={<MetricsGrid run={run} a={a} />} />
       </Section>
 
       <Section title="Equity, drawdown and consistency">

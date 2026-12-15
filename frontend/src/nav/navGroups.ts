@@ -14,6 +14,7 @@ import {
   IconRobot,
   IconShieldHalf,
   IconSitemap,
+  IconSteeringWheel,
   IconLayoutDashboard,
   IconLayoutGrid,
   IconNews,
@@ -90,10 +91,11 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: 'Automate',
-    hint: 'Algo engine, workflows and AI',
+    hint: 'Algo engine, Autopilot, workflows and AI',
     icon: IconCpu,
     items: [
       { to: '/engine', icon: IconCpu, label: 'Algo engine' },
+      { to: '/autopilot', icon: IconSteeringWheel, label: 'Autopilot' },
       { to: '/workflows', icon: IconSitemap, label: 'Workflows' },
       { to: '/agent', icon: IconRobot, label: 'Agent' },
       { to: '/dashboards', icon: IconLayoutGrid, label: 'Dashboards' },

@@ -7,7 +7,8 @@ is asserted by tests/autopilot.selfcheck.py.
 
 One Autopilot is a config (see `defaults`):
   source      where the day's stocks come from: "screen" (a screener.in screen URL, re-run each
-              morning) or "watchlist" (one of the app's own watchlists, read each morning)
+              morning) or "watchlist" (any of the app's own watchlists plus hand-picked symbols,
+              read each morning)
   universe    how many to keep, how to rank when there are more, liquidity and price floors
   strategy    an engine strategy, its params, bar size and cost
   risk        capital, positions a day, the day's loss limit, auto-pause drawdown
@@ -23,6 +24,7 @@ EVENING = ("collect", "backtest", "summary")
 MODES = ("backtest", "paper", "live")
 RANKS = ("screen", "turnover")  # "screen" = the source's own order (the screen's, or the watchlist's)
 SOURCES = ("screen", "watchlist")
+SYMBOL = re.compile(r"[A-Z0-9][A-Z0-9&_-]{0,19}")
 NOTIFY = ("summary", "failures", "off")
 INTERVALS = ("1m", "5m", "15m", "1H")
 
@@ -41,7 +43,8 @@ def defaults():
         "name": "",
         "source": "screen",
         "screen_url": "",
-        "watchlist": "",
+        "watchlists": [],
+        "symbols": [],
         "universe": {"max": 20, "rank": "screen", "min_turnover_cr": 5.0, "price_min": 50.0, "price_max": 5000.0},
         "strategy": "pullback_long",
         "interval": "5m",
@@ -69,6 +72,9 @@ def validate(cfg):
     """A complete, checked config from what the user sent (missing keys take defaults). Raises
     ValueError naming the first problem - the form shows it as is."""
     base = defaults()
+    cfg = dict(cfg)
+    if cfg.get("watchlist") and not cfg.get("watchlists"):  # a config saved when it was one list
+        cfg["watchlists"] = [cfg["watchlist"]]
     out = {**base, **{k: v for k, v in cfg.items() if k in base}}
     for key in ("universe", "risk", "schedule", "notify"):
         out[key] = {**base[key], **(cfg.get(key) or {})}
@@ -79,8 +85,13 @@ def validate(cfg):
         raise ValueError(f"source must be one of {SOURCES}")
     if out["source"] == "screen" and not out["screen_url"]:
         raise ValueError("paste a screener.in screen URL")
-    if out["source"] == "watchlist" and not (out["watchlist"] or "").strip():
-        raise ValueError("pick a watchlist")
+    out["watchlists"] = list(dict.fromkeys(str(n).strip() for n in out["watchlists"] or [] if str(n).strip()))
+    out["symbols"] = list(dict.fromkeys(str(s).strip().upper() for s in out["symbols"] or [] if str(s).strip()))
+    bad = [s for s in out["symbols"] if not SYMBOL.fullmatch(s)]
+    if bad:
+        raise ValueError(f"not an NSE symbol: {', '.join(bad[:5])}")
+    if out["source"] == "watchlist" and not (out["watchlists"] or out["symbols"]):
+        raise ValueError("pick a watchlist or add some stocks")
     u, r, s = out["universe"], out["risk"], out["schedule"]
     u["max"] = int(u["max"])
     if not 1 <= u["max"] <= 50:
@@ -114,12 +125,21 @@ def validate(cfg):
     return out
 
 
+def merge_lists(lists, symbols):
+    """One candidate list from several watchlists ([(name, [symbols])], in the order picked) and
+    hand-picked symbols: the lists' order first, then the extra symbols, each stock once."""
+    seen = dict.fromkeys(s for _, syms in lists for s in syms)
+    seen.update(dict.fromkeys(symbols))
+    return list(seen)
+
+
 def diff(old, new):
     """What changed between two configs, as short phrases for the config history."""
     out = []
-    for key in ("name", "source", "screen_url", "watchlist", "strategy", "interval", "cost_bps", "mode"):
+    show = lambda v: ", ".join(v) or "—" if isinstance(v, list) else v  # noqa: E731
+    for key in ("name", "source", "screen_url", "watchlists", "symbols", "strategy", "interval", "cost_bps", "mode"):
         if old.get(key) != new.get(key):
-            out.append(f"{key.replace('_', ' ')} {old.get(key)} → {new.get(key)}")
+            out.append(f"{key.replace('_', ' ')} {show(old.get(key))} → {show(new.get(key))}")
     for group in ("universe", "risk", "schedule", "notify", "params"):
         a, b = old.get(group) or {}, new.get(group) or {}
         for k in sorted(set(a) | set(b)):
@@ -249,6 +269,65 @@ def day_numbers(report):
     }
 
 
+def no_bars(day, symbols, run):
+    """The day's stocks the shadow backtest had no bars for on the day itself, so they couldn't trade.
+    `run` is the engine run's {coverage: {symbol: {to}}, skipped} - a cache that didn't top up ends on
+    an earlier day, and the run still says "ok"."""
+    if not run:
+        return []
+    cover = run.get("coverage") or {}
+    return [s for s in symbols if (cover.get(s) or {}).get("to", "") < day.isoformat()]
+
+
+FAILED_TITLE = {
+    "pick": "No stocks were picked",
+    "check": "No stock passed the filters",
+    "handover": "The list never reached the engine",
+    "collect": "The engine's report never arrived",
+    "backtest": "The backtest failed",
+    "summary": "The summary failed",
+}
+
+
+def day_alerts(steps, symbols, missing):
+    """What went wrong on a day, most serious first: [{kind, step, title, detail}]. Beyond failed
+    steps this catches the quiet ones - a step that says "ok" or "skipped" while a stock had no bars,
+    the summary never reached Telegram, or the engine never got its list."""
+    out = []
+    for step in STEPS:
+        st = (steps or {}).get(step) or {}
+        note = st.get("note") or ""
+        # "backtest only" and "no stocks" are a skip working as intended; these two are not
+        late = step == "handover" and st.get("status") == "skipped" and note.startswith(("too late", "no VM"))
+        if st.get("status") == "failed" or late:
+            out.append({"kind": "failed", "step": step, "title": FAILED_TITLE[step], "detail": note})
+    if missing:
+        tested = len(symbols) - len(missing)
+        names = ", ".join(missing[:4]) + (f" and {len(missing) - 4} more" if len(missing) > 4 else "")
+        out.append({"kind": "bars", "step": "backtest", "title": f"{names} could not trade",
+                    "detail": f"No bars for the day when the backtest ran, so only {tested} of {len(symbols)} stocks were tested."})
+    note = ((steps or {}).get("summary") or {}).get("note") or ""
+    if note.startswith("Telegram: "):
+        out.append({"kind": "telegram", "step": "summary", "title": "The summary was not sent", "detail": note[len("Telegram: "):]})
+    return out
+
+
+def by_config(days):
+    """{config id: {days, net, avg}} - what each saved version of the config made, over the days it
+    picked the stocks for."""
+    out = {}
+    for d in days:
+        nums = d.get("paper") or d.get("backtest")
+        if nums and d.get("config_id"):
+            c = out.setdefault(d["config_id"], {"days": 0, "net": 0.0})
+            c["days"] += 1
+            c["net"] += nums["net"]
+    for c in out.values():
+        c["net"] = round(c["net"], 2)
+        c["avg"] = round(c["net"] / c["days"], 2)
+    return out
+
+
 def summary_line(day, nums, reg, source):
     """The one sentence a summary opens with (and the Telegram message's first line)."""
     head = f"{day:%a %d %b}: "
@@ -283,8 +362,14 @@ def review(days):
     for d in days:
         nums = d.get("paper") or d.get("backtest")
         if nums:
-            rows.append({"day": d["day"], "n": nums, "regime": d.get("regime") or {}})
-    out = {"days": len(rows), "net": round(sum(r["n"]["net"] for r in rows), 2),
+            rows.append({"day": d["day"], "n": nums, "regime": d.get("regime") or {}, "config_id": d.get("config_id")})
+    def win_rate(part):
+        trades = sum(r["n"]["trades"] for r in part)
+        return round(sum(r["n"]["wins"] for r in part) / trades * 100, 1) if trades else None
+
+    out = {"trades": sum(r["n"]["trades"] for r in rows), "wins": sum(r["n"]["wins"] for r in rows),
+           "recent_win_rate": win_rate(rows[-10:]), "earlier_win_rate": win_rate(rows[:-10]),
+           "days": len(rows), "net": round(sum(r["n"]["net"] for r in rows), 2),
            "green": sum(1 for r in rows if r["n"]["net"] > 0), "grid": {}, "weekday": {}, "rolling": [],
            "drawdown": 0.0, "peak": 0.0}
     for r in rows:
@@ -309,10 +394,8 @@ def review(days):
         equity += r["n"]["net"]
         peak = max(peak, equity)
         worst = min(worst, equity - peak)
-        window = rows[max(0, i - 19): i + 1]
-        trades = sum(x["n"]["trades"] for x in window)
-        out["rolling"].append({"day": str(r["day"]), "equity": round(equity, 2),
-                               "win_rate": round(sum(x["n"]["wins"] for x in window) / trades * 100, 1) if trades else None})
+        out["rolling"].append({"day": str(r["day"]), "equity": round(equity, 2), "config_id": r["config_id"],
+                               "win_rate": win_rate(rows[max(0, i - 19): i + 1])})
     out["drawdown"] = round(-worst, 2)
     out["current_drawdown"] = round(peak - equity, 2)
     graded = [(k, g) for k, g in out["grid"].items() if g["days"] >= 3]

@@ -129,7 +129,8 @@ Check an engine against it before pointing Stoklore at it:
   chart (below), and the latest 300 trades. Paper/live runs refresh every minute while open.
 - **Executions on candles:** the run's own bars with every fill marked — ▲ for a buy, ▼ for a sell,
   and each exit arrow green when that trade made money, red when it didn't. One tab per symbol when
-  a run traded several.
+  a run traded several. It opens on a stock that traded; a stock with no bars
+  for the run's dates says so instead of drawing an empty chart.
 
   It's the slim chart (`TradingChart` in run mode, wrapping Bar Replay's `ReplayChart`): crosshair with
   the OHLCV legend, a dashed entry→exit line per trade (green won, red lost), and a card with the

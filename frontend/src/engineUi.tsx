@@ -239,7 +239,8 @@ export function DailyBars({ daily }: { daily: [number, number][] }) {
  *  at: you can see what the strategy saw. */
 export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrade | null }) {
   const COLORS = useChartColors()
-  const [symbol, setSymbol] = useState(run.symbols[0] ?? '')
+  // open on a stock that traded: the first in the list may have nothing to show
+  const [symbol, setSymbol] = useState(run.trades[0]?.[0] ?? run.symbols[0] ?? '')
   // the run's own dates: a backtest on an old range would otherwise get today's newest bars, and
   // its arrows would land on candles that were never loaded
   const period = {
@@ -414,6 +415,14 @@ export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrad
       bars={rows}
       symbol={symbol}
       mode="run"
+      placeholder={
+        rows.length === 0 ? (
+          <p className="flex h-full items-center justify-center px-4 text-center text-sm text-muted-foreground">
+            No {run.interval} bars for {symbol}{' '}
+            {period.start === period.end ? `on ${period.start}` : `from ${period.start} to ${period.end}`}.
+          </p>
+        ) : undefined
+      }
       markers={markers as ChartMarker[]}
       paths={paths}
       hoverCard={hoverCard}

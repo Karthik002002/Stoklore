@@ -32,7 +32,9 @@ import {
   TableHeader,
   TableRow,
   Textarea,
+  buttonVariants,
 } from '@/design-system'
+import { shortDay } from '@/autopilot/parts'
 import { excursions, histogram, istTime, pinnedRange, runAnalytics, runSheets, tradeCost } from '@/lib/engine'
 import type { RunAnalytics, RunBucket, RunTrade } from '@/lib/engine'
 import { fmt, formatDateTime, inr } from '@/lib/format'
@@ -633,14 +635,36 @@ export default function EngineRunPage() {
     onError: (e) => toast.error(e.message),
   })
 
+  // One back arrow only: an Autopilot run goes back to its day, and Algo engine becomes a plain link
+  // beside it. Any other run goes back to Algo engine.
+  const ap = run?.autopilot
+  const navButton = cn(
+    buttonVariants({ size: 'sm', variant: 'ghost' }),
+    'transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-colors motion-reduce:active:scale-100',
+  )
   const back = (
-    <Link
-      to="/engine"
-      search={{ tab: 'backtest', run: runId }}
-      className="no-print inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeftIcon className="size-4" /> Algo engine
-    </Link>
+    <nav aria-label="Back" className="no-print -ml-2 flex min-w-0 items-center gap-1">
+      {ap && (
+        <>
+          <Link
+            to="/autopilot/$autopilotId"
+            params={{ autopilotId: String(ap.id) }}
+            search={{ tab: 'today', day: ap.day }}
+            className={cn(navButton, 'min-w-0 shrink')}
+            title={`Back to ${ap.name} on Autopilot`}
+          >
+            <ArrowLeftIcon />
+            <span className="truncate text-foreground">{ap.name}</span>
+            <span className="shrink-0 tabular-nums">{shortDay(ap.day)}</span>
+          </Link>
+          <span aria-hidden className="h-3.5 w-px shrink-0 bg-border" />
+        </>
+      )}
+      <Link to="/engine" search={{ tab: 'backtest', run: runId }} className={navButton}>
+        {!ap && <ArrowLeftIcon />}
+        Algo engine
+      </Link>
+    </nav>
   )
   if (error)
     return (
@@ -652,7 +676,8 @@ export default function EngineRunPage() {
   if (!run || !a)
     return (
       <div className="space-y-4">
-        {back}
+        {/* holds the back row's height: which link goes first isn't known until the run loads */}
+        <div className="h-6" />
         <Spinner className="size-4" />
       </div>
     )

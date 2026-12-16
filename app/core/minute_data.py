@@ -46,9 +46,17 @@ HF_GLOB = "hf://datasets/xxparthparekhxx/indian-stock-market-minute-data/minute/
 # on the same price basis as the minutes. It is what 1D bars use before the minutes begin.
 HF_DAY = "hf://datasets/xxparthparekhxx/indian-stock-market-minute-data/day/*.parquet"
 
-# A remote extract takes seconds, and DuckDB draws a progress bar for anything that slow - thousands
-# of lines of it in the server log. Off for the module's default connection.
-duckdb.execute("SET enable_progress_bar = false")
+
+def _query(sql, params=None):
+    """Runs one statement on its own cursor. Never `duckdb.execute`: that is one connection shared by
+    every request thread, and a second query replaces the first one's unread result - a stock then
+    came back empty, failed, or with another stock's candles."""
+    con = duckdb.cursor()
+    # a remote extract takes seconds, and DuckDB draws a progress bar for anything that slow -
+    # thousands of lines of it in the server log (the setting is per cursor)
+    con.execute("SET enable_progress_bar = false")
+    return con.execute(sql, params)
+
 
 CACHE_DIR = Path(os.environ.get("MINUTE_DATA_DIR", "local_data/minute"))
 
@@ -154,7 +162,7 @@ def _extract(symbol):
     path = _cache_path(symbol)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".partial")
-    duckdb.execute(
+    _query(
         f"""
         COPY (
             SELECT (timestamp AT TIME ZONE 'Asia/Kolkata') AS ts, open, high, low, close, volume
@@ -178,7 +186,7 @@ def _extract_day(symbol):
     path = _dataset_day_path(symbol)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".partial")
-    duckdb.execute(
+    _query(
         f"""
         COPY (
             SELECT (timestamp AT TIME ZONE 'Asia/Kolkata')::DATE AS date, open::DOUBLE AS open,
@@ -281,7 +289,7 @@ def _read_daily(symbol, path=None):
         return []
     # one bar a date: the dataset's daily split repeats 2015-12-31 (same row in two year shards),
     # and a repeated time breaks every chart that draws it
-    rows = duckdb.execute(
+    rows = _query(
         f"""SELECT DISTINCT ON (date) strftime(date, '%Y-%m-%d'), open, high, low, close, volume
             FROM read_parquet('{path}') ORDER BY date"""
     ).fetchall()
@@ -475,7 +483,7 @@ def missing_sessions(symbol, days, start=None, end=None):
 def _top_up(symbol, path):
     """Appends every 1m bar newer than the cache's last one. Touches the file either way, so a
     symbol neither feed has is asked once per TOPUP_EVERY, not on every request."""
-    last = duckdb.execute(f"SELECT max(ts) FROM read_parquet('{path}')").fetchone()[0]
+    last = _query(f"SELECT max(ts) FROM read_parquet('{path}')").fetchone()[0]
     rows = [r for r in _recent_rows(symbol) if last is None or r[0] > last]
     if rows:
         con = duckdb.connect()
@@ -518,7 +526,7 @@ def range_bounds(mode="all", years=None, start=None, end=None, today=None):
 def _resample(path, interval, limit=MAX_BARS, start=None, end=None):
     # The LIMIT is on a DESC sort so it keeps the *newest* MAX_BARS buckets, then the outer query
     # flips them back to the oldest-first order every consumer expects.
-    rows = duckdb.execute(
+    rows = _query(
         f"""
         SELECT date, time, open, high, low, close, volume FROM (
             SELECT strftime(bucket, '%Y-%m-%d') AS date,
@@ -607,7 +615,7 @@ def get_minute_bars(symbol, interval, limit=MAX_BARS, start=None, end=None):
     bars = _resample(path, interval, limit, start, end)
     if bars:
         return {"bars": back_adjust(bars, events), "source": "dataset", **adjusted}
-    if duckdb.execute(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]:
+    if _query(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]:
         return {"bars": [], "source": "dataset"}  # the stock is covered, just not in this range
 
     # Empty cache entry = the dataset has no such symbol (delisted, an index it doesn't carry, a
@@ -714,13 +722,24 @@ if __name__ == "__main__":
 
     with tempfile.TemporaryDirectory() as tmp:
         dup = Path(tmp) / "dup.parquet"
-        duckdb.execute(
+        _query(
             f"""COPY (SELECT * FROM (VALUES (DATE '2015-12-31', 1.0, 2.0, 0.5, 1.5, 10),
                                             (DATE '2015-12-31', 1.0, 2.0, 0.5, 1.5, 10),
                                             (DATE '2016-01-01', 1.5, 2.0, 1.0, 1.8, 10))
                      t(date, open, high, low, close, volume)) TO '{dup}' (FORMAT parquet)"""
         )
         assert [b["date"] for b in _read_daily("X", dup)] == ["2015-12-31", "2016-01-01"]
+        # parallel reads each get their own file's bars (the shared connection used to swap them)
+        from concurrent.futures import ThreadPoolExecutor
+
+        files = {}
+        for n in range(4):
+            files[n] = Path(tmp) / f"m{n}.parquet"
+            _query(f"""COPY (SELECT TIMESTAMP '2025-01-06 09:15:00' + INTERVAL (i) MINUTE AS ts, {n}.0 AS open, {n}.0 AS high,
+                              {n}.0 AS low, {n}.0 AS close, 1 AS volume FROM range(300) t(i)) TO '{files[n]}' (FORMAT parquet)""")
+        with ThreadPoolExecutor(8) as pool:
+            got = list(pool.map(lambda i: (i % 4, _resample(files[i % 4], "5m")), range(400)))
+        assert all(len(b) == 60 and {x["close"] for x in b} == {float(n)} for n, b in got), "parallel reads got swapped"
     # a bad print: close agrees, open 36% off -> the official bar; same basis, small noise -> kept
     tick = {**day("2025-01-09", 100), "open": 64.0, "time": 7}
     got, _, fixed = fill_days([day("2025-01-08", 100.3), tick], feed)

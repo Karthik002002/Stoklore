@@ -2296,6 +2296,8 @@ export type EngineRun = EngineRunRow & {
   daily: [number, number][]
   by_symbol: Record<string, { pnl: number; trades: number }>
   trades: EngineTrade[]
+  /** the Autopilot day this run belongs to */
+  autopilot?: { id: number; name: string; day: string } | null
 }
 
 export type EngineSettings = {
@@ -2968,10 +2970,15 @@ export type AutopilotMode = 'backtest' | 'paper' | 'live'
 
 export type AutopilotConfig = {
   name: string
-  /** where the day's stocks come from: a screener.in screen, or one of the app's watchlists */
+  /** where the day's stocks come from: a screener.in screen, or watchlists plus hand-picked stocks */
   source: 'screen' | 'watchlist'
   screen_url: string
-  watchlist: string
+  /** any number of the app's watchlists, merged in this order */
+  watchlists: string[]
+  /** hand-picked NSE symbols, added after the lists */
+  symbols: string[]
+  /** a config saved when the source was one list; read as `watchlists: [watchlist]` */
+  watchlist?: string
   universe: { max: number; rank: 'screen' | 'turnover'; min_turnover_cr: number; price_min: number; price_max: number }
   strategy: string
   interval: string
@@ -3014,6 +3021,9 @@ export type AutopilotRegime = {
   vix: number | null
 }
 
+/** Something that went wrong on a day, including steps that said "ok" or "skipped" (app/core/autopilot.py day_alerts). */
+export type AutopilotAlert = { kind: 'failed' | 'bars' | 'telegram'; step: AutopilotStepName; title: string; detail: string }
+
 export type AutopilotDay = {
   autopilot_id: number
   day: string
@@ -3028,6 +3038,9 @@ export type AutopilotDay = {
   paper_report: string | null
   regime: AutopilotRegime | null
   summary: string | null
+  /** picked stocks the backtest had no bars for that day */
+  no_bars: string[]
+  alerts: AutopilotAlert[]
 }
 
 export type Autopilot = {
@@ -3040,16 +3053,22 @@ export type Autopilot = {
   next: { pick: string; summary: string }
   running: ('morning' | 'evening')[]
   last_day: AutopilotDay | null
+  paper_days: number
   spark: { day: string; net: number | null }[]
 }
 
 export type AutopilotReview = {
   days: number
+  trades: number
+  wins: number
+  /** win rate over the last 10 days, and over the days before those */
+  recent_win_rate: number | null
+  earlier_win_rate: number | null
   net: number
   green: number
   grid: Record<string, { days: number; net: number; trades: number; wins: number; avg: number; win_rate: number | null }>
   weekday: Record<string, { days: number; net: number; avg: number }>
-  rolling: { day: string; equity: number; win_rate: number | null }[]
+  rolling: { day: string; equity: number; config_id: number | null; win_rate: number | null }[]
   drawdown: number
   current_drawdown: number
   best: string | null
@@ -3058,7 +3077,15 @@ export type AutopilotReview = {
   overlap: number[]
 }
 
-export type AutopilotHistory = { id: number; autopilot_id: number; config: AutopilotConfig; changes: string[]; at: string }
+export type AutopilotHistory = {
+  id: number
+  autopilot_id: number
+  config: AutopilotConfig
+  changes: string[]
+  at: string
+  /** what the days picked with this version made; null before its first result */
+  result: { days: number; net: number; avg: number } | null
+}
 
 export type AutopilotPreview = {
   name: string | null
@@ -3093,11 +3120,91 @@ export const getAutopilotReview = (id: number) => fetch(`/api/autopilots/${id}/r
 export const getAutopilotHistory = (id: number) => fetch(`/api/autopilots/${id}/history`).then(json<AutopilotHistory[]>)
 export const runAutopilot = (id: number, half: 'morning' | 'evening', day?: string) =>
   send('POST', `/api/autopilots/${id}/run`, { half, day }).then(json<{ started: string; day: string }>)
-export const previewAutopilot = (c: AutopilotConfig) =>
+export const previewAutopilot = (
+  c: Pick<AutopilotConfig, 'source' | 'screen_url' | 'watchlists' | 'symbols' | 'universe' | 'mode'>,
+) =>
   send('POST', '/api/autopilots/preview', {
     source: c.source,
     screen_url: c.screen_url,
-    watchlist: c.watchlist,
+    watchlists: c.watchlists,
+    symbols: c.symbols,
     universe: c.universe,
     mode: c.mode,
   }).then(json<AutopilotPreview>)
+
+// --- Autopilot › Tune (app/routers/autopilot_tune.py) -----------------------------------------------
+
+export type TuneCombine = 'every' | 'one_at_a_time'
+export type TuneRule = { int: boolean; time: boolean; min: number | null }
+export type TuneSetup = {
+  strategy: string
+  interval: string
+  cost_bps: number
+  /** every param that can be tuned, at the Autopilot's value */
+  params: Record<string, number>
+  /** params Risk owns */
+  fixed: Record<string, number>
+  rules: Record<string, TuneRule>
+  limit: number
+}
+export type TuneNumbers = { net: number; trades: number; win_rate: number; max_dd: number }
+export type TuneRow = TuneNumbers & {
+  /** only the params in the run's `keys` */
+  params: Record<string, number>
+  /** the Autopilot's own values when the run started */
+  now: boolean
+  /** the same set on the days kept back */
+  check: TuneNumbers | null
+}
+export type TuneSpan = { from: string; to: string; days: number }
+type TuneHead = {
+  id: string
+  autopilot_id: number
+  created: string
+  status: 'running' | 'done' | 'failed'
+  stage?: string
+  error: string | null
+  name: string
+  strategy: string
+  interval: string
+  cost_bps: number
+  symbols: string[]
+  combine: TuneCombine
+  days: number
+  hold: number
+  values: Record<string, number[]>
+  current: Record<string, number>
+  fixed: Record<string, number>
+  /** the rest only once it is done */
+  keys?: string[]
+  tuned_on?: TuneSpan
+  checked_on?: TuneSpan | null
+  skipped?: { symbol: string; reason: string }[]
+  stale?: string[]
+  coverage?: Record<string, { from: string; to: string; sessions: number }>
+}
+export type TuneRun = TuneHead & { rows?: TuneRow[] }
+export type TuneListItem = TuneHead & {
+  count: number
+  best: TuneRow | null
+  now: TuneRow | null
+  now_rank: number | null
+}
+export type TuneRequest = {
+  name: string
+  values: Record<string, number[]>
+  combine: TuneCombine
+  days: number
+  hold: number
+  symbols: string[]
+}
+
+export const getTuneSetup = (id: number) => fetch(`/api/autopilots/${id}/tune/setup`).then(json<TuneSetup>)
+export const getTuneStocks = (id: number) =>
+  fetch(`/api/autopilots/${id}/tune/stocks`).then(json<{ symbols: string[]; dropped: number }>)
+export const getTunes = (id: number) => fetch(`/api/autopilots/${id}/tunes`).then(json<TuneListItem[]>)
+export const getTune = (id: number, run: string) => fetch(`/api/autopilots/${id}/tunes/${run}`).then(json<TuneRun>)
+export const createTune = (id: number, body: TuneRequest) =>
+  send('POST', `/api/autopilots/${id}/tunes`, body).then(json<TuneRun>)
+export const deleteTune = (id: number, run: string) =>
+  send('DELETE', `/api/autopilots/${id}/tunes/${run}`).then(json<{ ok: boolean }>)

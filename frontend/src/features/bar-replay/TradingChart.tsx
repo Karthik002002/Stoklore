@@ -168,15 +168,17 @@ const TradingChart = forwardRef<ReplayChartHandle, Props>(function TradingChart(
 
   // --- streamed bars: older ones prepended, newer ones merged over the tail --------------------
   const [stream, setStream] = useState(() => localStorage.getItem(STREAM_KEY) !== 'off')
-  const [older, setOlder] = useState<ReplayBar[]>([])
-  const [newer, setNewer] = useState<ReplayBar[]>([])
+  // Tagged with the stock they were fetched for: clearing them in an effect instead left one render
+  // where the next stock was drawn, and framed, with this one's history in front of it.
+  const [olderFor, setOlder] = useState<{ key: string; bars: ReplayBar[] }>({ key: resetKey, bars: NONE })
+  const [newerFor, setNewer] = useState<{ key: string; bars: ReplayBar[] }>({ key: resetKey, bars: NONE })
+  const older = olderFor.key === resetKey ? olderFor.bars : NONE
+  const newer = newerFor.key === resetKey ? newerFor.bars : NONE
   const [loading, setLoading] = useState(false)
   const exhausted = useRef(false)
   const generation = useRef(0)
   useEffect(() => {
     generation.current += 1
-    setOlder([])
-    setNewer([])
     exhausted.current = false
   }, [resetKey])
   const bars = useMemo(() => mergeBars(older, base, newer), [older, base, newer])
@@ -199,7 +201,7 @@ const TradingChart = forwardRef<ReplayChartHandle, Props>(function TradingChart(
       const fresh = head == null ? got : got.filter((b) => b.time < head)
       if (!fresh.length) exhausted.current = true
       else {
-        setOlder((o) => [...fresh, ...o])
+        setOlder((o) => ({ key: resetKey, bars: o.key === resetKey ? [...fresh, ...o.bars] : fresh }))
       }
     } catch {
       exhausted.current = true // ponytail: one failure stops history paging until the chart is rebuilt
@@ -207,7 +209,7 @@ const TradingChart = forwardRef<ReplayChartHandle, Props>(function TradingChart(
       inFlight.current = false
       setLoading(false)
     }
-  }, [loadOlder])
+  }, [loadOlder, resetKey])
 
   useEffect(() => {
     if (!stream || !loadNewer) return
@@ -217,7 +219,8 @@ const TradingChart = forwardRef<ReplayChartHandle, Props>(function TradingChart(
       const gen = generation.current
       try {
         const got = await loadNewer(last)
-        if (got.length && gen === generation.current) setNewer((n) => mergeBars([], n, got))
+        if (got.length && gen === generation.current)
+          setNewer((n) => ({ key: resetKey, bars: mergeBars([], n.key === resetKey ? n.bars : [], got) }))
       } catch {
         // a missed poll is retried on the next tick
       }

@@ -42,8 +42,14 @@ assert ap.validate({**base, "schedule": {"pick": "8:05"}})["schedule"]["pick"] =
 assert ap.validate({**base, "universe": {"max": 5}})["universe"]["min_turnover_cr"] == 5.0, "partial groups keep defaults"
 
 wl = ap.validate({"name": "w", "source": "watchlist", "watchlist": "Swing"})
-assert wl["screen_url"] == "" and wl["watchlist"] == "Swing", "a watchlist source needs no screen URL"
+assert wl["screen_url"] == "" and wl["watchlists"] == ["Swing"], "an old one-list config still loads"
 raises(lambda: ap.validate({"name": "w", "source": "watchlist"}), "watchlist")
+many = ap.validate({"name": "w", "source": "watchlist", "watchlists": ["A", " A", "B"], "symbols": ["tcs", "TCS", "m&m"]})
+assert many["watchlists"] == ["A", "B"] and many["symbols"] == ["TCS", "M&M"], many
+assert ap.validate({"name": "w", "source": "watchlist", "symbols": ["INFY"]})["symbols"] == ["INFY"], "stocks alone are enough"
+raises(lambda: ap.validate({"name": "w", "source": "watchlist", "symbols": ["NOT A STOCK"]}), "NSE symbol")
+assert ap.merge_lists([("A", ["X", "Y"]), ("B", ["Y", "Z"])], ["Z", "W"]) == ["X", "Y", "Z", "W"]
+assert ap.merge_lists([], ["W"]) == ["W"]
 raises(lambda: ap.validate({"name": "w", "source": "rss"}), "source")
 
 changes = ap.diff(ok, {**ok, "universe": {**ok["universe"], "max": 10}, "params": {"fast": 9}})
@@ -106,6 +112,18 @@ line = ap.summary_line(date(2026, 12, 14), n, r, "backtest")
 assert line.startswith("Mon 14 Dec: +₹1,200 on 3 trades, 2 won (backtest).") and "VIX 12.0" in line, line
 assert ap.summary_line(date(2026, 12, 14), None, None, "paper").endswith("no trades recorded.")
 
+# what went wrong: a stale cache, an unsent summary and a late hand-over all hide behind ok/skipped
+run = {"coverage": {"A": {"to": "2026-12-14"}, "B": {"to": "2026-12-15"}}, "skipped": [{"symbol": "C"}]}
+assert ap.no_bars(date(2026, 12, 15), ["A", "B", "C"], run) == ["A", "C"]
+assert ap.no_bars(date(2026, 12, 14), ["A", "B"], run) == [] and ap.no_bars(date(2026, 12, 15), ["A"], None) == []
+al = ap.day_alerts({"backtest": {"status": "ok"}, "handover": {"status": "skipped", "note": "backtest only - nothing sent"},
+                    "summary": {"status": "ok", "note": "Telegram: no token"}}, ["A", "B", "C"], ["A", "C"])
+assert [a["kind"] for a in al] == ["bars", "telegram"] and "1 of 3" in al[0]["detail"] and al[1]["detail"] == "no token"
+al = ap.day_alerts({"handover": {"status": "skipped", "note": "too late - the engine starts at 09:05"},
+                    "collect": {"status": "failed", "note": "x"}}, [], [])
+assert [a["step"] for a in al] == ["handover", "collect"]
+assert ap.day_alerts({"summary": {"status": "ok", "note": "sent to Telegram"}}, ["A"], []) == [] == ap.day_alerts(None, [], [])
+
 now = datetime(2026, 12, 14, 8, 31)
 assert ap.due(now, "08:30", False) and not ap.due(now, "08:30", True) and not ap.due(now, "16:15", False)
 
@@ -124,6 +142,9 @@ assert rv["best"] == "up|low" and rv["worst"] == "down|high"
 assert rv["weekday"][0]["days"] == 2, "two Mondays"
 assert rv["drawdown"] == 950 and rv["current_drawdown"] == 950, "peak 500, then down to -450"
 assert rv["rolling"][-1]["equity"] == rv["net"]
+assert rv["trades"] == 12 and rv["wins"] == 5 and rv["recent_win_rate"] == 41.7 and rv["earlier_win_rate"] is None
+made = ap.by_config([{**d, "config_id": 1 if i < 4 else 2} for i, d in enumerate(days)] + [{"backtest": {"net": 9}}])
+assert made == {1: {"days": 4, "net": -250.0, "avg": -62.5}, 2: {"days": 2, "net": -200.0, "avg": -100.0}}, made
 assert ap.should_pause({**ok, "mode": "paper", "risk": {**ok["risk"], "auto_pause_dd": 400}}, rv)
 assert not ap.should_pause({**ok, "mode": "backtest", "risk": {**ok["risk"], "auto_pause_dd": 400}}, rv)
 assert not ap.should_pause({**ok, "mode": "paper", "risk": {**ok["risk"], "auto_pause_dd": 0}}, rv), "0 = off"

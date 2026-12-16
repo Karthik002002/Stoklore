@@ -270,7 +270,7 @@ const useStoredSymbols = (key: string) =>
  *  stock outside the watchlist is one search away. Any symbol can be run whether or not its bars are
  *  cached yet: the backend pulls and caches an uncached one on the first run that needs it, which
  *  costs that run a few extra seconds instead of failing. */
-function SymbolPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SymbolPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { data: watchlist } = useQuery({ queryKey: ['watchlist'], queryFn: getWatchlist })
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')

@@ -1,18 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   IconAlertTriangle,
-  IconArrowLeft,
-  IconCheck,
+  IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
-  IconPencil,
-  IconPlayerPause,
-  IconPlayerPlay,
   IconPlus,
   IconSteeringWheel,
-  IconTrash,
 } from '@tabler/icons-react'
 import {
   AlertDialog,
@@ -25,66 +21,84 @@ import {
   AlertDialogTitle,
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
-  Field,
-  FieldDescription,
-  FieldLabel,
-  Input,
-  Panel,
-  PanelBody,
-  PanelHeader,
-  PanelTitle,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   Spinner,
-  Stat,
-  StatStrip,
   Tabs,
   TabsList,
   TabsTab,
   toast,
 } from '@/design-system'
+import { copyText, downloadCsv } from '@/lib/exportFile'
 import { inr } from '@/lib/format'
-import { PARAM_HELP, orderParams } from '@/lib/engineHelp'
 import { cn } from '@/lib/utils'
 import {
-  createAutopilot,
   deleteAutopilot,
   getAutopilot,
   getAutopilotDays,
-  getAutopilotDefaults,
   getAutopilotHistory,
   getAutopilotReview,
   getAutopilots,
   getEngineRun,
-  getEngineStrategies,
-  getWatchlistNames,
+  getTelegramConfig,
   pauseAutopilot,
-  previewAutopilot,
   runAutopilot,
   updateAutopilot,
 } from '@/services/api'
 import type {
   Autopilot,
-  AutopilotConfig,
+  AutopilotAlert,
   AutopilotDay,
-  AutopilotMode,
-  AutopilotNumbers,
-  AutopilotPreview,
+  AutopilotHistory,
   AutopilotRegime,
   AutopilotStepName,
+  EngineRun,
 } from '@/services/api'
+import type { SetupSection } from './AutopilotSetup'
+import { TuneTab } from './AutopilotTune'
+import {
+  Block,
+  DayBars,
+  MODE_LABEL,
+  ModeBadge,
+  TREND,
+  dayLabel,
+  errText,
+  istDay,
+  istTime,
+  longDay,
+  money,
+  plural,
+  result,
+  resultText,
+  shortDay,
+  sourceLabel,
+  textLink,
+  toneText,
+  useInvalidate,
+  whenLabel,
+  withLists,
+} from './parts'
 
-// Autopilot: a screener.in screen (or one of your watchlists) picks the day's stocks before the open, an engine strategy trades
-// them (paper or live on the VM, or only as a backtest), and an evening summary says how it went.
-// The work happens on the server's clock (app/services/autopilot.py); these pages show it and set
-// it up. Layout follows design/web-autopilot/autopilot.html.
+// Autopilot: a screener.in screen (or your watchlists) picks the day's stocks before the open, an
+// engine strategy trades them (paper or live on the VM, or only as a backtest), and an evening
+// summary says how it went. The work happens on the server's clock (app/services/autopilot.py);
+// these pages show it, AutopilotSetup.tsx sets it up. Layout follows
+// design/web-autopilot/redesign.html.
 
-export type AutopilotTab = 'today' | 'days' | 'review' | 'config' | 'log'
-export const AUTOPILOT_TABS: AutopilotTab[] = ['today', 'days', 'review', 'config', 'log']
+export type AutopilotTab = 'today' | 'days' | 'review' | 'config' | 'log' | 'tune'
+export const AUTOPILOT_TABS: AutopilotTab[] = ['today', 'days', 'review', 'config', 'log', 'tune']
+
+/** Days before the Review tab calls anything a pattern, and days a cell needs before it is coloured. */
+const REVIEW_DAYS = 20
+const CELL_DAYS = 3
+/** Days in the Today tab's strip, weeks in the calendar before "Show older". */
+const STRIP_DAYS = 40
+const WEEKS = 10
 
 const STEPS: { id: AutopilotStepName; label: string }[] = [
   { id: 'pick', label: 'Pick' },
@@ -95,556 +109,154 @@ const STEPS: { id: AutopilotStepName; label: string }[] = [
   { id: 'summary', label: 'Summary' },
 ]
 
-const STEP_DOT = {
-  ok: 'bg-up',
-  running: 'bg-accent animate-pulse',
-  skipped: 'bg-muted-foreground/40',
-  failed: 'bg-down',
-} as const
+const marketText = (r: AutopilotRegime | null) =>
+  r?.nifty_pct == null
+    ? null
+    : `NIFTY ${r.nifty_pct >= 0 ? '+' : '−'}${Math.abs(r.nifty_pct).toFixed(2)}%${r.trend ? `, ${TREND[r.trend]}` : ''}.${r.vix != null ? ` VIX ${r.vix.toFixed(1)}.` : ''}`
 
-const MODE_BADGE: Record<AutopilotMode, { label: string; variant: 'secondary' | 'accent' | 'destructive' }> = {
-  backtest: { label: 'Backtest only', variant: 'secondary' },
-  paper: { label: 'Paper', variant: 'accent' },
-  live: { label: 'Live', variant: 'destructive' },
-}
+/** Green or red behind a number, stronger for a bigger one. Text stays the normal colour on top. */
+const tint = (v: number, max: number) => ({
+  background: `color-mix(in srgb, var(--${v >= 0 ? 'up' : 'down'}) ${Math.round(10 + 32 * Math.min(1, Math.abs(v) / (max || 1)))}%, transparent)`,
+})
 
-const TREND = { up: 'trending up', down: 'trending down', flat: 'sideways' } as const
-const VOL = { low: 'calm', normal: 'normal', high: 'nervous' } as const
-
-const money = (v: number | null | undefined) =>
-  v == null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${inr(Math.abs(Math.round(v)))}`
-const tone = (v: number | null | undefined) => (v == null || v === 0 ? undefined : v > 0 ? 'up' : 'down')
-const toneText = (v: number | null | undefined) => (v == null || v === 0 ? '' : v > 0 ? 'text-up' : 'text-down')
-const dayLabel = (iso: string) =>
-  new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' })
-const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
-const result = (d: AutopilotDay | null | undefined): AutopilotNumbers | null => d?.paper ?? d?.backtest ?? null
-const regimeText = (r: AutopilotRegime | null | undefined) => {
-  if (!r || r.nifty_pct == null) return null
-  const mood = [r.vol && VOL[r.vol], r.trend && TREND[r.trend]].filter(Boolean).join(', ')
-  return `NIFTY ${r.nifty_pct >= 0 ? '+' : ''}${r.nifty_pct.toFixed(2)}%${r.vix != null ? `, VIX ${r.vix.toFixed(1)}` : ''}${mood ? ` (${mood})` : ''}`
-}
-const sourceLabel = (c: AutopilotConfig) =>
-  c.source === 'watchlist' ? `Watchlist “${c.watchlist}”` : c.screen_url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') || 'screener.in screen'
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-function useInvalidate() {
-  const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: ['autopilot'] })
-}
-
-function StepDots({ day }: { day: AutopilotDay | null | undefined }) {
-  return (
-    <span className="flex gap-1" aria-label="Today's steps">
-      {STEPS.map((s) => {
-        const st = day?.steps?.[s.id]
-        return (
-          <i
-            key={s.id}
-            title={`${s.label}: ${st ? `${st.status}${st.note ? ` - ${st.note}` : ''}` : 'not yet'}`}
-            className={cn('size-1.5 rounded-full', st ? STEP_DOT[st.status] : 'bg-border')}
-          />
-        )
-      })}
-    </span>
-  )
-}
-
-function Spark({ values, className }: { values: number[]; className?: string }) {
-  if (values.length < 2) return <div className={cn('h-11', className)} />
-  let c = 0
-  const pts = values.map((v) => (c += v))
-  const lo = Math.min(0, ...pts)
-  const hi = Math.max(0, ...pts)
-  const W = 300
-  const H = 44
-  const xy = pts.map((v, i) => `${(i / (pts.length - 1)) * W},${H - ((v - lo) / (hi - lo || 1)) * (H - 4) - 2}`)
-  const col = pts[pts.length - 1] >= 0 ? 'var(--up)' : 'var(--down)'
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className={cn('h-11 w-full', className)} aria-hidden>
-      <path d={`M0,${H} L${xy.join(' L')} L${W},${H} Z`} fill={`color-mix(in srgb, ${col} 14%, transparent)`} />
-      <polyline points={xy.join(' ')} fill="none" stroke={col} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
-    </svg>
-  )
-}
-
-function ModeBadge({ ap }: { ap: Autopilot }) {
-  if (ap.paused) return <Badge variant="warning" dot>Paused</Badge>
-  const m = MODE_BADGE[ap.config.mode]
-  return (
-    <Badge variant={m.variant} dot>
-      {m.label}
-    </Badge>
-  )
-}
+type Half = 'morning' | 'evening'
+type Run = { start: (half: Half, day?: string) => void; busy: boolean }
 
 // --- list ----------------------------------------------------------------------------------------
 
 export function AutopilotList() {
-  const { data, isLoading } = useQuery({ queryKey: ['autopilot', 'list'], queryFn: getAutopilots, refetchInterval: 30_000 })
+  const { data, error } = useQuery({
+    queryKey: ['autopilot', 'list'],
+    queryFn: getAutopilots,
+    refetchInterval: 30_000,
+  })
+  const next = data?.filter((a) => !a.paused).sort((a, b) => a.next.pick.localeCompare(b.next.pick))[0]
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-6xl">
       <div className="flex items-center gap-3">
-        <h1 className="font-medium">Autopilot</h1>
-        <span className="text-sm text-muted-foreground">A screen picks the stocks, a strategy trades them, you read the summary.</span>
-        <Button className="ml-auto" render={<Link to="/autopilot/new" />}>
+        <h1 className="text-lg font-semibold">Autopilot</h1>
+        <Button className="ml-auto" nativeButton={false} render={<Link to="/autopilot/new" />}>
           <IconPlus /> New Autopilot
         </Button>
       </div>
-      {isLoading ? (
-        <Spinner />
-      ) : !data?.length ? (
-        <EmptyState
-          icon={IconSteeringWheel}
-          title="No Autopilot yet"
-          bordered
-          description="Paste a screener.in screen, pick a strategy and a risk limit. It starts as a daily backtest - nothing is sent anywhere until you switch it to paper."
-        >
-          <Button render={<Link to="/autopilot/new" />}>
-            <IconPlus /> New Autopilot
-          </Button>
-        </EmptyState>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {data.map((ap) => (
-            <Link
-              key={ap.id}
-              to="/autopilot/$autopilotId"
-              params={{ autopilotId: String(ap.id) }}
-              className="flex flex-col gap-2 rounded-md border border-border bg-card p-3 transition-[transform,border-color] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.99] [@media(hover:hover)]:hover:border-foreground/30"
-            >
-              <div className="flex items-center gap-2">
-                <h4 className="truncate font-medium">{ap.config.name}</h4>
-                <span className="ml-auto">
-                  <ModeBadge ap={ap} />
-                </span>
-              </div>
-              <div className="truncate text-xs text-muted-foreground">
-                {sourceLabel(ap.config)} · {ap.config.strategy} · {ap.config.interval}
-              </div>
-              <div className="flex items-end gap-2">
-                <div>
-                  <div className={cn('text-xl font-semibold tabular-nums', toneText(result(ap.last_day)?.net))}>
-                    {money(result(ap.last_day)?.net)}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {ap.last_day ? dayLabel(ap.last_day.day) : 'no days yet'}
-                  </div>
-                </div>
-                <div className="ml-auto text-right">
-                  <StepDots day={ap.last_day} />
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {ap.paused ? ap.paused_reason : `next pick ${timeLabel(ap.next.pick)}`}
-                  </div>
-                </div>
-              </div>
-              <Spark values={ap.spark.map((s) => s.net ?? 0)} />
-            </Link>
-          ))}
-        </div>
+      {next && (
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Next up: <span className="text-foreground">{next.config.name}</span> picks stocks{' '}
+          {whenLabel(next.next.pick)}.
+        </p>
       )}
-    </div>
-  )
-}
-
-// --- setup -------------------------------------------------------------------------------------------
-
-const SETUP_STEPS = ['Stocks', 'Strategy', 'Risk', 'Schedule'] as const
-
-function NumField({
-  label,
-  value,
-  onChange,
-  hint,
-  step,
-}: {
-  label: string
-  value: number
-  onChange: (v: number) => void
-  hint?: string
-  step?: number
-}) {
-  return (
-    <Field>
-      <FieldLabel>{label}</FieldLabel>
-      <Input type="number" step={step ?? 'any'} value={Number.isFinite(value) ? value : ''} onChange={(e) => onChange(Number(e.target.value))} />
-      {hint && <FieldDescription>{hint}</FieldDescription>}
-    </Field>
-  )
-}
-
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  return (
-    <div className="flex rounded-md border border-border p-0.5" role="radiogroup">
-      {options.map(([v, label]) => (
-        <button
-          key={v}
-          type="button"
-          role="radio"
-          aria-checked={value === v}
-          onClick={() => onChange(v)}
-          className={cn(
-            'h-7 flex-1 rounded px-2 text-xs transition-colors',
-            value === v ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground',
-          )}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  )
-}
-
-function Picks({ kept, dropped, traded }: { kept: AutopilotPreview['kept']; dropped: AutopilotPreview['dropped']; traded?: Set<string> }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {kept.map((k) => (
-        <span
-          key={k.symbol}
-          title={[k.name, k.turnover_cr != null ? `₹${k.turnover_cr.toFixed(1)} cr/day` : k.note].filter(Boolean).join(' · ')}
-          className={cn(
-            'rounded border px-1.5 py-0.5 text-xs tabular-nums',
-            traded?.has(k.symbol) ? 'border-accent bg-accent-subtle text-accent' : 'border-border',
-          )}
-        >
-          {k.symbol}
-        </span>
-      ))}
-      {dropped.map((d) => (
-        <span key={d.symbol} className="rounded border border-dashed border-border px-1.5 py-0.5 text-xs text-muted-foreground line-through decoration-muted-foreground/40">
-          {d.symbol} <small className="no-underline">· {d.reason}</small>
-        </span>
-      ))}
-    </div>
-  )
-}
-
-export function AutopilotSetup({ autopilotId }: { autopilotId?: number }) {
-  const navigate = useNavigate()
-  const invalidate = useInvalidate()
-  const defaults = useQuery({ queryKey: ['autopilot', 'defaults'], queryFn: getAutopilotDefaults })
-  const existing = useQuery({
-    queryKey: ['autopilot', autopilotId],
-    queryFn: () => getAutopilot(autopilotId!),
-    enabled: autopilotId != null,
-  })
-  const strategies = useQuery({ queryKey: ['engine', 'strategies'], queryFn: getEngineStrategies })
-  const watchlists = useQuery({ queryKey: ['watchlist-names'], queryFn: getWatchlistNames })
-  const [cfg, setCfg] = useState<AutopilotConfig | null>(null)
-  const [step, setStep] = useState(0)
-  const [confirm, setConfirm] = useState('')
-  const [preview, setPreview] = useState<AutopilotPreview | null>(null)
-
-  useEffect(() => {
-    if (cfg) return
-    if (autopilotId != null) {
-      if (existing.data) setCfg(existing.data.config)
-    } else if (defaults.data) setCfg(defaults.data.config)
-  }, [cfg, autopilotId, existing.data, defaults.data])
-
-  const strategy = strategies.data?.find((s) => s.name === cfg?.strategy)
-  const tryIt = useMutation({
-    mutationFn: () => previewAutopilot(cfg!),
-    onSuccess: setPreview,
-    onError: (e) => toast.error(errText(e)),
-  })
-  const save = useMutation({
-    mutationFn: () => (autopilotId != null ? updateAutopilot(autopilotId, cfg!, confirm) : createAutopilot(cfg!)),
-    onSuccess: (ap) => {
-      invalidate()
-      toast.success(autopilotId != null ? 'Saved' : 'Autopilot created')
-      navigate({ to: '/autopilot/$autopilotId', params: { autopilotId: String(ap.id) } })
-    },
-    onError: (e) => toast.error(errText(e)),
-  })
-
-  if (!cfg) return <Spinner />
-  const set = (patch: Partial<AutopilotConfig>) => {
-    setCfg({ ...cfg, ...patch })
-    if ('source' in patch || 'screen_url' in patch || 'watchlist' in patch) setPreview(null)
-  }
-  const fromList = cfg.source === 'watchlist'
-  const canTry = fromList ? !!cfg.watchlist : !!cfg.screen_url
-  const setU = (patch: Partial<AutopilotConfig['universe']>) => set({ universe: { ...cfg.universe, ...patch } })
-  const setR = (patch: Partial<AutopilotConfig['risk']>) => set({ risk: { ...cfg.risk, ...patch } })
-  const params = { ...(strategy?.params ?? {}), ...cfg.params }
-  const goingLive = cfg.mode === 'live' && existing.data?.config.mode !== 'live'
-
-  const panes = [
-    <div key="screen" className="grid gap-3 sm:grid-cols-2">
-      <Field className="sm:col-span-2">
-        <FieldLabel>Stocks come from</FieldLabel>
-        <Seg
-          value={cfg.source}
-          options={[
-            ['screen', 'A screener.in screen'],
-            ['watchlist', 'One of my watchlists'],
-          ]}
-          onChange={(source) => set({ source })}
-        />
-      </Field>
-      {fromList ? (
-        <Field className="sm:col-span-2">
-          <FieldLabel>Watchlist</FieldLabel>
-          <Select value={cfg.watchlist || null} onValueChange={(v) => v && set({ watchlist: String(v) })}>
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder={watchlists.isLoading ? 'Loading…' : 'Pick a watchlist'} />
-            </SelectTrigger>
-            <SelectContent>
-              {(watchlists.data ?? []).map((name) => (
-                <SelectItem key={name} value={name}>
-                  {name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>Read as it stands each trading morning - add or remove stocks any time and the next pick follows. NSE symbols only.</FieldDescription>
-        </Field>
-      ) : (
-        <Field className="sm:col-span-2">
-          <FieldLabel>screener.in screen URL</FieldLabel>
-          <Input
-            value={cfg.screen_url}
-            placeholder="https://www.screener.in/screens/123456/my-screen/"
-            onChange={(e) => set({ screen_url: e.target.value })}
-          />
-          <FieldDescription>Fetched once each trading morning with your screener.in login (Settings › Screener). NSE stocks only.</FieldDescription>
-        </Field>
-      )}
-      <NumField label="Keep at most (stocks)" value={cfg.universe.max} step={1} onChange={(max) => setU({ max })} />
-      <Field>
-        <FieldLabel>When {fromList ? 'the list has' : 'the screen gives'} more</FieldLabel>
-        <Seg
-          value={cfg.universe.rank}
-          options={[
-            ['screen', fromList ? "The list's order" : "Screen's own order"],
-            ['turnover', 'Highest turnover'],
-          ]}
-          onChange={(rank) => setU({ rank })}
-        />
-      </Field>
-      <NumField
-        label="Minimum average daily turnover (₹ cr)"
-        value={cfg.universe.min_turnover_cr}
-        onChange={(min_turnover_cr) => setU({ min_turnover_cr })}
-        hint="Averaged over the last 20 sessions of NSE's bhavcopy."
-      />
-      <div className="grid grid-cols-2 gap-2">
-        <NumField label="Price from (₹)" value={cfg.universe.price_min} onChange={(price_min) => setU({ price_min })} />
-        <NumField label="to (₹)" value={cfg.universe.price_max} onChange={(price_max) => setU({ price_max })} />
-      </div>
-      <Panel className="sm:col-span-2">
-        <PanelHeader>
-          <PanelTitle hint={preview ? `${preview.fetched} found · ${preview.kept.length} kept${preview.truncated ? ' · first pages only' : ''}` : 'if it picked right now'}>
-            Today's result
-          </PanelTitle>
-          <span className="flex-1" />
-          <Button size="sm" variant="outline" disabled={!canTry || tryIt.isPending} onClick={() => tryIt.mutate()}>
-            {tryIt.isPending ? <Spinner /> : <IconPlayerPlay />} Try it
-          </Button>
-        </PanelHeader>
-        <PanelBody>
-          {preview ? <Picks kept={preview.kept} dropped={preview.dropped} /> : <p className="text-xs text-muted-foreground">Runs the {fromList ? 'watchlist' : 'screen'} through the filters without saving anything.</p>}
-        </PanelBody>
-      </Panel>
-    </div>,
-
-    <div key="strategy" className="grid gap-3 sm:grid-cols-2">
-      <Field>
-        <FieldLabel>Strategy (from the engine)</FieldLabel>
-        <Select value={cfg.strategy} onValueChange={(v) => v && set({ strategy: String(v), params: {} })}>
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(strategies.data ?? [{ name: cfg.strategy, params: {} }]).map((s) => (
-              <SelectItem key={s.name} value={s.name}>
-                {s.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
-      <Field>
-        <FieldLabel>Bars</FieldLabel>
-        <Seg
-          value={cfg.interval}
-          options={[
-            ['1m', '1m'],
-            ['5m', '5m'],
-            ['15m', '15m'],
-            ['1H', '1H'],
-          ]}
-          onChange={(interval) => set({ interval })}
-        />
-      </Field>
-      {orderParams(cfg.strategy, Object.keys(params))
-        .filter((k) => k !== 'max_open')
-        .map((k) => (
-          <NumField
-            key={k}
-            label={PARAM_HELP[cfg.strategy]?.[k]?.title ?? k}
-            hint={PARAM_HELP[cfg.strategy]?.[k]?.what}
-            value={params[k]}
-            onChange={(v) => set({ params: { ...cfg.params, [k]: v } })}
-          />
-        ))}
-      <NumField label="Costs (bps per side)" value={cfg.cost_bps} onChange={(cost_bps) => set({ cost_bps })} />
-    </div>,
-
-    <div key="risk" className="grid gap-3 sm:grid-cols-2">
-      <NumField label="Capital (₹)" value={cfg.risk.capital} onChange={(capital) => setR({ capital })} />
-      <NumField label="Max positions at once" value={cfg.risk.max_positions} step={1} onChange={(max_positions) => setR({ max_positions })} />
-      <NumField
-        label="Stop trading for the day at a loss of (₹)"
-        value={cfg.risk.max_loss_day}
-        onChange={(max_loss_day) => setR({ max_loss_day })}
-        hint="The engine's MAX_LOSS: it flattens and halts for the day."
-      />
-      <NumField label="Max shares per order" value={cfg.risk.max_qty} step={1} onChange={(max_qty) => setR({ max_qty })} />
-      <NumField
-        label="Auto-pause at drawdown (₹)"
-        value={cfg.risk.auto_pause_dd}
-        onChange={(auto_pause_dd) => setR({ auto_pause_dd })}
-        hint="Paper/live only. Pauses it and clears the VM's list. 0 = off."
-      />
-      <Field>
-        <FieldLabel>Mode</FieldLabel>
-        <Seg
-          value={cfg.mode}
-          options={[
-            ['backtest', 'Backtest only'],
-            ['paper', 'Paper'],
-            ...(autopilotId != null ? ([['live', 'Live']] as [AutopilotMode, string][]) : []),
-          ]}
-          onChange={(mode) => set({ mode })}
-        />
-        <FieldDescription>
-          {cfg.mode === 'backtest'
-            ? 'Every evening it backtests the day’s picks. Nothing goes to the VM.'
-            : cfg.mode === 'paper'
-              ? 'Each morning the list goes to the engine on the VM (Settings › Algo engine), which paper trades it.'
-              : 'Real orders through Dhan.'}
-        </FieldDescription>
-      </Field>
-      {goingLive && (
-        <Panel className="sm:col-span-2">
-          <PanelHeader>
-            <PanelTitle>Before live is allowed</PanelTitle>
-          </PanelHeader>
-          <PanelBody className="space-y-2 text-sm">
-            <p>
-              It needs {defaults.data?.live_after_days ?? 20} paper days first. Dhan also needs this server's static IP
-              registered - an order from any other IP is rejected.
-            </p>
-            <Field>
-              <FieldLabel>Type {defaults.data?.live_confirm ?? 'GO LIVE'} to confirm real orders</FieldLabel>
-              <Input value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-            </Field>
-          </PanelBody>
-        </Panel>
-      )}
-    </div>,
-
-    <div key="schedule" className="grid gap-3 sm:grid-cols-2">
-      <Field className="sm:col-span-2">
-        <FieldLabel>Name</FieldLabel>
-        <Input value={cfg.name} placeholder="Quality momentum · 5m" onChange={(e) => set({ name: e.target.value })} />
-      </Field>
-      <Field>
-        <FieldLabel>Pick stocks at (IST)</FieldLabel>
-        <Input type="time" value={cfg.schedule.pick} onChange={(e) => set({ schedule: { ...cfg.schedule, pick: e.target.value } })} />
-        <FieldDescription>Before 09:00 so the list reaches the engine before it starts at 09:05.</FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel>Daily summary at (IST)</FieldLabel>
-        <Input type="time" value={cfg.schedule.summary} onChange={(e) => set({ schedule: { ...cfg.schedule, summary: e.target.value } })} />
-        <FieldDescription>After 15:35, once the day's bars are in.</FieldDescription>
-      </Field>
-      <Field className="sm:col-span-2">
-        <FieldLabel>Telegram</FieldLabel>
-        <Seg
-          value={cfg.notify.telegram}
-          options={[
-            ['summary', 'Every summary'],
-            ['failures', 'Only when something failed'],
-            ['off', 'Off'],
-          ]}
-          onChange={(telegram) => set({ notify: { telegram } })}
-        />
-      </Field>
-      <Panel className="sm:col-span-2">
-        <PanelHeader>
-          <PanelTitle>Dry run</PanelTitle>
-        </PanelHeader>
-        <PanelBody className="text-sm">
-          Every NSE trading day at {cfg.schedule.pick} it keeps up to <b>{cfg.universe.max} stocks</b> from{' '}
-          {fromList ? `the “${cfg.watchlist}” watchlist` : 'the screen'}, trades
-          them on {cfg.interval} bars with <b>{cfg.strategy}</b> - at most {cfg.risk.max_positions} positions, stopping at a
-          loss of {inr(cfg.risk.max_loss_day)} - in <b>{MODE_BADGE[cfg.mode].label.toLowerCase()}</b>, and sums the day up at{' '}
-          {cfg.schedule.summary}.
-        </PanelBody>
-      </Panel>
-    </div>,
-  ]
-
-  return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={() => history.back()}>
-          <IconArrowLeft />
-        </Button>
-        <h1 className="font-medium">{autopilotId != null ? `Edit ${existing.data?.config.name ?? ''}` : 'New Autopilot'}</h1>
-      </div>
-      <ol className="flex gap-1">
-        {SETUP_STEPS.map((name, i) => (
-          <li key={name} className="flex-1">
-            <button
-              type="button"
-              onClick={() => setStep(i)}
-              aria-current={i === step ? 'step' : undefined}
-              className={cn(
-                'flex w-full items-center gap-2 border-b-2 px-1 py-2 text-left text-sm',
-                i === step ? 'border-foreground font-medium' : 'border-border text-muted-foreground',
-              )}
-            >
-              <span className={cn('grid size-5 place-items-center rounded-full text-2xs', i < step ? 'bg-up text-up-foreground' : 'bg-muted')}>
-                {i < step ? <IconCheck className="size-3" /> : i + 1}
-              </span>
-              {name}
-            </button>
-          </li>
-        ))}
-      </ol>
-      <Panel>
-        <PanelBody className="p-4">{panes[step]}</PanelBody>
-      </Panel>
-      <div className="flex justify-end gap-2">
-        {step > 0 && (
-          <Button variant="outline" onClick={() => setStep(step - 1)}>
-            Back
-          </Button>
-        )}
-        {step < SETUP_STEPS.length - 1 ? (
-          <Button onClick={() => setStep(step + 1)}>Next</Button>
+      <div className="mt-4">
+        {error ? (
+          <p className="text-sm text-down">{errText(error)}</p>
+        ) : !data ? (
+          <Spinner />
+        ) : !data.length ? (
+          <EmptyState
+            icon={IconSteeringWheel}
+            title="No Autopilot yet"
+            bordered
+            description="Choose where the day's stocks come from, a strategy and a loss limit. It starts as a daily backtest, and nothing is sent anywhere until you switch it to paper."
+          >
+            <Button nativeButton={false} render={<Link to="/autopilot/new" />}>
+              <IconPlus /> New Autopilot
+            </Button>
+          </EmptyState>
         ) : (
-          <Button disabled={save.isPending} onClick={() => save.mutate()}>
-            {save.isPending && <Spinner />} {autopilotId != null ? 'Save' : 'Create'}
-          </Button>
+          <div className="overflow-hidden rounded-md border border-border bg-card">
+            {data.map((ap) => (
+              <ListRow key={ap.id} ap={ap} />
+            ))}
+          </div>
         )}
       </div>
     </div>
+  )
+}
+
+function ListRow({ ap }: { ap: Autopilot }) {
+  const d = ap.last_day
+  const n = result(d)
+  const made = ap.spark.filter((s) => s.net != null)
+  return (
+    <Link
+      to="/autopilot/$autopilotId"
+      params={{ autopilotId: String(ap.id) }}
+      className="grid grid-cols-2 items-center gap-x-5 gap-y-3 border-b border-border p-4 outline-none last:border-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:grid-cols-[minmax(0,1.6fr)_7.5rem_minmax(0,1fr)_minmax(0,1.1fr)] [@media(hover:hover)]:hover:bg-muted/50"
+    >
+      <span className="col-span-2 min-w-0 lg:col-span-1">
+        <span className="flex items-center gap-2">
+          <span className="truncate text-sm font-semibold">{ap.config.name}</span>
+          <ModeBadge ap={ap} />
+          {ap.running.length > 0 && <Spinner className="size-3" />}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          Up to {ap.config.universe.max} from {sourceLabel(ap.config)}, {ap.config.strategy} on{' '}
+          {ap.config.interval} bars
+        </span>
+      </span>
+      <span>
+        <span className={cn('block text-xl font-semibold tabular-nums', toneText(n?.net))}>
+          {money(n?.net)}
+        </span>
+        <span className="text-xs text-muted-foreground">{d ? dayLabel(d.day) : 'no days yet'}</span>
+      </span>
+      <span className="min-w-0">
+        <DayBars days={ap.spark} className="h-8" />
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {made.length
+            ? `${money(made.reduce((s, x) => s + x.net!, 0))} over ${plural(made.length, 'day')}`
+            : 'Nothing to show yet'}
+        </span>
+      </span>
+      <span className="col-span-2 min-w-0 text-sm lg:col-span-1">
+        {ap.paused ? (
+          <>
+            <span className="text-warning">Paused</span>
+            <span className="block truncate text-xs text-muted-foreground">{ap.paused_reason}</span>
+          </>
+        ) : d?.alerts.length ? (
+          <>
+            <span className="text-warning">{plural(d.alerts.length, 'thing')} to fix</span>
+            <span className="block truncate text-xs text-muted-foreground">{d.alerts[0].title}</span>
+          </>
+        ) : (
+          <>
+            <span>{d ? 'Running normally' : 'Waiting for its first day'}</span>
+            <span className="block text-xs text-muted-foreground">Picks {whenLabel(ap.next.pick)}</span>
+          </>
+        )}
+      </span>
+    </Link>
   )
 }
 
 // --- detail ------------------------------------------------------------------------------------------
 
-export function AutopilotDetail({ autopilotId, tab, day }: { autopilotId: number; tab: AutopilotTab; day?: string }) {
+export function AutopilotDetail({
+  autopilotId,
+  tab,
+  day,
+  tuneRun,
+}: {
+  autopilotId: number
+  tab: AutopilotTab
+  day?: string
+  /** Tune tab: a tuning run's id, or "new" */
+  tuneRun?: string
+}) {
   const navigate = useNavigate()
   const invalidate = useInvalidate()
-  const ap = useQuery({ queryKey: ['autopilot', autopilotId], queryFn: () => getAutopilot(autopilotId), refetchInterval: 15_000 })
-  const days = useQuery({ queryKey: ['autopilot', autopilotId, 'days'], queryFn: () => getAutopilotDays(autopilotId), refetchInterval: 15_000 })
+  const ap = useQuery({
+    queryKey: ['autopilot', autopilotId],
+    queryFn: () => getAutopilot(autopilotId),
+    refetchInterval: (q) => (q.state.data?.running.length ? 3_000 : 15_000),
+  })
+  const running = !!ap.data?.running.length
+  const days = useQuery({
+    queryKey: ['autopilot', autopilotId, 'days'],
+    queryFn: () => getAutopilotDays(autopilotId),
+    refetchInterval: running ? 3_000 : 15_000,
+  })
   const [deleting, setDeleting] = useState(false)
 
   const pause = useMutation({
@@ -656,9 +268,11 @@ export function AutopilotDetail({ autopilotId, tab, day }: { autopilotId: number
     onError: (e) => toast.error(errText(e)),
   })
   const run = useMutation({
-    mutationFn: (half: 'morning' | 'evening') => runAutopilot(autopilotId, half, day),
+    mutationFn: ({ half, day: d }: { half: Half; day?: string }) => runAutopilot(autopilotId, half, d),
     onSuccess: (r) => {
-      toast.success(`The ${r.started} for ${dayLabel(r.day)} is running`)
+      toast.success(
+        r.started === 'morning' ? `Picking stocks for ${dayLabel(r.day)}` : `Summing up ${dayLabel(r.day)}`,
+      )
       invalidate()
     },
     onError: (e) => toast.error(errText(e)),
@@ -672,70 +286,183 @@ export function AutopilotDetail({ autopilotId, tab, day }: { autopilotId: number
     onError: (e) => toast.error(errText(e)),
   })
 
+  const list = useMemo(() => days.data ?? [], [days.data]) // newest first
+  const at = Math.max(0, day ? list.findIndex((d) => d.day === day) : 0)
+  const d: AutopilotDay | undefined = list[at]
+
+  const show = (next: { tab?: AutopilotTab; day?: string }, replace = false) =>
+    navigate({
+      to: '/autopilot/$autopilotId',
+      params: { autopilotId: String(autopilotId) },
+      search: { tab, day, ...next },
+      replace,
+    })
+  const pickDay = (to: string) => show({ day: to }, true)
+
+  // ← / → step through days (older / newer). No animation: it's a keyboard action.
+  useEffect(() => {
+    if (tab !== 'today' && tab !== 'days') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey || e.metaKey || e.ctrlKey || e.defaultPrevented) return
+      if (
+        e.target instanceof Element &&
+        e.target.closest(
+          'input, textarea, [contenteditable], [role=tablist], [role=menu], [role=alertdialog]',
+        )
+      )
+        return
+      const to = e.key === 'ArrowLeft' ? list[at + 1] : e.key === 'ArrowRight' ? list[at - 1] : undefined
+      if (to)
+        navigate({
+          to: '/autopilot/$autopilotId',
+          params: { autopilotId: String(autopilotId) },
+          search: { tab, day: to.day },
+          replace: true,
+        })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [tab, list, at, navigate, autopilotId])
+
   if (!ap.data) return ap.error ? <p className="text-sm text-down">{errText(ap.error)}</p> : <Spinner />
   const a = ap.data
-  const setTab = (t: string) => navigate({ to: '/autopilot/$autopilotId', params: { autopilotId: String(autopilotId) }, search: { tab: t as AutopilotTab, day } })
-  const openDay = (d: string) => navigate({ to: '/autopilot/$autopilotId', params: { autopilotId: String(autopilotId) }, search: { tab: 'today', day: d } })
+  const runner: Run = { start: (half, on) => run.mutate({ half, day: on }), busy: run.isPending || running }
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-6xl">
       <div className="flex flex-wrap items-center gap-2">
-        <Link to="/autopilot" className="text-sm text-muted-foreground [@media(hover:hover)]:hover:text-foreground">
+        <Link
+          to="/autopilot"
+          className="text-sm text-muted-foreground [@media(hover:hover)]:hover:text-foreground"
+        >
           Autopilot
         </Link>
         <span className="text-muted-foreground">/</span>
-        <h1 className="font-medium">{a.config.name}</h1>
+        <h1 className="text-lg font-semibold">{a.config.name}</h1>
         <ModeBadge ap={a} />
-        {a.running.length > 0 && (
+        {running && (
           <Badge variant="accent">
-            <Spinner className="size-3" /> {a.running.join(' + ')} running
+            <Spinner className="size-3" /> {a.running.includes('morning') ? 'Picking stocks' : 'Summing up'}
           </Badge>
         )}
         <span className="ml-auto flex gap-1.5">
-          <Button size="sm" variant="outline" disabled={run.isPending || a.running.includes('morning')} onClick={() => run.mutate('morning')}>
-            <IconPlayerPlay /> Pick now
+          <Button variant="outline" disabled={pause.isPending} onClick={() => pause.mutate(!a.paused)}>
+            {a.paused ? 'Resume' : 'Pause'}
           </Button>
-          <Button size="sm" variant="outline" disabled={run.isPending || a.running.includes('evening')} onClick={() => run.mutate('evening')}>
-            <IconPlayerPlay /> Sum up now
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={<Link to="/autopilot/$autopilotId/edit" params={{ autopilotId: String(autopilotId) }} />}
+          >
+            Edit
           </Button>
-          <Button size="sm" variant="outline" disabled={pause.isPending} onClick={() => pause.mutate(!a.paused)}>
-            {a.paused ? <IconPlayerPlay /> : <IconPlayerPause />} {a.paused ? 'Resume' : 'Pause'}
-          </Button>
-          <Button size="sm" variant="outline" render={<Link to="/autopilot/$autopilotId/edit" params={{ autopilotId: String(autopilotId) }} />}>
-            <IconPencil /> Edit
-          </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Delete" onClick={() => setDeleting(true)}>
-            <IconTrash />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="outline" />}>
+              More <IconChevronDown />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-64">
+              {/* never for an older day: a source read now can't say what it held then */}
+              <MenuAction
+                title="Pick stocks now"
+                text="Runs the morning steps for the latest trading day"
+                disabled={runner.busy}
+                onClick={() => runner.start('morning')}
+              />
+              <MenuAction
+                title={at > 0 && d ? `Sum up ${dayLabel(d.day)} again` : 'Sum up now'}
+                text="Updates the bars, backtests the day's stocks and sends the summary"
+                disabled={runner.busy}
+                onClick={() => runner.start('evening', at > 0 ? d?.day : undefined)}
+              />
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                onClick={() =>
+                  copyText(JSON.stringify(withLists(a.config), null, 2)).then(() =>
+                    toast.success('Config copied as JSON'),
+                  )
+                }
+              >
+                Copy config as JSON
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => setDeleting(true)}>
+                Delete Autopilot…
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </span>
       </div>
-      {a.paused && a.paused_reason && (
-        <p className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-sm">
-          <IconAlertTriangle className="size-4 text-warning" /> Paused: {a.paused_reason}. The clock skips it until you resume.
+      {a.paused ? (
+        <p className="mt-2 flex items-center gap-2 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-sm">
+          <IconAlertTriangle className="size-4 shrink-0 text-warning" />
+          Paused{a.paused_reason && a.paused_reason !== 'paused by you' ? `: ${a.paused_reason}` : ''}. It
+          does nothing until you resume it.
+        </p>
+      ) : (
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Picks next <span className="text-foreground">{whenLabel(a.next.pick)}</span>, sums up next{' '}
+          <span className="text-foreground">{whenLabel(a.next.summary)}</span>.
         </p>
       )}
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+
+      <Tabs value={tab} onValueChange={(t) => show({ tab: t as AutopilotTab })} className="mt-4 mb-5">
+        <TabsList variant="line" className="w-full overflow-x-auto overflow-y-hidden">
           {AUTOPILOT_TABS.map((t) => (
             <TabsTab key={t} value={t}>
               {t[0].toUpperCase() + t.slice(1)}
+              {t === 'log' && !!list[0]?.alerts.length && (
+                <span
+                  className="text-warning tabular-nums"
+                  aria-label={`${plural(list[0].alerts.length, 'problem')} on the latest day`}
+                >
+                  {list[0].alerts.length}
+                </span>
+              )}
             </TabsTab>
           ))}
         </TabsList>
       </Tabs>
-      {tab === 'today' && <TodayTab ap={a} days={days.data ?? []} day={day} onDay={openDay} />}
-      {tab === 'days' && <DaysTab days={days.data ?? []} onDay={openDay} />}
-      {tab === 'review' && <ReviewTab autopilotId={autopilotId} />}
-      {tab === 'config' && <ConfigTab ap={a} />}
-      {tab === 'log' && <LogTab days={days.data ?? []} />}
+
+      {tab === 'tune' ? (
+        <TuneTab ap={a} run={tuneRun} />
+      ) : days.error ? (
+        <p className="text-sm text-down">{errText(days.error)}</p>
+      ) : !days.data ? (
+        <Spinner />
+      ) : tab === 'config' ? (
+        <ConfigTab ap={a} />
+      ) : !d ? (
+        <EmptyState
+          icon={IconSteeringWheel}
+          title="No days yet"
+          bordered
+          description={
+            a.paused
+              ? 'It is paused, so nothing will be picked.'
+              : `The first pick is ${whenLabel(a.next.pick)}.`
+          }
+        >
+          <Button variant="outline" disabled={runner.busy} onClick={() => runner.start('morning')}>
+            Pick stocks now
+          </Button>
+        </EmptyState>
+      ) : tab === 'today' ? (
+        <TodayTab ap={a} days={list} d={d} at={at} onDay={pickDay} run={runner} />
+      ) : tab === 'days' ? (
+        <DaysTab ap={a} days={list} d={d} onDay={pickDay} onOpen={() => show({ tab: 'today', day: d.day })} />
+      ) : tab === 'review' ? (
+        <ReviewTab autopilotId={autopilotId} />
+      ) : (
+        <LogTab days={list} run={runner} />
+      )}
 
       <AlertDialog open={deleting} onOpenChange={setDeleting}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{a.config.name}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its {days.data?.length ?? 0} recorded days and config history go with it. Backtest runs stay on the Engine page.
-              This can't be undone.
+              Its {plural(list.length, 'recorded day')} and every saved version go with it. Backtest runs stay
+              on the Engine page. This can't be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -750,479 +477,1237 @@ export function AutopilotDetail({ autopilotId, tab, day }: { autopilotId: number
   )
 }
 
-function TodayTab({ ap, days, day, onDay }: { ap: Autopilot; days: AutopilotDay[]; day?: string; onDay: (d: string) => void }) {
-  const idx = Math.max(0, day ? days.findIndex((d) => d.day === day) : 0)
-  const d = days[idx]
-  const run = useQuery({
-    queryKey: ['engine', 'run', d?.backtest_run],
-    queryFn: () => getEngineRun(d!.backtest_run!),
-    enabled: !!d?.backtest_run,
-    retry: false,
-  })
+function MenuAction({
+  title,
+  text,
+  disabled,
+  onClick,
+}: {
+  title: string
+  text: string
+  disabled: boolean
+  onClick: () => void
+}) {
+  return (
+    <DropdownMenuItem
+      className="h-auto flex-col items-start gap-0 py-1.5"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span>{title}</span>
+      <span className="text-2xs whitespace-normal text-muted-foreground">{text}</span>
+    </DropdownMenuItem>
+  )
+}
 
-  // ← / → step through days (older / newer). No animation: it's a keyboard action.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
-      if (e.key === 'ArrowLeft' && days[idx + 1]) onDay(days[idx + 1].day)
-      if (e.key === 'ArrowRight' && idx > 0) onDay(days[idx - 1].day)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [days, idx, onDay])
-
-  if (!d)
+/** What fixes a problem, as a button - or nothing, when the moment to fix it has passed. */
+function AlertFix({
+  alert,
+  day,
+  run,
+  quiet,
+}: {
+  alert: AutopilotAlert
+  day: string
+  run: Run
+  quiet?: boolean
+}) {
+  const button = (label: string, half: Half) => (
+    <Button
+      size="sm"
+      variant={quiet ? 'link' : 'outline'}
+      disabled={run.busy}
+      onClick={() => run.start(half, day)}
+    >
+      {label}
+    </Button>
+  )
+  if (alert.kind === 'telegram')
     return (
-      <EmptyState
-        icon={IconSteeringWheel}
-        title="No days yet"
-        description={`The first pick is ${timeLabel(ap.next.pick)}. “Pick now” runs it straight away.`}
-      />
+      <Button
+        size="sm"
+        variant={quiet ? 'link' : 'outline'}
+        nativeButton={false}
+        render={<Link to="/settings" search={{ tab: 'telegram' }} />}
+      >
+        Set up Telegram
+      </Button>
     )
-  const n = result(d)
-  const source = d.paper ? (ap.config.mode === 'live' ? 'live' : 'paper') : 'backtest'
-  const trades = run.data?.trades ?? []
-  const traded = new Set(trades.map((t) => t[0]))
-  const issues = STEPS.filter((s) => d.steps[s.id]?.status === 'failed')
-  const regime = regimeText(d.regime)
+  if (alert.kind === 'bars') return button('Update bars and run again', 'evening')
+  if (['pick', 'check', 'handover'].includes(alert.step))
+    return day === istDay(new Date()) ? button('Pick again', 'morning') : null
+  return button('Sum up again', 'evening')
+}
 
+// --- today ---------------------------------------------------------------------------------------------
+
+/** The day's trades: the engine's own (paper or live) when it traded, and the backtest of the same stocks. */
+function useDayRuns(d: AutopilotDay) {
+  const report = d.paper_report?.replace(/\.json$/, '')
+  const opts = { retry: false, staleTime: 60_000 } as const
+  const own = useQuery({
+    queryKey: ['engine', 'run', report],
+    queryFn: () => getEngineRun(report!),
+    enabled: !!report,
+    ...opts,
+  })
+  const test = useQuery({
+    queryKey: ['engine', 'run', d.backtest_run],
+    queryFn: () => getEngineRun(d.backtest_run!),
+    enabled: !!d.backtest_run,
+    ...opts,
+  })
+  const main = report ? own : test
+  return {
+    main: main.data,
+    shadow: report ? test.data : undefined,
+    loading: main.isLoading,
+    error: main.error,
+  }
+}
+
+const minutes = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
+/** Engine trade times are IST wall-clock encoded as UTC. */
+const tradeTime = (t: number) => new Date(t * 1000).toISOString().slice(11, 16)
+const price = (v: number) => v.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+function TodayTab({
+  ap,
+  days,
+  d,
+  at,
+  onDay,
+  run,
+}: {
+  ap: Autopilot
+  days: AutopilotDay[]
+  d: AutopilotDay
+  at: number
+  onDay: (d: string) => void
+  run: Run
+}) {
+  const n = result(d)
+  const market = marketText(d.regime)
+  // the last 40 days, moved back when an older one is open
+  const from = Math.max(0, Math.min(at - STRIP_DAYS / 2, days.length - STRIP_DAYS))
+  const strip = days
+    .slice(from, from + STRIP_DAYS)
+    .reverse()
+    .map((x) => ({ day: x.day, net: result(x)?.net }))
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <Button size="icon-sm" variant="ghost" aria-label="Previous day" disabled={!days[idx + 1]} onClick={() => onDay(days[idx + 1].day)}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button
+          size="icon-sm"
+          variant="outline"
+          aria-label="Previous day"
+          disabled={!days[at + 1]}
+          onClick={() => onDay(days[at + 1].day)}
+        >
           <IconChevronLeft />
         </Button>
-        <span className="min-w-28 text-center text-sm font-medium">{idx === 0 ? `Latest · ${dayLabel(d.day)}` : dayLabel(d.day)}</span>
-        <Button size="icon-sm" variant="ghost" aria-label="Next day" disabled={idx === 0} onClick={() => onDay(days[idx - 1].day)}>
+        <h2 className="text-base font-semibold">{longDay(d.day)}</h2>
+        <Button
+          size="icon-sm"
+          variant="outline"
+          aria-label="Next day"
+          disabled={at === 0}
+          onClick={() => onDay(days[at - 1].day)}
+        >
           <IconChevronRight />
         </Button>
-        <span className="text-xs text-muted-foreground">← → to move between days</span>
+        {strip.length > 1 && (
+          <DayBars days={strip} selected={d.day} onPick={onDay} className="h-11 flex-1 justify-end" />
+        )}
       </div>
 
-      <Panel>
-        <div className="flex flex-wrap items-end gap-6 p-4">
-          <div>
-            <div className={cn('text-3xl font-semibold tabular-nums', toneText(n?.net))}>{money(n?.net)}</div>
-            <div className="mt-1 text-sm text-muted-foreground">
-              {n ? (
-                <>
-                  <b className="text-foreground">
-                    {n.trades} trades, {n.wins} won
-                  </b>{' '}
-                  ({source}).
-                </>
-              ) : (
-                'No result yet.'
-              )}{' '}
-              {regime && `Market: ${regime}.`}
-            </div>
-          </div>
-          {n && (
-            <StatStrip className="ml-auto">
-              <Stat label="Win rate" value={n.trades ? `${Math.round((n.wins / n.trades) * 100)}%` : '—'} />
-              <Stat label="Profit factor" value={n.profit_factor != null && n.trades ? n.profit_factor.toFixed(2) : '—'} />
-              <Stat label="Worst trade" value={money(n.worst)} tone={tone(n.worst)} />
-              <Stat label="Costs" value={inr(Math.round(n.costs))} />
-            </StatStrip>
+      <div className="flex flex-wrap items-end gap-x-5 gap-y-1.5">
+        <span
+          className={cn(
+            'text-[44px] leading-none font-semibold tracking-tight tabular-nums',
+            toneText(n?.net),
           )}
-        </div>
-        <div className="grid grid-cols-3 border-t border-border sm:grid-cols-6">
-          {STEPS.map((s) => {
-            const st = d.steps[s.id]
-            return (
-              <div key={s.id} className="flex flex-col gap-0.5 border-border px-3 py-2 text-xs not-last:border-r">
-                <span className="flex items-center gap-1.5 font-medium">
-                  <i className={cn('size-1.5 rounded-full', st ? STEP_DOT[st.status] : 'bg-border')} />
-                  {s.label}
-                </span>
-                <span className={cn('truncate', st?.status === 'failed' ? 'text-down' : 'text-muted-foreground')} title={st?.note ?? undefined}>
-                  {st ? st.note || st.status : 'not yet'}
-                </span>
-              </div>
-            )
-          })}
-        </div>
-      </Panel>
-
-      <div className="grid gap-4 lg:grid-cols-[3fr_2fr]">
-        <Panel>
-          <PanelHeader>
-            <PanelTitle hint="the backtest of the day's list">What it did</PanelTitle>
-            <span className="flex-1" />
-            {d.backtest_run && (
-              <Link to="/engine/runs/$runId" params={{ runId: d.backtest_run }} className="text-xs text-accent">
-                Open the run →
-              </Link>
-            )}
-          </PanelHeader>
-          <PanelBody className="p-0">
-            {trades.length ? (
-              <table className="w-full text-sm">
-                <thead className="text-xs text-muted-foreground">
-                  <tr className="border-b border-border">
-                    <th className="px-2 py-1.5 text-left font-normal">Time</th>
-                    <th className="px-2 text-left font-normal">Stock</th>
-                    <th className="px-2 text-right font-normal">Qty</th>
-                    <th className="px-2 text-right font-normal">Entry</th>
-                    <th className="px-2 text-right font-normal">Exit</th>
-                    <th className="px-2 text-right font-normal">P&L</th>
-                  </tr>
-                </thead>
-                <tbody className="tabular-nums">
-                  {trades.map(([sym, t0, , qty, entry, exit, pnl], i) => (
-                    <tr key={i} className="border-b border-border last:border-0">
-                      <td className="px-2 py-1.5 text-muted-foreground">
-                        {new Date(t0 * 1000).toISOString().slice(11, 16)}
-                      </td>
-                      <td className="px-2 font-medium">{sym}</td>
-                      <td className="px-2 text-right">{qty}</td>
-                      <td className="px-2 text-right">{entry.toFixed(2)}</td>
-                      <td className="px-2 text-right">{exit.toFixed(2)}</td>
-                      <td className={cn('px-2 text-right', toneText(pnl))}>{money(pnl)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <p className="p-3 text-sm text-muted-foreground">
-                {run.isLoading ? 'Loading…' : d.backtest_run ? 'No trades - the setup never appeared in these stocks today.' : 'The evening backtest hasn’t run for this day.'}
-              </p>
-            )}
-          </PanelBody>
-        </Panel>
-
-        <div className="flex flex-col gap-4">
-          <Panel>
-            <PanelHeader>
-              <PanelTitle hint="same stocks, same day">Paper vs backtest</PanelTitle>
-            </PanelHeader>
-            <PanelBody className="text-sm">
-              {d.paper && d.backtest ? (
-                <div className="flex justify-between">
-                  <span>
-                    Paper <b className={toneText(d.paper.net)}>{money(d.paper.net)}</b>
-                  </span>
-                  <span>
-                    Backtest <b>{money(d.backtest.net)}</b>
-                  </span>
-                  <span>
-                    Gap <b>{money(d.paper.net - d.backtest.net)}</b>
-                  </span>
-                </div>
-              ) : (
-                <p className="text-muted-foreground">
-                  {ap.config.mode === 'backtest'
-                    ? 'Backtest only - switch to paper to compare the engine’s own fills with the backtest.'
-                    : 'Both numbers appear once the evening has run.'}
-                </p>
-              )}
-            </PanelBody>
-          </Panel>
-          <Panel>
-            <PanelHeader>
-              <PanelTitle>Anything wrong</PanelTitle>
-            </PanelHeader>
-            <PanelBody className="space-y-2 text-sm">
-              {issues.length ? (
-                issues.map((s) => (
-                  <p key={s.id} className="flex gap-2">
-                    <IconAlertTriangle className="mt-0.5 size-4 shrink-0 text-down" />
-                    <span>
-                      <b>{s.label} failed.</b> <span className="text-muted-foreground">{d.steps[s.id]?.note}</span>
-                    </span>
-                  </p>
-                ))
-              ) : (
-                <p className="flex gap-2 text-muted-foreground">
-                  <IconCheck className="mt-0.5 size-4 shrink-0 text-up" /> Every step that ran finished.
-                </p>
-              )}
-              {!!d.dropped?.length && (
-                <p className="text-muted-foreground">{d.dropped.length} stocks were dropped at Check - see the list below.</p>
-              )}
-            </PanelBody>
-          </Panel>
-        </div>
+        >
+          {money(n?.net)}
+        </span>
+        <p className="text-sm">
+          {n
+            ? resultText(n)
+            : d.steps.summary || d.steps.backtest
+              ? 'No result for this day.'
+              : `No result yet. It sums up at ${ap.config.schedule.summary}.`}{' '}
+          {d.paper && d.backtest && `The backtest of the same stocks made ${money(d.backtest.net)}.`}
+          {market && <span className="block text-muted-foreground">{market}</span>}
+        </p>
       </div>
 
-      <Panel>
-        <PanelHeader>
-          <PanelTitle
-            hint={`${d.universe?.length ?? 0} kept · ${traded.size} traded · ${d.dropped?.length ?? 0} dropped${d.screen?.name ? ` · from ${d.screen.kind === 'watchlist' ? 'watchlist' : 'screen'} “${d.screen.name}”` : ''}`}
-          >
-            What it picked
-          </PanelTitle>
-        </PanelHeader>
-        <PanelBody>
-          <Picks kept={d.universe ?? []} dropped={d.dropped ?? []} traded={traded} />
-        </PanelBody>
-      </Panel>
+      {d.alerts.length > 0 && (
+        <ul className="rounded-md border border-warning/40">
+          {d.alerts.map((x) => (
+            <li
+              key={`${x.kind}-${x.step}`}
+              className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3.5 py-2.5 text-sm last:border-0"
+            >
+              <IconAlertTriangle
+                className={cn('size-4 shrink-0', x.kind === 'failed' ? 'text-down' : 'text-warning')}
+              />
+              <span className="min-w-0 flex-1 basis-72">
+                <span className="font-medium">{x.title}.</span>{' '}
+                <span className="text-muted-foreground">{x.detail}</span>
+              </span>
+              <AlertFix alert={x} day={d.day} run={run} />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Timeline ap={ap} d={d} />
     </div>
   )
 }
 
-function DaysTab({ days, onDay }: { days: AutopilotDay[]; onDay: (d: string) => void }) {
-  if (!days.length) return <p className="text-sm text-muted-foreground">No days recorded yet.</p>
-  return (
-    <Panel>
-      <table className="w-full text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b border-border">
-            <th className="px-3 py-2 text-left font-normal">Day</th>
-            <th className="px-2 text-left font-normal">Market</th>
-            <th className="px-2 text-right font-normal">Stocks</th>
-            <th className="px-2 text-right font-normal">Trades</th>
-            <th className="px-2 text-right font-normal">Won</th>
-            <th className="px-2 text-right font-normal">Paper</th>
-            <th className="px-2 text-right font-normal">Backtest</th>
-            <th className="px-2 text-left font-normal">Steps</th>
-          </tr>
-        </thead>
-        <tbody className="tabular-nums">
-          {days.map((d) => {
-            const n = result(d)
-            return (
-              <tr
-                key={d.day}
-                onClick={() => onDay(d.day)}
-                className="cursor-pointer border-b border-border last:border-0 [@media(hover:hover)]:hover:bg-muted/50"
-              >
-                <td className="px-3 py-1.5">{dayLabel(d.day)}</td>
-                <td className="px-2 text-xs text-muted-foreground">
-                  {d.regime?.trend ? TREND[d.regime.trend] : '—'}
-                  {d.regime?.vix != null && ` · VIX ${d.regime.vix.toFixed(0)}`}
-                </td>
-                <td className="px-2 text-right">{d.universe?.length ?? '—'}</td>
-                <td className="px-2 text-right">{n?.trades ?? '—'}</td>
-                <td className="px-2 text-right">{n?.wins ?? '—'}</td>
-                <td className={cn('px-2 text-right', toneText(d.paper?.net))}>{money(d.paper?.net)}</td>
-                <td className={cn('px-2 text-right', d.paper ? 'text-muted-foreground' : toneText(d.backtest?.net))}>
-                  {money(d.backtest?.net)}
-                </td>
-                <td className="px-2">
-                  <StepDots day={d} />
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </Panel>
+const ROW = 'grid grid-cols-[8rem_minmax(12rem,1fr)_15rem] items-center border-b border-border'
+
+function Timeline({ ap, d }: { ap: Autopilot; d: AutopilotDay }) {
+  const { main, shadow, loading, error } = useDayRuns(d)
+
+  // A step's place on the day. A re-run on a later date has no place on it: it sits at the end, dated.
+  const point = (step: AutopilotStepName) => {
+    const s = d.steps[step]
+    if (!s) return null
+    const same = istDay(s.at) === d.day
+    return {
+      ...s,
+      at: same ? minutes(istTime(s.at)) : Infinity,
+      label: same ? istTime(s.at) : `${shortDay(istDay(s.at))}, ${istTime(s.at)}`,
+    }
+  }
+  const picked = point('check') ?? point('pick')
+  const summed = point('summary')
+  const inDay = [picked?.at, summed?.at].filter((m): m is number => m != null && Number.isFinite(m))
+  const lo = Math.min(8 * 60, ...inDay.map((m) => m - 10))
+  const hi = Math.min(24 * 60, Math.max(19 * 60, ...inDay.map((m) => m + 40)))
+  const x = (m: number) => ((Math.min(m, hi) - lo) / (hi - lo)) * 100
+  const stepMin = hi - lo > 700 ? 120 : 60
+  const ticks: number[] = []
+  for (let t = Math.ceil((lo + 20) / stepMin) * stepMin; t < hi - 10; t += stepMin) ticks.push(t)
+
+  const trades = (r: EngineRun | undefined) => {
+    const by = new Map<string, EngineRun['trades']>()
+    for (const t of r?.trades ?? []) by.set(t[0], [...(by.get(t[0]) ?? []), t])
+    return by
+  }
+  const mine = trades(main)
+  const theirs = trades(shadow)
+  const universe = new Map((d.universe ?? []).map((k) => [k.symbol, k]))
+  // the engine can trade a list other than today's (a failed hand-over leaves yesterday's on the VM)
+  const symbols = [...new Set([...mine.keys(), ...theirs.keys(), ...universe.keys()])]
+  const runId = d.paper_report?.replace(/\.json$/, '') ?? d.backtest_run
+  const dropped = d.dropped ?? []
+
+  const session = (
+    <i
+      className="absolute inset-y-0 border-x border-dashed border-input bg-muted/30"
+      style={{ left: `${x(9 * 60 + 15)}%`, right: `${100 - x(15 * 60 + 30)}%` }}
+    />
   )
-}
-
-const REGIME_LABEL = (key: string | null) => {
-  if (!key) return '—'
-  const [t, v] = key.split('|') as [keyof typeof TREND, keyof typeof VOL]
-  return `${VOL[v][0].toUpperCase()}${VOL[v].slice(1)}, ${TREND[t]}`
-}
-
-function ReviewTab({ autopilotId }: { autopilotId: number }) {
-  const { data: r } = useQuery({ queryKey: ['autopilot', autopilotId, 'review'], queryFn: () => getAutopilotReview(autopilotId) })
-  const weekdays = useMemo(
-    () => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((name, k) => [name, r?.weekday[String(k)]?.avg ?? null] as const),
-    [r],
+  const node = (m: number, label: ReactNode, sub: string, look: string, side: 'left' | 'right') => (
+    <>
+      <i
+        className={cn('absolute top-3 -ml-1.5 size-3 rounded-full border-2 border-card ring-1', look)}
+        style={{ left: `${x(m)}%` }}
+      />
+      <span
+        className={cn(
+          'absolute top-7 text-xs leading-tight whitespace-nowrap',
+          side === 'left' ? '-translate-x-full pl-0 text-right' : '',
+        )}
+        style={{ left: `calc(${x(m)}% ${side === 'left' ? '+ 6px' : '- 5px'})` }}
+      >
+        {label}
+        <span className="block text-2xs text-muted-foreground tabular-nums">{sub}</span>
+      </span>
+    </>
   )
-  if (!r) return <Spinner />
-  if (!r.days) return <p className="text-sm text-muted-foreground">The review fills in as days are recorded.</p>
-  const maxWd = Math.max(1, ...weekdays.map(([, v]) => Math.abs(v ?? 0)))
-  const maxCell = Math.max(1, ...Object.values(r.grid).map((g) => Math.abs(g.avg)))
-  const W = 600
-  const H = 120
-  const pts = r.rolling.filter((p) => p.win_rate != null)
-  return (
-    <div className="space-y-4">
-      <StatStrip bordered>
-        <Stat label={`Last ${r.days} days`} value={money(r.net)} tone={tone(r.net)} delta={`${r.green} green days`} />
-        <Stat label="Max drawdown" value={inr(Math.round(r.drawdown))} delta={`now ${inr(Math.round(r.current_drawdown))} below the peak`} />
-        <Stat label="Best conditions" value={REGIME_LABEL(r.best)} delta="3+ days in that cell" />
-        <Stat label="Worst conditions" value={REGIME_LABEL(r.worst)} />
-        <Stat
-          label="Paper vs backtest"
-          value={r.gap.avg == null ? '—' : money(r.gap.avg)}
-          delta={r.gap.days ? `average gap over ${r.gap.days} days` : 'needs paper days'}
-        />
-      </StatStrip>
+  const look = (s: { status: string } | null, wrong: boolean) =>
+    s?.status === 'failed'
+      ? 'bg-down ring-down'
+      : s?.status === 'running'
+        ? 'bg-accent ring-accent'
+        : wrong
+          ? 'bg-warning ring-warning'
+          : 'bg-up ring-up'
+  const pickedLate = !!picked && x(picked.at) > 60
+  const waiting = !summed && !ap.paused && d.day === istDay(new Date())
+  const pickWrong = d.alerts.some((a) => ['pick', 'check', 'handover'].includes(a.step))
+  const sumWrong = d.alerts.some((a) => ['collect', 'backtest', 'summary'].includes(a.step))
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel>
-          <PanelHeader>
-            <PanelTitle hint="average day, NIFTY trend × India VIX">When it works</PanelTitle>
-          </PanelHeader>
-          <PanelBody>
-            <table className="w-full text-sm">
-              <thead className="text-xs text-muted-foreground">
-                <tr>
-                  <th />
-                  <th className="py-1 font-normal">VIX &lt; 13</th>
-                  <th className="font-normal">13–18</th>
-                  <th className="font-normal">&gt; 18</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(['up', 'flat', 'down'] as const).map((t) => (
-                  <tr key={t}>
-                    <td className="pr-2 text-xs text-muted-foreground">NIFTY {TREND[t]}</td>
-                    {(['low', 'normal', 'high'] as const).map((v) => {
-                      const g = r.grid[`${t}|${v}`]
-                      if (!g) return <td key={v} className="h-12 text-center text-muted-foreground">—</td>
-                      const a = Math.round((Math.abs(g.avg) / maxCell) * 45 + 6)
-                      return (
-                        <td
-                          key={v}
-                          className="h-12 rounded text-center tabular-nums"
-                          style={{ background: `color-mix(in srgb, ${g.avg >= 0 ? 'var(--up)' : 'var(--down)'} ${a}%, transparent)` }}
-                        >
-                          {money(g.avg)}
-                          <div className="text-2xs text-muted-foreground">
-                            {g.days} days{g.win_rate != null && ` · ${Math.round(g.win_rate)}% won`}
-                          </div>
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </PanelBody>
-        </Panel>
-        <Panel>
-          <PanelHeader>
-            <PanelTitle hint="average day">By weekday</PanelTitle>
-          </PanelHeader>
-          <PanelBody>
-            <div className="flex h-36 items-end gap-3">
-              {weekdays.map(([name, v]) => (
-                <div key={name} className="flex flex-1 flex-col items-center gap-1 text-xs">
-                  <span className={cn('tabular-nums', toneText(v))}>{money(v)}</span>
-                  <i
-                    className={cn('w-full rounded-sm opacity-75', (v ?? 0) >= 0 ? 'bg-up' : 'bg-down')}
-                    style={{ height: `${Math.max(3, (Math.abs(v ?? 0) / maxWd) * 80)}px` }}
-                  />
-                  <span className="text-muted-foreground">{name}</span>
-                </div>
+  const idle = (s: string): ReactNode =>
+    loading ? (
+      'loading…'
+    ) : error ? (
+      'run not found'
+    ) : d.no_bars.includes(s) ? (
+      <span className="text-warning">no bars for the day</span>
+    ) : main ? (
+      'no entry'
+    ) : (
+      'not tested yet'
+    )
+
+  return (
+    <Block
+      title="How the day went"
+      action={
+        runId && (
+          <Link to="/engine/runs/$runId" params={{ runId }} className={textLink}>
+            Open the full run
+          </Link>
+        )
+      }
+    >
+      <div className="overflow-x-auto">
+        <div className="min-w-[46rem] text-sm">
+          <div className={cn(ROW, 'text-xs text-muted-foreground')}>
+            <span />
+            <div className="relative h-6 tabular-nums">
+              {ticks.map((t) => (
+                <span key={t} className="absolute -translate-x-1/2" style={{ left: `${x(t)}%` }}>
+                  {String(t / 60).padStart(2, '0')}:00
+                </span>
               ))}
             </div>
-          </PanelBody>
-        </Panel>
+            <div className="grid grid-cols-3 gap-2 text-right">
+              <span>Entry</span>
+              <span>Exit</span>
+              <span>P&L</span>
+            </div>
+          </div>
+
+          <div className={ROW}>
+            <span className="font-medium">Autopilot</span>
+            <div className="relative h-16">
+              {session}
+              {picked &&
+                node(
+                  picked.at,
+                  picked.status === 'failed'
+                    ? 'Pick failed'
+                    : picked.status === 'running'
+                      ? 'Picking'
+                      : `Picked ${universe.size}`,
+                  `${picked.label}, ${dropped.length ? `${dropped.length} dropped` : 'none dropped'}`,
+                  look(picked, pickWrong),
+                  pickedLate ? 'left' : 'right',
+                )}
+              {summed
+                ? node(
+                    summed.at,
+                    summed.status === 'failed'
+                      ? 'Summary failed'
+                      : summed.status === 'running'
+                        ? 'Summing up'
+                        : 'Summed up',
+                    `${summed.label}${sumWrong ? ', with problems' : ''}`,
+                    look(summed, sumWrong),
+                    pickedLate ? 'right' : 'left',
+                  )
+                : waiting &&
+                  node(
+                    minutes(ap.config.schedule.summary),
+                    'Sums up',
+                    ap.config.schedule.summary,
+                    'bg-card ring-muted-foreground',
+                    'left',
+                  )}
+            </div>
+            <span />
+          </div>
+
+          {symbols.map((s) => {
+            const own = mine.get(s) ?? []
+            const test = theirs.get(s) ?? []
+            const k = universe.get(s)
+            const pnl = own.reduce((sum, t) => sum + t[6], 0)
+            return (
+              <div key={s} className={ROW}>
+                <span
+                  className={cn('truncate pr-2', own.length ? 'font-medium' : 'text-muted-foreground')}
+                  title={
+                    [k?.name, k?.turnover_cr != null ? `₹${Math.round(k.turnover_cr)} cr a day` : k?.note]
+                      .filter(Boolean)
+                      .join(', ') || undefined
+                  }
+                >
+                  {s}
+                </span>
+                <div className="relative h-10">
+                  {session}
+                  {own.map((t, i) => (
+                    <TradeBar
+                      key={i}
+                      t={t}
+                      x={x}
+                      className={cn('top-3 h-4', t[6] >= 0 ? 'bg-up' : 'bg-down')}
+                    />
+                  ))}
+                  {test.map((t, i) => (
+                    <TradeBar
+                      key={i}
+                      t={t}
+                      x={x}
+                      className={cn('bottom-1 h-1.5 border', t[6] >= 0 ? 'border-up' : 'border-down')}
+                    />
+                  ))}
+                </div>
+                <div className="grid grid-cols-3 gap-2 text-right tabular-nums">
+                  {own.length === 1 ? (
+                    <>
+                      <span>{price(own[0][4])}</span>
+                      <span>{price(own[0][5])}</span>
+                    </>
+                  ) : (
+                    <span className={cn('col-span-2', !own.length && 'col-span-3 text-muted-foreground')}>
+                      {own.length ? `${own.length} trades` : idle(s)}
+                    </span>
+                  )}
+                  {own.length > 0 && <span className={toneText(pnl)}>{money(pnl)}</span>}
+                </div>
+              </div>
+            )
+          })}
+          {!symbols.length && (
+            <p className="border-b border-border py-3 text-muted-foreground">No stocks were picked.</p>
+          )}
+        </div>
       </div>
 
-      <Panel>
-        <PanelHeader>
-          <PanelTitle hint="rolling 20-day win rate">Is it still working</PanelTitle>
-        </PanelHeader>
-        <PanelBody>
-          {pts.length > 1 ? (
-            <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-32 w-full" role="img" aria-label="Rolling win rate">
-              <line x1="0" x2={W} y1={H / 2} y2={H / 2} stroke="var(--border)" strokeDasharray="3 3" />
-              <polyline
-                points={pts.map((p, i) => `${(i / (pts.length - 1)) * W},${H - ((p.win_rate ?? 0) / 100) * H}`).join(' ')}
-                fill="none"
-                stroke="var(--foreground)"
-                strokeWidth="1.6"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-          ) : (
-            <p className="text-sm text-muted-foreground">Needs a few days with trades.</p>
+      {dropped.length > 0 && (
+        <details className="border-b border-border py-2.5 text-sm">
+          <summary className="cursor-pointer text-muted-foreground">
+            {plural(dropped.length, 'stock')} dropped at the check
+          </summary>
+          <ul className="mt-2 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+            {dropped.map((x) => (
+              <li key={x.symbol} className="flex gap-3">
+                <span className="w-28 shrink-0 truncate">{x.symbol}</span>
+                <span className="text-muted-foreground">{x.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <p className="pt-3 text-xs text-muted-foreground">
+        Shaded is market hours. P&L per trade is before costs.{' '}
+        {shadow
+          ? `Solid bars are ${ap.config.mode === 'live' ? 'the engine’s' : 'paper'} fills, outlined ones the backtest of the same stocks.`
+          : ap.config.mode === 'backtest' &&
+            'In paper mode the engine trades this list live, and its fills show here next to the backtest.'}
+      </p>
+    </Block>
+  )
+}
+
+function TradeBar({
+  t,
+  x,
+  className,
+}: {
+  t: EngineRun['trades'][number]
+  x: (m: number) => number
+  className: string
+}) {
+  const [a, b] = [tradeTime(t[1]), tradeTime(t[2])]
+  const left = x(minutes(a))
+  return (
+    <i
+      className={cn('absolute min-w-1 rounded-xs', className)}
+      style={{ left: `${left}%`, width: `${Math.max(0, x(minutes(b)) - left)}%` }}
+      title={`${a} to ${b}: ${plural(Math.abs(t[3]), 'share')}${t[3] < 0 ? ' short' : ''}, ${price(t[4])} → ${price(t[5])}, ${money(t[6])}`}
+    />
+  )
+}
+
+// --- days ---------------------------------------------------------------------------------------------
+
+const isoDay = (x: Date) =>
+  `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+
+function DaysTab({
+  ap,
+  days,
+  d,
+  onDay,
+  onOpen,
+}: {
+  ap: Autopilot
+  days: AutopilotDay[]
+  d: AutopilotDay
+  onDay: (d: string) => void
+  onOpen: () => void
+}) {
+  const [all, setAll] = useState(false)
+  const { main } = useDayRuns(d)
+  const { weeks, cols } = useMemo(() => {
+    const by = new Map(days.map((x) => [x.day, x]))
+    // NSE sometimes trades on a weekend (Budget day, Muhurat): show those columns only then
+    const weekend = days.some((x) => new Date(`${x.day}T00:00:00`).getDay() % 6 === 0)
+    const n = weekend ? 7 : 5
+    const monday = new Date(`${days.at(-1)!.day}T00:00:00`)
+    monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7))
+    const out: { day: string; row?: AutopilotDay }[][] = []
+    for (const last = days[0].day; isoDay(monday) <= last; monday.setDate(monday.getDate() + 7)) {
+      out.push(
+        Array.from({ length: n }, (_, k) => {
+          const c = new Date(monday)
+          c.setDate(c.getDate() + k)
+          return { day: isoDay(c), row: by.get(isoDay(c)) }
+        }),
+      )
+    }
+    return { weeks: out.reverse(), cols: n }
+  }, [days])
+
+  const done = days.filter((x) => result(x))
+  const total = done.reduce((s, x) => s + result(x)!.net, 0)
+  const green = done.filter((x) => result(x)!.net > 0).length
+  const red = done.filter((x) => result(x)!.net < 0).length
+  const max = Math.max(...done.map((x) => Math.abs(result(x)!.net)), 1)
+  const shown = all ? weeks : weeks.slice(0, WEEKS)
+  const n = result(d)
+
+  const exportCsv = () =>
+    downloadCsv(
+      {
+        headers: [
+          'Day',
+          'Picked',
+          'Trades',
+          'Won',
+          'Paper/live',
+          'Backtest',
+          'Costs',
+          'NIFTY %',
+          'VIX',
+          'Trend',
+          'Problems',
+        ],
+        rows: [...days]
+          .reverse()
+          .map((x) => [
+            x.day,
+            x.universe?.length,
+            result(x)?.trades,
+            result(x)?.wins,
+            x.paper?.net,
+            x.backtest?.net,
+            result(x)?.costs,
+            x.regime?.nifty_pct?.toFixed(2),
+            x.regime?.vix,
+            x.regime?.trend,
+            x.alerts.map((a) => a.title).join('; '),
+          ]),
+      },
+      `autopilot-${ap.config.name.replace(/[^\w-]+/g, '-').toLowerCase()}-days`,
+    )
+
+  return (
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <Block
+        title={`${money(total)} over ${plural(done.length, 'day')}`}
+        hint={`${green} green, ${red} red`}
+        action={
+          <button type="button" className={textLink} onClick={exportCsv}>
+            Export CSV
+          </button>
+        }
+      >
+        <div
+          className="grid gap-1 text-xs [grid-template-columns:repeat(var(--cols),minmax(0,1fr))] sm:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))_5.5rem]"
+          style={{ '--cols': cols } as React.CSSProperties}
+        >
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].slice(0, cols).map((w) => (
+            <span key={w} className="px-0.5 text-muted-foreground">
+              {w}
+            </span>
+          ))}
+          <span className="hidden text-right text-muted-foreground sm:block">Week</span>
+          {shown.map((week) => {
+            const nets = week.flatMap((c) => (c.row && result(c.row) ? [result(c.row)!.net] : []))
+            const sum = nets.reduce((s, v) => s + v, 0)
+            return [
+              ...week.map(({ day, row }) => {
+                if (!row)
+                  return (
+                    <span
+                      key={day}
+                      className="min-h-18 rounded-sm border border-dashed border-border px-2 py-1.5 text-muted-foreground/70"
+                    >
+                      {shortDay(day)}
+                    </span>
+                  )
+                const r = result(row)
+                return (
+                  <button
+                    key={day}
+                    type="button"
+                    onClick={() => onDay(day)}
+                    aria-pressed={row === d}
+                    style={r ? tint(r.net, max) : undefined}
+                    className={cn(
+                      'flex min-h-18 min-w-0 flex-col rounded-sm px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      !r && 'border border-border',
+                      row === d && 'ring-2 ring-accent',
+                    )}
+                  >
+                    <span className="flex w-full justify-between">
+                      {shortDay(day)}
+                      {row.alerts.length > 0 && (
+                        <IconAlertTriangle className="size-3.5 text-warning" aria-label="had problems" />
+                      )}
+                    </span>
+                    <span className="mt-auto text-sm font-semibold tabular-nums max-sm:text-2xs">
+                      {r ? money(r.net) : 'no result'}
+                    </span>
+                    {r && (
+                      <span className="text-2xs tabular-nums max-sm:hidden">
+                        {r.trades ? `${r.wins} of ${r.trades} won` : 'no trades'}
+                      </span>
+                    )}
+                  </button>
+                )
+              }),
+              <span
+                key={`${week[0].day}-sum`}
+                className="hidden flex-col justify-end py-1.5 text-right tabular-nums sm:flex"
+              >
+                {nets.length > 0 && (
+                  <>
+                    <span className={cn('text-sm', toneText(sum))}>{money(sum)}</span>
+                    <span className="text-2xs text-muted-foreground">{plural(nets.length, 'day')}</span>
+                  </>
+                )}
+              </span>,
+            ]
+          })}
+        </div>
+        {shown.length < weeks.length && (
+          <Button size="sm" variant="outline" className="mt-3" onClick={() => setAll(true)}>
+            Show {plural(weeks.length - shown.length, 'older week')}
+          </Button>
+        )}
+      </Block>
+
+      <Block title={longDay(d.day)} className="lg:sticky lg:top-4">
+        <div className="space-y-3.5">
+          <div>
+            <span
+              className={cn(
+                'text-[28px] leading-tight font-semibold tracking-tight tabular-nums',
+                toneText(n?.net),
+              )}
+            >
+              {money(n?.net)}
+            </span>
+            <p className="text-sm text-muted-foreground">{n ? resultText(n) : 'No result for this day.'}</p>
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm tabular-nums [&_dd]:text-right [&_dt]:text-muted-foreground">
+            {d.paper && (
+              <>
+                <dt>{ap.config.mode === 'live' ? 'Engine' : 'Paper'}</dt>
+                <dd className={toneText(d.paper.net)}>{money(d.paper.net)}</dd>
+                <dt>Backtest</dt>
+                <dd className={toneText(d.backtest?.net)}>{money(d.backtest?.net)}</dd>
+              </>
+            )}
+            <dt>Picked</dt>
+            <dd>{plural(d.universe?.length ?? 0, 'stock')}</dd>
+            {d.regime?.nifty_pct != null && (
+              <>
+                <dt>NIFTY</dt>
+                <dd>
+                  {d.regime.nifty_pct >= 0 ? '+' : '−'}
+                  {Math.abs(d.regime.nifty_pct).toFixed(2)}%
+                </dd>
+              </>
+            )}
+            {d.regime?.vix != null && (
+              <>
+                <dt>VIX</dt>
+                <dd>{d.regime.vix.toFixed(1)}</dd>
+              </>
+            )}
+          </dl>
+          {!!main?.trades.length && (
+            <ul className="space-y-1 border-t border-border pt-3 text-sm tabular-nums">
+              {main.trades.map((t, i) => (
+                <li key={i} className="flex gap-2">
+                  <span>{t[0]}</span>
+                  <span className="text-muted-foreground">{tradeTime(t[1])}</span>
+                  <span className={cn('ml-auto', toneText(t[6]))}>{money(t[6])}</span>
+                </li>
+              ))}
+            </ul>
           )}
-          <p className="mt-1 text-xs text-muted-foreground">
-            Dashed line = 50%. A win rate sliding well under what the strategy showed in testing is the early sign to pause and
-            re-tune. Stock lists overlapped {r.overlap.length ? Math.round(r.overlap.reduce((s, x) => s + x, 0) / r.overlap.length) : '—'} names
-            day to day on average.
-          </p>
-        </PanelBody>
-      </Panel>
+          {d.alerts.map((a) => (
+            <p
+              key={`${a.kind}-${a.step}`}
+              className={cn('text-sm', a.kind === 'failed' ? 'text-down' : 'text-warning')}
+            >
+              {a.title}.
+            </p>
+          ))}
+          <Button variant="outline" className="w-full" onClick={onOpen}>
+            Open this day
+          </Button>
+        </div>
+      </Block>
     </div>
   )
 }
 
-function ConfigTab({ ap }: { ap: Autopilot }) {
-  const { data: history } = useQuery({ queryKey: ['autopilot', ap.id, 'history'], queryFn: () => getAutopilotHistory(ap.id) })
-  const c = ap.config
-  const rows: [string, string][] = [
-    ['Stocks', `${sourceLabel(c)} · max ${c.universe.max} · turnover ≥ ₹${c.universe.min_turnover_cr} cr · price ₹${c.universe.price_min}–₹${c.universe.price_max} · rank by ${c.universe.rank === 'screen' ? (c.source === 'watchlist' ? 'list order' : 'screen order') : 'turnover'}`],
-    ['Strategy', `${c.strategy} · ${c.interval} · ${Object.entries(c.params).map(([k, v]) => `${k}=${v}`).join(' ') || 'engine defaults'} · ${c.cost_bps} bps`],
-    ['Risk', `${inr(c.risk.capital)} · ${c.risk.max_positions} positions · stop at −${inr(c.risk.max_loss_day)}/day · ≤ ${c.risk.max_qty} shares/order · auto-pause at ${c.risk.auto_pause_dd ? inr(c.risk.auto_pause_dd) : 'off'}`],
-    ['Schedule', `Pick ${c.schedule.pick} · Summary ${c.schedule.summary} · NSE trading days only`],
-    ['Telegram', { summary: 'every summary', failures: 'only failures', off: 'off' }[c.notify.telegram]],
-    ['Mode', MODE_BADGE[c.mode].label],
-  ]
+// --- review -------------------------------------------------------------------------------------------
+
+function ReviewTab({ autopilotId }: { autopilotId: number }) {
+  const { data: r, error } = useQuery({
+    queryKey: ['autopilot', autopilotId, 'review'],
+    queryFn: () => getAutopilotReview(autopilotId),
+  })
+  if (error) return <p className="text-sm text-down">{errText(error)}</p>
+  if (!r) return <Spinner />
+  if (!r.days)
+    return <p className="text-sm text-muted-foreground">The review starts once a day has a result.</p>
+
+  const enough = r.days >= REVIEW_DAYS
+  const left = REVIEW_DAYS - r.days
+  const maxCell = Math.max(...Object.values(r.grid).map((g) => Math.abs(g.avg)), 1)
+
+  const equity = [0, ...r.rolling.map((p) => p.equity)]
+  const [lo, hi] = [Math.min(...equity), Math.max(...equity)]
+  const [W, H] = [1000, 180]
+  const X = (i: number) => (i / (equity.length - 1)) * W
+  const Y = (v: number) => 8 + (1 - (v - lo) / (hi - lo || 1)) * (H - 16)
+  const versions = r.rolling.flatMap((p, i) => (i && p.config_id !== r.rolling[i - 1].config_id ? [i] : []))
+
+  // weekend sessions are rare enough to leave out of "by weekday"
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((name, k) => ({ name, w: r.weekday[String(k)] }))
+  const maxDay = Math.max(...weekdays.map(({ w }) => Math.abs(w?.avg ?? 0)), 1)
+
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel>
-        <PanelHeader>
-          <PanelTitle hint={`v${history?.length ?? 1}`}>Current</PanelTitle>
-        </PanelHeader>
-        <PanelBody>
-          <dl className="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 text-sm">
-            {rows.map(([k, v]) => (
-              <div key={k} className="contents">
-                <dt className="text-muted-foreground">{k}</dt>
-                <dd className="break-words">{v}</dd>
-              </div>
-            ))}
+    <div className="space-y-4">
+      <section className="grid items-center gap-x-8 gap-y-4 rounded-md border border-border bg-card p-4 md:grid-cols-[minmax(0,1fr)_18rem]">
+        <div>
+          <h2 className="text-lg font-semibold">
+            {!enough
+              ? 'Too early to say'
+              : r.net > 0
+                ? 'Making money so far'
+                : r.net < 0
+                  ? 'Losing money so far'
+                  : 'Flat so far'}
+          </h2>
+          <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+            {enough ? (
+              <>
+                {r.wins} of {r.trades} trades won.{' '}
+                {r.recent_win_rate != null &&
+                  r.earlier_win_rate != null &&
+                  `The last 10 days won ${Math.round(r.recent_win_rate)}%, against ${Math.round(r.earlier_win_rate)}% before that. `}
+                {r.drawdown > 0 &&
+                  `The worst fall from a peak was ${inr(Math.round(r.drawdown))}${r.current_drawdown > 0 ? `, and it is ${inr(Math.round(r.current_drawdown))} below its peak now` : ''}.`}
+              </>
+            ) : (
+              <>
+                {plural(r.days, 'day')} and {plural(r.trades, 'trade')} so far. Any pattern below can be
+                coincidence until about {REVIEW_DAYS} days, so nothing here is called best or worst yet.
+              </>
+            )}
+          </p>
+        </div>
+        {enough ? (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm tabular-nums [&_dd]:text-right [&_dt]:text-muted-foreground">
+            <dt>Total</dt>
+            <dd className={toneText(r.net)}>{money(r.net)}</dd>
+            <dt>Average day</dt>
+            <dd className={toneText(r.net)}>{money(r.net / r.days)}</dd>
+            <dt>Green days</dt>
+            <dd>
+              {r.green} of {r.days}
+            </dd>
+            {r.gap.avg != null && (
+              <>
+                <dt>Paper vs backtest</dt>
+                <dd>{money(r.gap.avg)} a day</dd>
+              </>
+            )}
           </dl>
-        </PanelBody>
-      </Panel>
-      <Panel>
-        <PanelHeader>
-          <PanelTitle>History</PanelTitle>
-        </PanelHeader>
-        <PanelBody className="p-0">
-          <table className="w-full text-sm">
+        ) : (
+          <div>
+            <div
+              role="progressbar"
+              aria-label="Days until the review is ready"
+              aria-valuenow={r.days}
+              aria-valuemin={0}
+              aria-valuemax={REVIEW_DAYS}
+              className="h-1.5 overflow-hidden rounded-full bg-muted"
+            >
+              <i className="block h-full bg-accent" style={{ width: `${(r.days / REVIEW_DAYS) * 100}%` }} />
+            </div>
+            <p className="mt-2 text-sm tabular-nums">
+              {r.days} of {REVIEW_DAYS} days, {plural(left, 'trading day')} to go
+            </p>
+          </div>
+        )}
+      </section>
+
+      <Block title="Money over time" hint={`${money(r.net)} now, worst fall ${inr(Math.round(r.drawdown))}`}>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="h-45 w-full"
+          role="img"
+          aria-label={`Running total over ${plural(r.days, 'day')}, now ${money(r.net)}`}
+        >
+          <line
+            x1="0"
+            x2={W}
+            y1={Y(0)}
+            y2={Y(0)}
+            stroke="var(--input)"
+            strokeDasharray="4 4"
+            vectorEffect="non-scaling-stroke"
+          />
+          {versions.map((i) => (
+            <line
+              key={i}
+              x1={X(i)}
+              x2={X(i)}
+              y1="0"
+              y2={H}
+              stroke="var(--accent)"
+              strokeOpacity="0.6"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          <polyline
+            points={equity.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}
+            fill="none"
+            stroke="var(--foreground)"
+            strokeWidth="1.75"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+        <p className="mt-1.5 flex justify-between gap-3 text-xs text-muted-foreground">
+          <span>{dayLabel(r.rolling[0].day)}</span>
+          {versions.length > 0 && <span>Blue lines mark config changes</span>}
+          <span>{dayLabel(r.rolling.at(-1)!.day)}</span>
+        </p>
+      </Block>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Block title="By market" hint="average day">
+          <table className="w-full table-fixed border-separate border-spacing-1 text-sm">
+            <thead className="text-left text-xs text-muted-foreground [&_th]:px-1 [&_th]:font-normal">
+              <tr>
+                <th scope="col">NIFTY</th>
+                <th scope="col">VIX under 13</th>
+                <th scope="col">13 to 18</th>
+                <th scope="col">Over 18</th>
+              </tr>
+            </thead>
             <tbody>
-              {(history ?? []).map((h, i, all) => (
-                <tr key={h.id} className="border-b border-border align-top last:border-0">
-                  <td className="px-3 py-1.5 font-medium">v{all.length - i}</td>
-                  <td className="px-2 py-1.5 whitespace-nowrap text-muted-foreground">{new Date(h.at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}</td>
-                  <td className="px-2 py-1.5">{h.changes.join(' · ')}</td>
+              {(['up', 'flat', 'down'] as const).map((t) => (
+                <tr key={t}>
+                  <th scope="row" className="px-1 text-left text-xs font-normal text-muted-foreground">
+                    {TREND[t][0].toUpperCase() + TREND[t].slice(1)}
+                  </th>
+                  {(['low', 'normal', 'high'] as const).map((v) => {
+                    const g = r.grid[`${t}|${v}`]
+                    const thin = !g || g.days < CELL_DAYS
+                    return (
+                      <td
+                        key={v}
+                        style={thin ? undefined : tint(g.avg, maxCell)}
+                        className={cn(
+                          'h-12 rounded-sm px-2 leading-tight tabular-nums',
+                          thin && 'border border-border',
+                        )}
+                      >
+                        {!g ? (
+                          <span className="text-xs text-muted-foreground">no days yet</span>
+                        ) : (
+                          <>
+                            <span className={thin ? '' : 'font-semibold'}>{money(g.avg)}</span>
+                            <span className="block text-2xs">
+                              {plural(g.days, 'day')}
+                              {thin ? ', too few' : g.win_rate != null && `, ${Math.round(g.win_rate)}% won`}
+                            </span>
+                          </>
+                        )}
+                      </td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
-        </PanelBody>
-      </Panel>
+        </Block>
+
+        <Block title="By weekday" hint="average day">
+          <div className="grid h-42 grid-cols-5 text-center text-xs">
+            {weekdays.map(({ name, w }) => {
+              const up = (w?.avg ?? 0) >= 0
+              const h = w ? (Math.abs(w.avg) / maxDay) * 26 : 0
+              return (
+                <div key={name} className="relative">
+                  <i className="absolute inset-x-0 top-[44%] border-t border-input" />
+                  {w && (
+                    <>
+                      <i
+                        className={cn(
+                          'absolute inset-x-[24%] rounded-xs',
+                          up ? 'bg-up' : 'bg-down',
+                          w.days < CELL_DAYS && 'opacity-50',
+                        )}
+                        style={{ [up ? 'bottom' : 'top']: up ? '56%' : '44%', height: `${h}%` }}
+                      />
+                      <span
+                        className="absolute inset-x-0 tabular-nums"
+                        style={{ [up ? 'bottom' : 'top']: `calc(${up ? 56 : 44}% + ${h}% + 3px)` }}
+                      >
+                        {money(w.avg)}
+                      </span>
+                    </>
+                  )}
+                  <span className="absolute inset-x-0 bottom-0 text-muted-foreground">
+                    {name}, {w ? plural(w.days, 'day') : 'none'}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </Block>
+      </div>
     </div>
   )
 }
 
-function LogTab({ days }: { days: AutopilotDay[] }) {
-  const rows = days.flatMap((d) =>
-    STEPS.filter((s) => d.steps[s.id])
-      .map((s) => ({ day: d.day, step: s.label, ...d.steps[s.id]! }))
-      .sort((a, b) => b.at.localeCompare(a.at)),
-  )
-  if (!rows.length) return <p className="text-sm text-muted-foreground">Nothing has run yet.</p>
-  const variant = { ok: 'success', running: 'accent', skipped: 'secondary', failed: 'destructive' } as const
+// --- config -------------------------------------------------------------------------------------------
+
+function ConfigTab({ ap }: { ap: Autopilot }) {
+  const invalidate = useInvalidate()
+  const { data: history } = useQuery({
+    queryKey: ['autopilot', ap.id, 'history'],
+    queryFn: () => getAutopilotHistory(ap.id),
+  })
+  const { data: telegram } = useQuery({ queryKey: ['telegramConfig'], queryFn: getTelegramConfig })
+  const [back, setBack] = useState<{ v: number; h: AutopilotHistory } | null>(null)
+  const restore = useMutation({
+    // Everything but the name - and never into live, which only the form's typed confirmation may do.
+    mutationFn: (h: AutopilotHistory) =>
+      updateAutopilot(ap.id, {
+        ...h.config,
+        name: ap.config.name,
+        mode: h.config.mode === 'live' ? ap.config.mode : h.config.mode,
+      }),
+    onSuccess: () => {
+      invalidate()
+      setBack(null)
+      toast.success('Saved as a new version')
+    },
+    onError: (e) => toast.error(errText(e)),
+  })
+
+  const c = ap.config
+  const params = Object.entries(c.params)
+  const noTelegram = telegram && c.notify.telegram !== 'off' && !(telegram.has_token && telegram.chat_id)
+  const rows: { section: SetupSection; label: string; main: ReactNode; more?: ReactNode }[] = [
+    {
+      section: 'stocks',
+      label: 'Stocks',
+      main: `${sourceLabel(c)}, up to ${c.universe.max}`,
+      more: `At least ₹${c.universe.min_turnover_cr} cr traded a day, priced ${inr(c.universe.price_min)} to ${inr(c.universe.price_max)}, ${c.universe.rank === 'turnover' ? 'most traded first' : `in ${c.source === 'watchlist' ? 'list' : 'screen'} order`}`,
+    },
+    {
+      section: 'strategy',
+      label: 'Strategy',
+      main: `${c.strategy} on ${c.interval} bars`,
+      more: `${params.length ? `${params.map(([k, v]) => `${k} ${v}`).join(', ')}. The rest are the engine defaults.` : 'All settings are the engine defaults.'} Costs ${c.cost_bps} bps a side.`,
+    },
+    {
+      section: 'risk',
+      label: 'Risk',
+      main: `Stops for the day after losing ${inr(c.risk.max_loss_day)}`,
+      more: `${inr(c.risk.capital)} capital, up to ${plural(c.risk.max_positions, 'position')}, ${plural(c.risk.max_qty, 'share')} an order. ${c.risk.auto_pause_dd ? `Pauses itself ${inr(c.risk.auto_pause_dd)} below its peak.` : 'Auto-pause is off.'}`,
+    },
+    {
+      section: 'risk',
+      label: 'Mode',
+      main: MODE_LABEL[c.mode],
+      more: {
+        backtest: 'Nothing goes to the VM, so the loss limits above do not apply yet.',
+        paper: 'The engine on the VM trades the list with pretend money.',
+        live: 'The engine on the VM places real orders.',
+      }[c.mode],
+    },
+    {
+      section: 'schedule',
+      label: 'Schedule',
+      main: `Picks at ${c.schedule.pick}, sums up at ${c.schedule.summary}`,
+      more: 'NSE trading days only',
+    },
+    {
+      section: 'schedule',
+      label: 'Telegram',
+      main: { summary: 'Every summary', failures: 'Only problems', off: 'Off' }[c.notify.telegram],
+      more: noTelegram && (
+        <span className="text-warning">
+          Telegram is not set up, so nothing is sent.{' '}
+          <Link to="/settings" search={{ tab: 'telegram' }} className={textLink}>
+            Set up Telegram
+          </Link>
+        </span>
+      ),
+    },
+  ]
+
   return (
-    <Panel>
-      <table className="w-full text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b border-border">
-            <th className="px-3 py-2 text-left font-normal">Day</th>
-            <th className="px-2 text-left font-normal">At</th>
-            <th className="px-2 text-left font-normal">Step</th>
-            <th className="px-2 text-left font-normal">Status</th>
-            <th className="px-2 text-left font-normal">Result</th>
-          </tr>
-        </thead>
-        <tbody>
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <Block
+        title="What it does now"
+        action={
+          <Link
+            to="/autopilot/$autopilotId/edit"
+            params={{ autopilotId: String(ap.id) }}
+            search={{ json: true }}
+            className={textLink}
+          >
+            View as JSON
+          </Link>
+        }
+      >
+        <dl className="text-sm">
           {rows.map((r) => (
-            <tr key={`${r.day}-${r.step}`} className="border-b border-border last:border-0">
-              <td className="px-3 py-1.5 text-muted-foreground">{dayLabel(r.day)}</td>
-              <td className="px-2 text-muted-foreground tabular-nums">
-                {new Date(r.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })}
-              </td>
-              <td className="px-2 font-medium">{r.step}</td>
-              <td className="px-2">
-                <Badge variant={variant[r.status]}>{r.status}</Badge>
-              </td>
-              <td className="px-2 text-muted-foreground">{r.note}</td>
-            </tr>
+            <div
+              key={r.label}
+              className="grid grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-4 border-t border-border py-3 first:border-0 first:pt-1 sm:grid-cols-[7rem_minmax(0,1fr)_auto]"
+            >
+              <dt className="text-muted-foreground">{r.label}</dt>
+              <dd className="min-w-0 break-words">
+                {r.main}
+                {r.more && <span className="block text-xs text-muted-foreground">{r.more}</span>}
+              </dd>
+              <dd>
+                <Link
+                  to="/autopilot/$autopilotId/edit"
+                  params={{ autopilotId: String(ap.id) }}
+                  search={{ section: r.section }}
+                  aria-label={`Edit ${r.label.toLowerCase()}`}
+                  className={textLink}
+                >
+                  Edit
+                </Link>
+              </dd>
+            </div>
           ))}
-        </tbody>
-      </table>
-    </Panel>
+        </dl>
+      </Block>
+
+      <Block title="Versions">
+        {!history ? (
+          <Spinner />
+        ) : (
+          <ol className="max-h-[36rem] overflow-y-auto">
+            {history.map((h, i) => {
+              const v = history.length - i
+              return (
+                <li key={h.id} className="relative pb-5 pl-5 text-sm last:pb-0">
+                  <i
+                    className={cn(
+                      'absolute top-1.5 left-0.5 size-2 rounded-full',
+                      i ? 'bg-muted-foreground' : 'bg-accent',
+                    )}
+                  />
+                  {i < history.length - 1 && (
+                    <i className="absolute top-5 -bottom-1 left-[5px] w-px bg-border" />
+                  )}
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-medium">v{v}</span>
+                    <span className="text-xs text-muted-foreground">{shortDay(istDay(h.at))}</span>
+                    {h.result && (
+                      <span className={cn('ml-auto tabular-nums', toneText(h.result.avg))}>
+                        {money(h.result.avg)} a day
+                      </span>
+                    )}
+                  </div>
+                  {h.changes.map((x) => (
+                    <div key={x} className="break-words">
+                      {x[0].toUpperCase() + x.slice(1)}
+                    </div>
+                  ))}
+                  <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                    {h.result ? `${plural(h.result.days, 'day')} picked with it` : 'No results yet'}
+                    {i === 0 ? (
+                      <span>in use now</span>
+                    ) : (
+                      <button type="button" className={textLink} onClick={() => setBack({ v, h })}>
+                        Go back to this
+                      </button>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </Block>
+
+      <AlertDialog open={!!back} onOpenChange={(open) => !open && setBack(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Go back to v{back?.v}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Its settings are saved again as a new version and count from the next pick. The current version
+              stays in the list, and the name doesn't change.
+              {back?.h.config.mode === 'paper' &&
+                c.mode !== 'paper' &&
+                ' This also switches the mode to paper.'}
+              {back?.h.config.mode === 'backtest' &&
+                c.mode !== 'backtest' &&
+                ' This also switches the mode to backtest only.'}
+              {back?.h.config.mode === 'live' &&
+                c.mode !== 'live' &&
+                ' It was live then. The mode stays as it is now.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction disabled={restore.isPending} onClick={() => back && restore.mutate(back.h)}>
+              Go back to v{back?.v}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  )
+}
+
+// --- log ----------------------------------------------------------------------------------------------
+
+function LogTab({ days, run }: { days: AutopilotDay[]; run: Run }) {
+  const [only, setOnly] = useState(false)
+  const [flipped, setFlipped] = useState<Record<string, boolean>>({}) // the newest day starts open
+  const shown = only ? days.filter((d) => d.alerts.length) : days
+  const steps = (d: AutopilotDay) =>
+    STEPS.flatMap((s) => {
+      const st = d.steps[s.id]
+      // a backtest-only day has no hand-over or collect; listing them as skipped every day is noise
+      return st && !(st.status === 'skipped' && st.note?.startsWith('backtest only')) ? [{ ...s, ...st }] : []
+    })
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Tabs value={only ? 'problems' : 'all'} onValueChange={(v) => setOnly(v === 'problems')}>
+          <TabsList>
+            <TabsTab value="all">All days</TabsTab>
+            <TabsTab value="problems">Problems only</TabsTab>
+          </TabsList>
+        </Tabs>
+        {days.some((d) => d.steps.handover?.note?.startsWith('backtest only')) && (
+          <span className="text-xs text-muted-foreground">
+            Hand over and Collect don't run in backtest only, so they are left out.
+          </span>
+        )}
+      </div>
+      <div className="rounded-md border border-border bg-card">
+        {!shown.length && (
+          <p className="p-4 text-sm text-muted-foreground">
+            {only ? 'No problems on any day.' : 'Nothing has run yet.'}
+          </p>
+        )}
+        {shown.map((d, i) => {
+          const open = flipped[d.day] ?? i === 0
+          const list = steps(d)
+          const failed = d.alerts.some((a) => a.kind === 'failed')
+          return (
+            <div key={d.day} className="border-b border-border last:border-0">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setFlipped({ ...flipped, [d.day]: !open })}
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-x-3 px-4 py-3 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:grid-cols-[auto_7rem_minmax(0,1fr)_auto] [@media(hover:hover)]:hover:bg-muted/50"
+              >
+                <i
+                  className={cn(
+                    'size-2 rounded-full',
+                    failed ? 'bg-down' : d.alerts.length ? 'bg-warning' : 'bg-up',
+                  )}
+                />
+                <span className="font-medium">{dayLabel(d.day)}</span>
+                <span className="text-muted-foreground max-sm:col-start-2 max-sm:row-start-2">
+                  {d.alerts.length ? d.alerts.map((a) => a.title).join('. ') : 'Everything ran'}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {list.length > 0 && `${istTime(list[0].at)} to ${istTime(list.at(-1)!.at)}`}
+                </span>
+              </button>
+              {open && (
+                <ol className="space-y-1.5 px-4 pb-3.5 text-sm sm:pl-9">
+                  {list.map((s) => {
+                    const alerts = d.alerts.filter((a) => a.step === s.id)
+                    return (
+                      <li
+                        key={s.id}
+                        className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-x-3 sm:grid-cols-[3.25rem_6rem_minmax(0,1fr)_auto]"
+                      >
+                        <span className="text-xs text-muted-foreground tabular-nums">{istTime(s.at)}</span>
+                        <span>{s.label}</span>
+                        <span
+                          className={cn(
+                            'break-words max-sm:col-start-2',
+                            s.status === 'failed'
+                              ? 'text-down'
+                              : alerts.length
+                                ? 'text-warning'
+                                : 'text-muted-foreground',
+                          )}
+                        >
+                          {s.status === 'running'
+                            ? 'Running now. '
+                            : s.status === 'skipped'
+                              ? 'Skipped: '
+                              : ''}
+                          {s.note}
+                          {/* an older run's note doesn't name the stocks it had no bars for */}
+                          {s.id === 'backtest' &&
+                            d.no_bars.length > 0 &&
+                            !s.note?.includes('no bars for') &&
+                            `, no bars for ${d.no_bars.join(', ')}`}
+                        </span>
+                        <span className="flex gap-2 max-sm:col-start-2">
+                          {alerts.map((a) => (
+                            <AlertFix key={a.kind} alert={a} day={d.day} run={run} quiet />
+                          ))}
+                          {s.id === 'backtest' && d.backtest_run && (
+                            <Link
+                              to="/engine/runs/$runId"
+                              params={{ runId: d.backtest_run }}
+                              className={textLink}
+                            >
+                              Open run
+                            </Link>
+                          )}
+                        </span>
+                      </li>
+                    )
+                  })}
+                </ol>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
   )
 }

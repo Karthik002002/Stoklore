@@ -301,7 +301,8 @@ def engine_runs():
 
 @router.get("/api/engine/runs/{run_id}")
 def engine_run(run_id: str):
-    return _load(_path(run_id))
+    run = _load(_path(run_id))
+    return {**run, "autopilot": db.autopilot_of_run(run_id, run.get("label"))}
 
 
 @router.delete("/api/engine/runs/{run_id}")

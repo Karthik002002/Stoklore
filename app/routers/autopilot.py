@@ -33,7 +33,8 @@ class RunBody(BaseModel):
 class PreviewBody(BaseModel):
     source: str = "screen"
     screen_url: str = ""
-    watchlist: str = ""
+    watchlists: list[str] = []
+    symbols: list[str] = []
     universe: dict = {}
     mode: str = "backtest"
 
@@ -71,14 +72,15 @@ def _guard(cfg, autopilot_id=None, confirm=None, before=None):
 
 
 def _summary(row):
-    days = db.list_autopilot_days(row["id"], limit=30)
-    last = days[0] if days else None
+    days = db.list_autopilot_days(row["id"])
+    last = svc.with_alerts(days[0]) if days else None
     return {
         **row,
         "next": svc.next_runs(row["config"]),
         "running": svc.running(row["id"]),
         "last_day": last,
-        "spark": [{"day": d["day"], "net": (d.get("paper") or d.get("backtest") or {}).get("net")} for d in reversed(days)],
+        "paper_days": sum(1 for d in days if d.get("paper")),
+        "spark": [{"day": d["day"], "net": (d.get("paper") or d.get("backtest") or {}).get("net")} for d in reversed(days[:30])],
     }
 
 
@@ -97,7 +99,9 @@ def autopilot_preview(body: PreviewBody):
     """What the source would give today, without saving anything - the setup form's "Try it"."""
     universe = {**ap.defaults()["universe"], **body.universe}
     try:
-        screen = svc.source_rows({"source": body.source, "screen_url": body.screen_url, "watchlist": body.watchlist})
+        symbols = [s.strip().upper() for s in body.symbols if s.strip()]
+        screen = svc.source_rows({"source": body.source, "screen_url": body.screen_url,
+                                  "watchlists": body.watchlists, "symbols": symbols})
     except Exception as e:  # noqa: BLE001 - a bad URL, a login wall: shown on the form as is
         raise HTTPException(422, str(e)) from e
     needs_ids = body.mode != "backtest"
@@ -150,7 +154,7 @@ def delete_autopilot(autopilot_id: int):
 @router.get("/api/autopilots/{autopilot_id}/days")
 def autopilot_days(autopilot_id: int):
     _get(autopilot_id)
-    return db.list_autopilot_days(autopilot_id)
+    return [svc.with_alerts(d) for d in db.list_autopilot_days(autopilot_id)]
 
 
 @router.get("/api/autopilots/{autopilot_id}/review")
@@ -169,7 +173,8 @@ def autopilot_review(autopilot_id: int):
 @router.get("/api/autopilots/{autopilot_id}/history")
 def autopilot_history(autopilot_id: int):
     _get(autopilot_id)
-    return db.autopilot_history(autopilot_id)
+    made = ap.by_config(db.list_autopilot_days(autopilot_id))
+    return [{**h, "result": made.get(h["id"])} for h in db.autopilot_history(autopilot_id)]
 
 
 @router.post("/api/autopilots/{autopilot_id}/run")

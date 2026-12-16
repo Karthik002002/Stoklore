@@ -3,8 +3,10 @@ import type { SearchSchemaInput } from '@tanstack/react-router'
 import AgentPage from './agent/AgentPage'
 import DashboardList from './dashboards/DashboardList'
 import DashboardPage from './dashboards/DashboardPage'
-import { AUTOPILOT_TABS, AutopilotDetail, AutopilotList, AutopilotSetup } from './autopilot/Autopilot'
+import { AUTOPILOT_TABS, AutopilotDetail, AutopilotList } from './autopilot/Autopilot'
 import type { AutopilotTab } from './autopilot/Autopilot'
+import { AutopilotSetup, SETUP_SECTIONS } from './autopilot/AutopilotSetup'
+import type { SetupSection } from './autopilot/AutopilotSetup'
 import WorkflowData from './workflows/WorkflowData'
 import WorkflowEditor from './workflows/WorkflowEditor'
 import WorkflowLayout, { WorkflowsShell } from './workflows/WorkflowLayout'
@@ -691,22 +693,29 @@ const autopilotNewRoute = createRoute({
 const autopilotDetailRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/autopilot/$autopilotId',
-  validateSearch: (search): { tab?: AutopilotTab; day?: string } => ({
+  validateSearch: (search): { tab?: AutopilotTab; day?: string; run?: string } => ({
     tab: AUTOPILOT_TABS.includes(search.tab as AutopilotTab) ? (search.tab as AutopilotTab) : undefined,
     day: typeof search.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.day) ? search.day : undefined,
+    // Tune tab: a tuning run's id, or "new" for the form
+    run: typeof search.run === 'string' && search.run ? search.run : undefined,
   }),
   component: function AutopilotDetailPage() {
     const { autopilotId } = autopilotDetailRoute.useParams()
-    const { tab, day } = autopilotDetailRoute.useSearch()
-    return <AutopilotDetail key={autopilotId} autopilotId={Number(autopilotId)} tab={tab ?? 'today'} day={day} />
+    const { tab, day, run } = autopilotDetailRoute.useSearch()
+    return <AutopilotDetail key={autopilotId} autopilotId={Number(autopilotId)} tab={tab ?? 'today'} day={day} tuneRun={run} />
   },
 })
 const autopilotEditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/autopilot/$autopilotId/edit',
+  validateSearch: (search): { section?: SetupSection; json?: boolean } => ({
+    section: SETUP_SECTIONS.some((s) => s.id === search.section) ? (search.section as SetupSection) : undefined,
+    json: search.json === true || undefined,
+  }),
   component: function AutopilotEditPage() {
     const { autopilotId } = autopilotEditRoute.useParams()
-    return <AutopilotSetup key={autopilotId} autopilotId={Number(autopilotId)} />
+    const { section, json } = autopilotEditRoute.useSearch()
+    return <AutopilotSetup key={autopilotId} autopilotId={Number(autopilotId)} section={section} startJson={json} />
   },
 })
 

@@ -62,14 +62,22 @@ def _turnover():
 def source_rows(cfg):
     """The day's candidate rows from the Autopilot's source, in the source's own order:
     {name, total, truncated, rows: [{symbol, name, ...}]}. A screen is re-run on screener.in; a
-    watchlist is read as it stands this morning. Raises on a screen that can't be fetched or a
-    watchlist that no longer exists."""
+    watchlist is read as it stands this morning, merged with any others picked and the hand-picked
+    stocks. Raises on a screen that can't be fetched, or when every list picked is gone and there are
+    no hand-picked stocks; a deleted list among others is skipped and named."""
     if cfg.get("source") == "watchlist":
-        name = cfg["watchlist"]
-        if name not in db.list_watchlist_names():
-            raise ValueError(f"no watchlist called “{name}” any more")
-        syms = db.watchlist_symbols(name)
-        return {"name": name, "total": len(syms), "truncated": False,
+        names = cfg.get("watchlists") or ([cfg["watchlist"]] if cfg.get("watchlist") else [])
+        symbols = cfg.get("symbols") or []
+        have = set(db.list_watchlist_names())
+        gone = [n for n in names if n not in have]
+        lists = [(n, db.watchlist_symbols(n)) for n in names if n in have]
+        if not lists and not symbols:
+            raise ValueError(f"no watchlist called “{gone[0]}” any more" if gone else "no watchlists or stocks picked")
+        syms = ap.merge_lists(lists, symbols)
+        label = " + ".join([n for n, _ in lists] + ([f"{len(symbols)} picked"] if symbols else []))
+        if gone:
+            label += f" (gone: {', '.join(gone)})"
+        return {"name": label, "total": len(syms), "truncated": False,
                 "rows": [{"symbol": s, "name": None} for s in syms]}
     return scraper.get_screen(cfg["screen_url"], session_cookie=db.get_screener_cookie() or None)
 
@@ -180,26 +188,56 @@ def collect(row, day):
     db.set_autopilot_step(aid, day, "collect", "ok", f"{nums['trades']} trades")
 
 
+def _day_config(row, today):
+    """The config that picked the day's stocks. A later re-run must use it, not today's: otherwise an
+    old day's result would be credited to a version that never made it."""
+    if today.get("config_id") in (None, db.latest_autopilot_config_id(row["id"])):
+        return row["config"]
+    return next((h["config"] for h in db.autopilot_history(row["id"]) if h["id"] == today["config_id"]), row["config"])
+
+
+def no_bars(day_row):
+    """ap.no_bars for a stored day, read from its run file (engine._row caches by mtime)."""
+    from app.routers import engine
+
+    if not day_row.get("backtest_run"):
+        return []
+    try:
+        run = engine._row(engine._path(day_row["backtest_run"]))
+    except (HTTPException, OSError, ValueError):  # the run was deleted or the engine folder moved
+        return []
+    return ap.no_bars(day_row["day"], [k["symbol"] for k in day_row.get("universe") or []], run)
+
+
+def with_alerts(day_row):
+    """A stored day plus what the page shows on top of it: the stocks without bars and the problems."""
+    missing = no_bars(day_row)
+    symbols = [k["symbol"] for k in day_row.get("universe") or []]
+    return {**day_row, "no_bars": missing, "alerts": ap.day_alerts(day_row.get("steps"), symbols, missing)}
+
+
 def backtest(row, day):
     """Today's list on today's bars, warmed up on the week before. The number paper is compared to."""
     from app.routers import engine
     from app.schemas import BarRange, EngineBacktestRequest
 
-    cfg, aid = row["config"], row["id"]
+    aid = row["id"]
     today = db.get_autopilot_day(aid, day) or {}
+    cfg = _day_config(row, today)
     symbols = [k["symbol"] for k in (today.get("universe") or [])]
     if not symbols:
         return db.set_autopilot_step(aid, day, "backtest", "skipped", "no stocks picked today")
     db.set_autopilot_step(aid, day, "backtest", "running", f"{len(symbols)} stocks")
+    errors = []
     for s in symbols:
         try:
             minute_data.refresh(s)
-        except Exception:  # noqa: BLE001 - a stale cache backtests on what it has; coverage says so
-            pass
+        except Exception as e:  # noqa: BLE001 - a stale cache backtests on what it has; the note says so
+            errors.append(f"{s}: {e}")
     req = EngineBacktestRequest(
         strategy=cfg["strategy"], symbols=symbols, interval=cfg["interval"],
         params={k: [float(v)] for k, v in cfg["params"].items()}, cost_bps=cfg["cost_bps"],
-        label=f"Autopilot · {cfg['name']} · {day.isoformat()}",
+        label=f"Autopilot · {row['config']['name']} · {day.isoformat()}",
         range=BarRange(mode="dates", start=ap.warmup_start(day).isoformat(), end=day.isoformat()),
         trade_from=ap.trading_window_start(day),
     )
@@ -212,8 +250,11 @@ def backtest(row, day):
     run = out["runs"][0]
     report = engine._load(engine._path(run["id"]))
     db.save_autopilot_day(aid, day, backtest=ap.day_numbers(report), backtest_run=run["id"])
-    skipped = len(out.get("skipped") or [])
-    db.set_autopilot_step(aid, day, "backtest", "ok", f"run {run['id']}" + (f", {skipped} stocks had no bars" if skipped else ""))
+    missing = ap.no_bars(day, symbols, report)
+    note = f"run {run['id']}" + (f", no bars for {', '.join(missing)}" if missing else "")
+    if missing and errors:
+        note += f" ({errors[0]})"
+    db.set_autopilot_step(aid, day, "backtest", "ok", note[:300])
 
 
 def _closes(name, day):
@@ -254,6 +295,9 @@ def summary(row, day):
     failed = [k for k, v in (today.get("steps") or {}).items() if v.get("status") == "failed"]
     if failed:
         lines.append("Failed: " + ", ".join(failed) + " - see the Log tab.")
+    missing = no_bars(today)
+    if missing:
+        lines.append(f"Not tested, no bars for the day: {', '.join(missing)}.")
 
     rv = ap.review(list(reversed(db.list_autopilot_days(aid))))
     if ap.should_pause(cfg, rv):
@@ -266,7 +310,7 @@ def summary(row, day):
     db.save_autopilot_day(aid, day, regime=reg, summary=text)
     alerts.record("autopilot", text, meta={"autopilot_id": aid, "day": day.isoformat()})
     want = cfg["notify"]["telegram"]
-    if want == "summary" or (want == "failures" and (failed or "Paused" in text)):
+    if want == "summary" or (want == "failures" and (failed or missing or "Paused" in text)):
         from app.services import workflow_notify
         err = workflow_notify.send_telegram(text)
         return db.set_autopilot_step(aid, day, "summary", "ok", f"Telegram: {err}" if err else "sent to Telegram")

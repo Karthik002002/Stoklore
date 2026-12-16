@@ -58,6 +58,7 @@ from app.routers import (
     watchlists,
     workflows,
     autopilot,
+    autopilot_tune,
 )
 
 router = APIRouter()
@@ -99,6 +100,7 @@ for _module in (
     voice,
     workflows,
     autopilot,
+    autopilot_tune,
     dashboards,
 ):
     router.include_router(_module.router)

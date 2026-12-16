@@ -4016,6 +4016,20 @@ def get_autopilot_day(autopilot_id, day):
                             (autopilot_id, day)).fetchone()
 
 
+def autopilot_of_run(run_id, label):
+    """The Autopilot day an engine run belongs to, {id, name, day}, or None. A run that a later
+    re-run replaced is no longer on the day's row, so its label (services/autopilot.backtest) finds it."""
+    with connect() as conn:
+        return conn.execute(
+            """SELECT a.id, a.config->>'name' AS name, d.day
+               FROM autopilot_days d JOIN autopilots a ON a.id = d.autopilot_id
+               WHERE d.backtest_run = %(run)s OR d.paper_report = %(run)s || '.json'
+                  OR 'Autopilot · ' || (a.config->>'name') || ' · ' || to_char(d.day, 'YYYY-MM-DD') = %(label)s
+               ORDER BY (d.backtest_run = %(run)s OR d.paper_report = %(run)s || '.json') DESC NULLS LAST LIMIT 1""",
+            {"run": run_id, "label": label},
+        ).fetchone()
+
+
 def list_autopilot_days(autopilot_id, limit=400):
     """Newest first."""
     with connect() as conn:

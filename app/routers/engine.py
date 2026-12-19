@@ -40,9 +40,11 @@ from fastapi.responses import StreamingResponse
 from app.core import autotune
 from app.core import db
 from app.core import minute_data
+from app.core import trade_costs
 from app.schemas import (
     EngineAutotuneRequest,
     EngineBacktestRequest,
+    EngineCoverageRequest,
     EngineJobConfig,
     EngineJobPriority,
     EngineJobRequest,
@@ -62,7 +64,7 @@ SETTINGS = {
     "engine_vps_reports": ("ENGINE_VPS_REPORTS", "/var/lib/algo/reports"),
 }
 MAX_RUNS = 200
-HEAVY = ("equity", "daily", "trades", "by_symbol")  # left out of the runs list
+HEAVY = ("equity", "daily", "trades", "by_symbol", "playground")  # left out of the runs list
 SAFE_ID = re.compile(r"^[A-Za-z0-9_&-][A-Za-z0-9_.&-]*$")
 PARAM = re.compile(r"^[a-z_][a-z0-9_]*$")
 VPS = re.compile(r"^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$")
@@ -217,13 +219,18 @@ def _path(run_id):
     raise HTTPException(404, f"No run '{run_id}'")
 
 
+def _symbols(symbols):
+    symbols = sorted({s.strip().upper() for s in symbols if s.strip()})
+    if not symbols or not all(SAFE_ID.match(s) for s in symbols):
+        raise HTTPException(422, "Give at least one valid NSE symbol")
+    return symbols
+
+
 def _check(root, strategy, symbols, interval):
     """Validates what every run needs; returns the cleaned symbol list."""
     if strategy not in {s["name"] for s in _engine(root, "--list")}:
         raise HTTPException(422, f"Unknown strategy '{strategy}'")
-    symbols = sorted({s.strip().upper() for s in symbols if s.strip()})
-    if not symbols or not all(SAFE_ID.match(s) for s in symbols):
-        raise HTTPException(422, "Give at least one valid NSE symbol")
+    symbols = _symbols(symbols)
     if interval not in minute_data.BUCKETS:
         raise HTTPException(422, f"interval must be one of {list(minute_data.BUCKETS)}")
     return symbols
@@ -232,6 +239,28 @@ def _check(root, strategy, symbols, interval):
 @router.get("/api/engine/strategies")
 def engine_strategies():
     return _engine(_root(), "--list")
+
+
+@router.post("/api/engine/coverage")
+def engine_coverage(req: EngineCoverageRequest):
+    """Per stock, the trading days it has bars for out of those it should: {symbol, have, expected,
+    missing, from, to}, or {symbol, cached: false} when nothing is downloaded yet. Reads only."""
+    from app.services import workflow_triggers
+
+    start, end, _ = _history(req.range)
+    holidays = workflow_triggers.trading_holidays()
+    return [minute_data.coverage(s, start, end, req.days, lambda d: workflow_triggers.is_trading_day(d, holidays))
+            for s in _symbols(req.symbols)]
+
+
+@router.post("/api/engine/refetch/{symbol}")
+def engine_refetch(symbol: str):
+    """Fetches the days a stock is missing. {added: days filled}."""
+    symbol = _symbols([symbol])[0]
+    try:
+        return {"symbol": symbol, "added": minute_data.refetch(symbol)}
+    except Exception as e:  # noqa: BLE001 - a feed outage: say so, the old bars are untouched
+        raise HTTPException(502, f"{symbol}: {e}") from e
 
 
 @router.post("/api/engine/backtest")
@@ -274,12 +303,13 @@ def run_backtest(req, job=None):
             args = [req.strategy, *files, *kv, f"cost_bps={req.cost_bps:g}", *_sizing(req.sizing), "--json", *_hold(req.interval),
                     *([f"--trade-from={req.trade_from}"] if req.trade_from else [])]
             t0 = time.monotonic()
-            result = _engine(root, *args)
+            result = trade_costs.dhan_engine(lambda *a: _engine(root, *a), req.slippage_bps, req.interval)(*args)
             result.update(id=f"bt-{batch}-{i}", source="backtest", created=created, batch=batch,
                           label=(req.label or "").strip() or None, symbols=list(coverage), interval=req.interval,
                           varied=varied, history=history, coverage=coverage, skipped=skipped, job=job,
                           sizing=req.sizing.model_dump(), request=req.model_dump(mode="json"),
-                          engine={"cmd": " ".join(["backtest", *(Path(a).name if a in files else a for a in args)]),
+                          engine={"cmd": " ".join(["backtest", *(Path(a).name if a in files else a for a in args if not str(a).startswith("cost_bps=")),
+                                                  f"cost_bps={result['params']['cost_bps']:g}"]),
                                   "build": build, "ms": round((time.monotonic() - t0) * 1000)})
             path = runs_dir / f"{result['id']}.json"
             path.write_text(json.dumps(result))
@@ -393,14 +423,14 @@ def run_sweep(req, job=None):
         files = [_bars_csv(tmp, s, req.interval, b) for s, b in got.items()]
         del got
         try:
-            result = _engine(
-                root, req.strategy, *files, *args, f"cost_bps={req.cost_bps:g}", *_sizing(req.sizing), f"--sweep={req.mode}", *_hold(req.interval)
+            result = trade_costs.dhan_engine(lambda *a: _engine(root, *a), req.slippage_bps, req.interval)(
+                req.strategy, *files, *args, f"cost_bps={req.cost_bps:g}", *_sizing(req.sizing), f"--sweep={req.mode}", *_hold(req.interval)
             )
         except HTTPException as e:
             raise HTTPException(422 if e.status_code == 500 else e.status_code, e.detail) from e
     result.update(id=f"sw-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}",
                   created=datetime.now(timezone.utc).isoformat(), label=(req.label or "").strip() or None,
-                  symbols=list(coverage), interval=req.interval, cost_bps=req.cost_bps,
+                  symbols=list(coverage), interval=req.interval, cost_bps=req.cost_bps, slippage_bps=req.slippage_bps,
                   history=history, coverage=coverage, skipped=skipped, job=job, sizing=req.sizing.model_dump())
     folder = _sweeps_dir(root)
     folder.mkdir(parents=True, exist_ok=True)
@@ -491,13 +521,14 @@ def autotune_events(req, job=None):
     def walk(i, symbol, bars):
         try:
             report = autotune.walk_forward(
-                lambda *a: _engine(root, *a, *_hold(req.interval)), bars, symbol=symbol, interval=req.interval, strategy=req.strategy,
+                trade_costs.dhan_engine(lambda *a: _engine(root, *a, *_hold(req.interval)), req.slippage_bps, req.interval), bars, symbol=symbol, interval=req.interval, strategy=req.strategy,
                 params=params, defaults=defaults, train=req.train, test=req.test, min_trades=req.min_trades,
                 margin=req.margin, cost_bps=req.cost_bps, sizing=_sizing(req.sizing),
             )
         except (ValueError, RuntimeError, HTTPException) as e:
             return {"symbol": symbol, "error": str(getattr(e, "detail", e))}
-        report.update(id=f"wf-{batch}-{i}", batch=batch, created=created, history=history, coverage=coverage[symbol], job=job)
+        report.update(id=f"wf-{batch}-{i}", batch=batch, created=created, history=history, coverage=coverage[symbol], job=job,
+                      slippage_bps=req.slippage_bps)
         folder = _autotune_dir(root) / req.strategy / symbol
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"{report['id']}.json"

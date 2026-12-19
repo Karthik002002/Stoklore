@@ -9,7 +9,10 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
   Popover,
@@ -28,7 +31,17 @@ import {
   tradeMarkers,
 } from '@/lib/engine'
 import type { RunTrade } from '@/lib/engine'
-import { downloadCsv, downloadXlsx } from '@/lib/exportFile'
+import { toast } from 'sonner'
+import {
+  copyText,
+  downloadCsv,
+  downloadJson,
+  downloadMd,
+  downloadTsv,
+  downloadXlsx,
+  mdSheets,
+  tsvText,
+} from '@/lib/exportFile'
 import type { SheetData } from '@/lib/exportFile'
 import { fmt, inr } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -38,6 +51,7 @@ import TradingChart, { intradayLoaders } from '@/features/bar-replay/TradingChar
 import type { ChartMarker, ChartPath } from '@/features/bar-replay/ReplayChart'
 import type { ReplayBar } from '@/features/bar-replay/store'
 import type { EngineCoverage, EngineHistory, EngineRun, EngineRunRow, EngineSkipped } from '@/services/api'
+import { ascending } from '@/lib/chartData'
 
 //: How many markers (two per trade) the executions chart frames when it opens - see ExecutionsChart.
 export const OPENING_MARKERS = 40
@@ -82,8 +96,8 @@ export function Panel({
   )
 }
 
-/** Excel gets every sheet; CSV holds one table, so it gets `csvSheet` (the main one). Sheets are
- *  built on click, not on every render - a sweep can have thousands of rows. */
+/** Excel, JSON and Markdown get every sheet; CSV and TSV hold one table, so they get `csvSheet`
+ *  (the main one). Sheets are built on click, not on every render - a sweep can have thousands of rows. */
 export function ExportMenu({
   name,
   sheets,
@@ -94,26 +108,58 @@ export function ExportMenu({
   csvSheet?: number
 }) {
   const file = name.replace(/[^\w.-]+/g, '_')
+  const main = () => {
+    const all = sheets()
+    const one = all[csvSheet]
+    return { one, file: `${file}-${(one.sheet ?? 'data').toLowerCase().replace(/\W+/g, '_')}` }
+  }
+  const copy = (text: string, what: string) =>
+    copyText(text).then(
+      () => toast.success(`Copied ${what}`),
+      () => toast.error('Copy failed - download it instead'),
+    )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button size="sm" variant="outline" />}>
         <DownloadIcon /> Export
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => downloadXlsx(sheets(), file)}>
-          Excel (.xlsx) - all sheets
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          onClick={() => {
-            const all = sheets()
-            downloadCsv(
-              all[csvSheet],
-              `${file}-${(all[csvSheet].sheet ?? 'data').toLowerCase().replace(/\W+/g, '_')}`,
-            )
-          }}
-        >
-          CSV
-        </DropdownMenuItem>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Download</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => downloadXlsx(sheets(), file)}>
+            Excel (.xlsx) - all sheets
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => downloadJson(sheets(), file)}>JSON - all sheets</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => downloadMd(mdSheets(sheets()), file)}>
+            Markdown - all sheets
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              const m = main()
+              downloadCsv(m.one, m.file)
+            }}
+          >
+            CSV - the main table
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onClick={() => {
+              const m = main()
+              downloadTsv(m.one, m.file)
+            }}
+          >
+            TSV - the main table
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Copy</DropdownMenuLabel>
+          <DropdownMenuItem onClick={() => copy(tsvText(main().one), 'for Google Sheets or Excel')}>
+            For a spreadsheet (paste in Sheets / Excel)
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => copy(mdSheets(sheets()), 'as Markdown')}>
+            As Markdown
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -219,11 +265,13 @@ export function DailyBars({ daily }: { daily: [number, number][] }) {
       localization: { priceFormatter: (p: number) => inr(p) },
     })
     chart.addSeries(HistogramSeries, { priceLineVisible: false }).setData(
-      daily.map(([t, v]) => ({
-        time: t as UTCTimestamp,
-        value: v,
-        color: v >= 0 ? COLORS.up : COLORS.down,
-      })),
+      ascending(
+        daily.map(([t, v]) => ({
+          time: t as UTCTimestamp,
+          value: v,
+          color: v >= 0 ? COLORS.up : COLORS.down,
+        })),
+      ),
     )
     chart.timeScale().fitContent()
     return () => chart.remove()
@@ -237,7 +285,16 @@ export function DailyBars({ daily }: { daily: [number, number][] }) {
  *  own interval), so an arrow sits on the exact bar that filled - no resampling in between to argue
  *  with. Entry prices in the trade list are that bar's open, which is what makes this worth looking
  *  at: you can see what the strategy saw. */
-export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrade | null }) {
+export function ExecutionsChart({
+  run,
+  focus,
+  chartClassName,
+}: {
+  run: EngineRun
+  focus: RunTrade | null
+  /** the chart box's size (TradingChart's default: 420px tall) */
+  chartClassName?: string
+}) {
   const COLORS = useChartColors()
   // open on a stock that traded: the first in the list may have nothing to show
   const [symbol, setSymbol] = useState(run.trades[0]?.[0] ?? run.symbols[0] ?? '')
@@ -415,6 +472,7 @@ export function ExecutionsChart({ run, focus }: { run: EngineRun; focus: RunTrad
       bars={rows}
       symbol={symbol}
       mode="run"
+      chartClassName={chartClassName}
       placeholder={
         rows.length === 0 ? (
           <p className="flex h-full items-center justify-center px-4 text-center text-sm text-muted-foreground">

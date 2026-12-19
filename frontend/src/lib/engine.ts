@@ -54,8 +54,10 @@ export function parseSymbolJson(text: string): { entries: SymbolEntry[]; errors:
 
 /** Whether a stocks-master row trades on `index`: NSE rows are NSE-listed, and a BSE scrip code
  *  (an NSE row's `bse_code`, or a BSE-only row) means BSE-listed too. */
-export const listedOn = (row: { exchange: string | null; bse_code: string | null }, index: SymbolEntry['index']) =>
-  index === 'NSE' ? (row.exchange ?? 'NSE') === 'NSE' : row.exchange === 'BSE' || !!row.bse_code
+export const listedOn = (
+  row: { exchange: string | null; bse_code: string | null },
+  index: SymbolEntry['index'],
+) => (index === 'NSE' ? (row.exchange ?? 'NSE') === 'NSE' : row.exchange === 'BSE' || !!row.bse_code)
 
 export const comboCount =(lists: number[][]) => lists.reduce((n, l) => n * Math.max(l.length, 1), 1)
 
@@ -92,8 +94,13 @@ export const istTime = (t: number) => new Date(t * 1000).toISOString().slice(0, 
 // A run's trades, as lightweight-charts markers. Kept here (pure) rather than inside the chart
 // effect so the arithmetic that decides where an arrow lands is checkable without a DOM.
 
-/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl] - api.ts EngineTrade. */
-export type RunTrade = [string, number, number, number, number, number, number]
+/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl, its cost] - api.ts
+ *  EngineTrade. */
+export type RunTrade = [string, number, number, number, number, number, number, number?]
+
+/** How a run was charged, in words. */
+export const costText = (r: { cost_bps?: number; slippage_bps?: number | null }) =>
+  r.slippage_bps != null ? `Dhan charges and ${r.slippage_bps} bps slippage` : `${r.cost_bps} bps costs`
 
 export type TradeMarker = {
   time: number
@@ -326,8 +333,11 @@ export function runSheets(
         'Exit px',
         'Gross P&L',
         'Held (min)',
+        'Move %',
+        'Costs',
+        'Net P&L',
       ],
-      rows: run.trades.map(([sym, tin, tout, qty, pin, pout, pnl]) => [
+      rows: run.trades.map(([sym, tin, tout, qty, pin, pout, pnl, cost]) => [
         sym,
         qty > 0 ? 'Long' : 'Short',
         Math.abs(qty),
@@ -337,6 +347,11 @@ export function runSheets(
         pout,
         pnl,
         Math.round((tout - tin) / 60),
+        // the trade's own direction: a short that fell is a positive move
+        Math.round((pout / pin - 1) * Math.sign(qty) * 10000) / 100,
+        // runs saved before costs were charged per trade have none
+        cost ?? null,
+        cost == null ? null : Math.round((pnl - cost) * 100) / 100,
       ]),
     },
     {
@@ -397,6 +412,7 @@ type SweepLike = {
   symbols: string[]
   interval: string
   cost_bps: number
+  slippage_bps?: number | null
   base: Record<string, number>
   axes: Record<string, number[]>
   created: string
@@ -428,7 +444,7 @@ export function sweepSheets(sweep: SweepLike): Sheet[] {
         ['Label', sweep.label],
         ['Symbols', sweep.symbols.join(', ')],
         ['Bars', sweep.interval],
-        ['Cost (bps/side)', sweep.cost_bps],
+        ['Costs', costText(sweep)],
         ['Runs', sweep.runs.length],
         ['Created', sweep.created],
         ...params.map((k): Cell[] => [
@@ -477,6 +493,7 @@ type AutotuneLike = {
   min_trades: number
   margin: number
   cost_bps: number
+  slippage_bps?: number | null
   axes: Record<string, number[]>
   defaults: Record<string, number>
   stats: Record<string, number | boolean | null>
@@ -535,7 +552,7 @@ export function autotuneSheets(r: AutotuneLike): Sheet[] {
         ['Test sessions', r.test],
         ['Min trades', r.min_trades],
         ['Switch margin', r.margin],
-        ['Cost (bps/side)', r.cost_bps],
+        ['Costs', costText(r)],
         ...swept.map((k): Cell[] => [`tuned: ${k}`, r.axes[k].join(', ')]),
         ...Object.entries(r.defaults).map(([k, v]): Cell[] => [`fixed defaults: ${k}`, v]),
         ['Windows', stat('windows')],
@@ -867,8 +884,9 @@ export function windowOfTrade(trade: RunTrade, windows: WindowLike[]) {
 
 // --- run detail page (EngineRunPage.tsx): everything derived from one run's own report -----------
 
-/** A trade's cost the way the engine charged it: `cost_bps` a side on each fill's notional. */
-export const tradeCost = (t: RunTrade, costBps: number) => (Math.abs(t[3]) * (t[4] + t[5]) * costBps) / 1e4
+/** A trade's own cost when the run has it (Dhan's charges), else a flat `cost_bps` a side. */
+export const tradeCost = (t: RunTrade, costBps: number) =>
+  t[7] ?? (Math.abs(t[3]) * (t[4] + t[5]) * costBps) / 1e4
 
 export type RunDrawdown = {
   start: number // the peak it fell from

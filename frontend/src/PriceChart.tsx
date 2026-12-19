@@ -6,6 +6,7 @@ import { compact } from '@/lib/format'
 import { computeEma, INDICATOR_COLORS as EMA_COLORS } from '@/lib/indicators'
 import type { UTCTimestamp } from 'lightweight-charts'
 import type { ChartBar, ChartResponse } from '@/services/api'
+import { ascending } from '@/lib/chartData'
 
 // Colors come from the theme (useChartColors): lightweight-charts only parses rgb/hex, so the
 // design system hands it resolved rgb strings and the chart is rebuilt when the theme changes.
@@ -124,7 +125,7 @@ export default function PriceChart({
           wickDownColor: COLORS.down,
           borderVisible: false,
         })
-        .setData(visibleBars.map((b) => ({ ...b, time: t(b.time) })))
+        .setData(ascending(visibleBars.map((b) => ({ ...b, time: t(b.time) }))))
     } else {
       const rising = (visibleBars.at(-1)?.close ?? 0) >= visibleBars[0].open
       const color = rising ? COLORS.up : COLORS.down
@@ -135,7 +136,7 @@ export default function PriceChart({
           topColor: COLORS.alpha(color, 0.25),
           bottomColor: 'rgba(0, 0, 0, 0)',
         })
-        .setData(visibleBars.map((b) => ({ time: t(b.time), value: b.close })))
+        .setData(ascending(visibleBars.map((b) => ({ time: t(b.time), value: b.close }))))
     }
 
     // Volume, TradingView-style: its own pane below the price pane, sized to ~1/4 the height.
@@ -151,11 +152,13 @@ export default function PriceChart({
         1,
       )
       .setData(
-        visibleBars.map((b) => ({
-          time: t(b.time),
-          value: b.volume,
-          color: COLORS.alpha(b.close >= b.open ? COLORS.up : COLORS.down, 0.5),
-        })),
+        ascending(
+          visibleBars.map((b) => ({
+            time: t(b.time),
+            value: b.volume,
+            color: COLORS.alpha(b.close >= b.open ? COLORS.up : COLORS.down, 0.5),
+          })),
+        ),
       )
     chart.panes()[0].setStretchFactor(3)
     chart.panes()[1].setStretchFactor(1)
@@ -173,7 +176,7 @@ export default function PriceChart({
                 lastValueVisible: false,
                 priceLineVisible: false,
               })
-              .setData(emaData.map((d) => ({ time: t(d.time as number), value: d.value })))
+              .setData(ascending(emaData.map((d) => ({ time: t(d.time as number), value: d.value }))))
           }
           return {
             period,

@@ -95,6 +95,7 @@ export const ENGINE_TABS = [
   { label: 'Algo engine > Backtests', tab: 'backtest' },
   { label: 'Algo engine > Auto-tune', tab: 'autotune' },
   { label: 'Algo engine > Jobs', tab: 'jobs' },
+  { label: 'Algo engine > Python playground', tab: 'playground' },
 ]
 
 // Mirrors OptionsPage's tabs (router.tsx's optionsRoute `tab`).

@@ -1,7 +1,7 @@
 // The slim chart for every page except Bar Replay: ReplayChart (crosshair + OHLCV legend, order lines,
 // alerts, right-click menu, pane resizing) plus one toolbar - Live and the ▦ menu (ChartMenu). What it
-// draws depends on `mode`: a run or a closed trade is a record (arrows, entry→exit lines, no
-// indicators), a position is a live decision (a template's indicators, editable levels). Every layer
+// draws depends on `mode`: a run or a closed trade is a record (arrows, entry→exit lines; a run also
+// takes a template's indicators), a position is a live decision (a template's indicators, editable levels). Every layer
 // has an on/off switch in the ▦ menu (tradeChartStore). Drawing, measure and chart settings stay in
 // Bar Replay.
 //
@@ -41,7 +41,7 @@ type Props = Omit<
   | 'resetKey'
 > & {
   bars: ReplayBar[]
-  /** run / trade = a record (no indicators); position = a template's indicators and live levels. */
+  /** run / trade = a record (a run also draws a template's indicators); position = a template's indicators and live levels. */
   mode: ChartMode
   orders?: ChartProps['orders']
   /** Shown in the chart's top-right corner while the crosshair is on a bar it returns content for. */

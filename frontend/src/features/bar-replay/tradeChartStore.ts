@@ -1,7 +1,7 @@
 // What the slim charts (TradingChart) show, kept apart from Bar Replay's own state so experimenting
 // in one never moves the other. Position charts follow a template - the one pinned here, else the one
 // last applied in Bar Replay, else Bar Replay's current indicators - with per-indicator switches and
-// "On chart" switches on top. Run and trade charts have no indicators, only the switches.
+// "On chart" switches on top. Run charts follow the same template; trade charts have only the switches.
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { ChartLayer, ChartTemplate } from './chartTemplates'
@@ -10,6 +10,8 @@ import type { IndicatorConfig } from './store'
 import { useBarReplayStore } from './store'
 
 export type ChartMode = 'run' | 'trade' | 'position'
+/** Charts that draw a template's indicators (one template, shared by both). */
+export const templated = (mode: ChartMode) => mode !== 'trade'
 
 /** Which switches each kind of chart offers, in menu order. */
 export const MODE_LAYERS: Record<ChartMode, ChartLayer[]> = {
@@ -80,16 +82,17 @@ export function useTradeChartView(mode: ChartMode) {
   const replayIndicators = useBarReplayStore((s) => s.indicators)
   const { templates, activeId, upsert } = useChartTemplates()
   const template = templates.find((t) => t.id === (st.templateId ?? activeId)) ?? null
-  const all = mode === 'position' ? (st.indicators ?? template?.indicators ?? replayIndicators) : []
+  const all = templated(mode) ? (st.indicators ?? template?.indicators ?? replayIndicators) : []
   const source = st.indicators || template ? 'template' : 'replay'
   const on = (layer: ChartLayer) => st.layers[mode][layer] ?? true
   const shown = all.filter((i) => !('hidden' in i && i.hidden))
   const layersNow = Object.fromEntries(MODE_LAYERS.position.map((l) => [l, st.layers.position[l] ?? true]))
   const dirty =
-    mode === 'position' &&
+    templated(mode) &&
     !!template &&
     (fingerprint(shown) !== fingerprint(template.indicators) ||
-      MODE_LAYERS.position.some((l) => (template.layers?.[l] ?? true) !== layersNow[l]))
+      (mode === 'position' &&
+        MODE_LAYERS.position.some((l) => (template.layers?.[l] ?? true) !== layersNow[l])))
   return {
     templates,
     template,

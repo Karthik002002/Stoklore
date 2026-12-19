@@ -35,13 +35,17 @@ import {
 } from '@/design-system'
 import { copyText, downloadCsv } from '@/lib/exportFile'
 import { inr } from '@/lib/format'
+import { breakdown, isLate, matchTrades, pairNotes } from '@/lib/tradeInsights'
 import { cn } from '@/lib/utils'
+import { WorthCard } from '@/RunInsights'
+import { BucketBars } from '@/EngineRunPage'
 import {
   deleteAutopilot,
   getAutopilot,
   getAutopilotDays,
   getAutopilotHistory,
   getAutopilotReview,
+  getAutopilotTrades,
   getAutopilots,
   getEngineRun,
   getTelegramConfig,
@@ -65,6 +69,7 @@ import {
   DayBars,
   MODE_LABEL,
   ModeBadge,
+  SummaryText,
   TREND,
   dayLabel,
   errText,
@@ -370,7 +375,7 @@ export function AutopilotDetail({
               />
               <MenuAction
                 title={at > 0 && d ? `Sum up ${dayLabel(d.day)} again` : 'Sum up now'}
-                text="Updates the bars, backtests the day's stocks and sends the summary"
+                text="Updates the bars, backtests the day's stocks and writes the summary"
                 disabled={runner.busy}
                 onClick={() => runner.start('evening', at > 0 ? d?.day : undefined)}
               />
@@ -661,7 +666,14 @@ function TodayTab({
         </ul>
       )}
 
+      {d.summary && (
+        <Block title="Summary">
+          <SummaryText text={d.summary} />
+        </Block>
+      )}
+
       <Timeline ap={ap} d={d} />
+      {d.paper && d.backtest && <FillCheck ap={ap} d={d} />}
     </div>
   )
 }
@@ -904,6 +916,69 @@ function Timeline({ ap, d }: { ap: Autopilot; d: AutopilotDay }) {
           : ap.config.mode === 'backtest' &&
             'In paper mode the engine trades this list live, and its fills show here next to the backtest.'}
       </p>
+    </Block>
+  )
+}
+
+/** Every trade next to the backtest's: what was missed, came late or filled worse, and what it cost. */
+function FillCheck({ ap, d }: { ap: Autopilot; d: AutopilotDay }) {
+  const { main, shadow } = useDayRuns(d)
+  if (!main || !shadow) return null
+  const pairs = matchTrades(main.trades, shadow.trades)
+  const own = ap.config.mode === 'live' ? 'Live' : 'Paper'
+  const sum = (xs: number[]) => xs.reduce((s, v) => s + v, 0)
+  const missed = pairs.filter((p) => p.kind === 'missed')
+  const extra = pairs.filter((p) => p.kind === 'extra')
+  const late = pairs.filter(isLate)
+  const worse = sum(pairs.map((p) => p.entryWorse + p.exitWorse))
+  const leg = (t: EngineRun['trades'][number] | null) =>
+    t ? `${tradeTime(t[1])} at ${price(t[4])}, out ${tradeTime(t[2])} at ${price(t[5])}` : '—'
+  return (
+    <Block
+      title={`${own} against the backtest`}
+      hint={`${money(sum(pairs.map((p) => p.diff)))} before costs`}
+    >
+      {!pairs.length ? (
+        <p className="text-sm text-muted-foreground">Neither made a trade.</p>
+      ) : (
+        <>
+          <p className="mb-3 text-sm text-muted-foreground">
+            {[
+              `${missed.length} missed`,
+              `${late.length} late`,
+              `${extra.length} not in the backtest`,
+              `different prices ${worse > 0 ? 'cost' : 'gained'} ${inr(Math.abs(Math.round(worse)))}`,
+            ].join(', ')}
+            .
+          </p>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[44rem] text-sm tabular-nums [&_td]:border-t [&_td]:border-border [&_td]:py-2 [&_td]:pr-4 [&_th]:pb-1.5 [&_th]:pr-4 [&_th]:text-left [&_th]:text-xs [&_th]:font-normal [&_th]:text-muted-foreground">
+              <thead>
+                <tr>
+                  <th scope="col">Stock</th>
+                  <th scope="col">What happened</th>
+                  <th scope="col">{own}</th>
+                  <th scope="col">Backtest</th>
+                  <th scope="col" className="!pr-0 !text-right">
+                    Difference
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {pairs.map((p, i) => (
+                  <tr key={i}>
+                    <td className="font-medium">{p.symbol}</td>
+                    <td>{pairNotes(p).join(', ')}</td>
+                    <td className="text-muted-foreground">{leg(p.own)}</td>
+                    <td className="text-muted-foreground">{leg(p.test)}</td>
+                    <td className={cn('!pr-0 text-right', toneText(p.diff))}>{money(p.diff)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </Block>
   )
 }
@@ -1166,6 +1241,36 @@ function DaysTab({
   )
 }
 
+/** Which hours, exits and stocks made or lost the money, over every day so far. */
+function WhereItGoes({ autopilotId }: { autopilotId: number }) {
+  const { data } = useQuery({
+    queryKey: ['autopilot', autopilotId, 'trades'],
+    queryFn: () => getAutopilotTrades(autopilotId),
+  })
+  const b = useMemo(
+    () =>
+      data &&
+      breakdown(
+        data.trades,
+        data.trades.map((t) => t[6] - (t[7] ?? 0)),
+        data.strategy === 'pullback_long',
+      ),
+    [data],
+  )
+  if (!b || !data?.trades.length) return null
+  return (
+    <Block title="Where the money goes" hint="after costs, % = trades won, worst stocks and exits first">
+      <div className="grid gap-6 md:grid-cols-3">
+        <BucketBars title="Entry hour" rows={b.hour} />
+        <BucketBars title="Exit reason, from the exit time and result" rows={b.exit} />
+        <div className="max-h-72 overflow-y-auto">
+          <BucketBars title="Stock" rows={b.stock} />
+        </div>
+      </div>
+    </Block>
+  )
+}
+
 // --- review -------------------------------------------------------------------------------------------
 
 function ReviewTab({ autopilotId }: { autopilotId: number }) {
@@ -1259,6 +1364,9 @@ function ReviewTab({ autopilotId }: { autopilotId: number }) {
           </div>
         )}
       </section>
+
+      <WorthCard gross={r.net + r.costs} costs={r.costs} net={r.net} trades={r.trades} />
+      <WhereItGoes autopilotId={autopilotId} />
 
       <Block title="Money over time" hint={`${money(r.net)} now, worst fall ${inr(Math.round(r.drawdown))}`}>
         <svg
@@ -1433,7 +1541,7 @@ function ConfigTab({ ap }: { ap: Autopilot }) {
       section: 'strategy',
       label: 'Strategy',
       main: `${c.strategy} on ${c.interval} bars`,
-      more: `${params.length ? `${params.map(([k, v]) => `${k} ${v}`).join(', ')}. The rest are the engine defaults.` : 'All settings are the engine defaults.'} Costs ${c.cost_bps} bps a side.`,
+      more: `${params.length ? `${params.map(([k, v]) => `${k} ${v}`).join(', ')}. The rest are the engine defaults.` : 'All settings are the engine defaults.'} Dhan's charges and ${withLists(c).slippage_bps} bps slippage a side.`,
     },
     {
       section: 'risk',

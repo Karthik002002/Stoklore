@@ -2283,13 +2283,19 @@ export type EngineRunRow = {
   engine?: { cmd: string; build: string | null; ms: number }
   request?: EngineBacktestRequest
   sizing?: EngineSizing
+  /** Dhan's charges plus this much slippage a side; null/absent = the flat cost_bps */
+  slippage_bps?: number | null
+  /** playground runs: the import's name, and a short id of the code it ran (reruns share it) */
+  collection?: string | null
+  code?: string
   /** saved from the run page, into the run's own file */
   note?: string | null
   tags?: string[]
 }
 
-/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl] */
-export type EngineTrade = [string, number, number, number, number, number, number]
+/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl, its cost]. The cost is there
+ *  once charged at Dhan's rates; older runs and the VM's reports book one flat rate instead. */
+export type EngineTrade = [string, number, number, number, number, number, number, number?]
 
 export type EngineRun = EngineRunRow & {
   equity: [number, number][]
@@ -2297,7 +2303,159 @@ export type EngineRun = EngineRunRow & {
   by_symbol: Record<string, { pnl: number; trades: number }>
   trades: EngineTrade[]
   /** the Autopilot day this run belongs to */
-  autopilot?: { id: number; name: string; day: string } | null
+  autopilot?: { id: number; name: string; day: string; summary: string | null } | null
+  /** made in the Python playground: the code it ran and what it printed, by day (IST midnight) */
+  playground?: PlaygroundRunInfo
+}
+
+export type PlaygroundScript = {
+  name: string
+  files: Record<string, string>
+  requirements: string
+  vars: Record<string, string>
+}
+export type PlaygroundRunInfo = Omit<PlaygroundScript, 'name'> & {
+  script: string
+  /** the stocks asked for (run.symbols has only those with bars) */
+  symbols?: string[]
+  days: number
+  /** Dhan calls the playground couldn't answer */
+  refused: string[]
+  /** trades Dhan's 15:20 square-off closed */
+  squared_off: number
+  logs: Record<string, string>
+}
+export type PlaygroundCodeError = {
+  message: string
+  traceback: string
+  file: string | null
+  line: number | null
+  day: number
+  log: string
+}
+export type PlaygroundEvent =
+  | { type: 'start' }
+  | { type: 'day'; day: number; of: number }
+  | { type: 'done'; run: EngineRunRow }
+  | ({ type: 'error' } & PlaygroundCodeError)
+  | { type: 'failed'; message: string }
+
+export const getPlaygroundScripts = () => fetch('/api/playground/scripts').then(json<string[]>)
+export const getPlaygroundScript = (name: string) =>
+  fetch(`/api/playground/scripts/${encodeURIComponent(name)}`).then(json<PlaygroundScript>)
+export const savePlaygroundScript = (s: PlaygroundScript) =>
+  fetch(`/api/playground/scripts/${encodeURIComponent(s.name)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ files: s.files, requirements: s.requirements, vars: s.vars }),
+  }).then(json<PlaygroundScript>)
+export const copyPlaygroundScript = (from: string, name: string) =>
+  fetch(`/api/playground/scripts/${encodeURIComponent(from)}/copy`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  }).then(json<PlaygroundScript>)
+/** Dhan's security id per stock, null when it isn't an NSE cash stock */
+/** Where a script's morning Dhan Cloud bundle takes its stocks from, and when it's made (IST). */
+export type PlaygroundBundleSetup = {
+  source: 'autopilot' | 'watchlist' | 'scan' | 'symbols'
+  autopilot_id?: number | null
+  watchlists?: string[]
+  scan_id?: number | null
+  marks?: ('A' | 'B' | 'C')[]
+  symbols?: string[]
+  at: string
+}
+/** One morning's bundle (app/services/playground_bundle.py): made, failed (`error`) or not yet (`pending`). */
+export type PlaygroundBundle = {
+  script: string
+  day: string
+  made?: string
+  manual?: boolean
+  pending?: string
+  error?: string
+  source?: string
+  symbols?: string[]
+  ids?: Record<string, string | null>
+  files?: Record<string, string>
+  requirements?: string
+  vars?: Record<string, string>
+  tested?: boolean | null
+  note?: string | null
+  changes?: {
+    since: string
+    added: string[]
+    removed: string[]
+    files: string[]
+    vars: string[]
+    requirements: boolean
+  } | null
+}
+const pgSend = <T>(url: string, method: string, body?: unknown) =>
+  fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }).then(json<T>)
+export const getPlaygroundBundleSetup = (name: string) =>
+  fetch(`/api/playground/scripts/${encodeURIComponent(name)}/bundle-setup`).then(
+    json<PlaygroundBundleSetup | null>,
+  )
+export const savePlaygroundBundleSetup = (name: string, setup: PlaygroundBundleSetup | null) =>
+  pgSend<PlaygroundBundleSetup | null>(
+    `/api/playground/scripts/${encodeURIComponent(name)}/bundle-setup`,
+    'PUT',
+    setup ?? undefined,
+  )
+export const makePlaygroundBundle = (name: string) =>
+  pgSend<PlaygroundBundle>(`/api/playground/scripts/${encodeURIComponent(name)}/bundle`, 'POST')
+export const getTodaysBundles = () => fetch('/api/playground/bundles/today').then(json<PlaygroundBundle[]>)
+
+export const getPlaygroundIds = (symbols: string[]) =>
+  fetch('/api/playground/ids', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(symbols),
+  }).then(json<Record<string, string | null>>)
+
+/** Runs the saved script, streaming `day` events; resolves with the last event (done, error or
+ *  failed). `signal` aborts it, which kills the run on the server. */
+export async function runPlayground(
+  req: {
+    script: string
+    symbols: string[]
+    days: number
+    slippage_bps: number
+    params?: Record<string, number>
+    label?: string
+    batch?: string
+    collection?: string
+  },
+  onDay: (day: number, of: number) => void,
+  signal?: AbortSignal,
+) {
+  const res = await fetch('/api/playground/run', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+    signal,
+  })
+  if (!res.ok || !res.body) return json<never>(res)
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) throw new Error('The run stopped before it finished - check the backend log')
+    buffer += value
+    const lines = buffer.split('\n')
+    buffer = lines.pop()!
+    for (const line of lines) {
+      if (!line) continue
+      const e = JSON.parse(line) as PlaygroundEvent
+      if (e.type === 'day') onDay(e.day, e.of)
+      else if (e.type !== 'start') return e
+    }
+  }
 }
 
 export type EngineSettings = {
@@ -2307,6 +2465,30 @@ export type EngineSettings = {
   vps_reports: string
   built: boolean
 }
+
+/** One stock's trading days with bars, out of those the range should have; nothing known until cached. */
+export type BarsCoverage =
+  | { symbol: string; cached: false }
+  | {
+      symbol: string
+      cached: true
+      have: number
+      expected: number
+      missing: number
+      from: string | null
+      to: string | null
+    }
+
+export const getEngineCoverage = (body: { symbols: string[]; range: BarRange; days: number | null }) =>
+  fetch('/api/engine/coverage', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).then(json<BarsCoverage[]>)
+export const refetchBars = (symbol: string) =>
+  fetch(`/api/engine/refetch/${encodeURIComponent(symbol)}`, { method: 'POST' }).then(
+    json<{ symbol: string; added: number }>,
+  )
 
 export const getEngineStrategies = () => fetch('/api/engine/strategies').then(json<EngineStrategy[]>)
 
@@ -2367,6 +2549,7 @@ export type EngineSweepRow = {
   symbols: string[]
   interval: string
   cost_bps: number
+  slippage_bps?: number | null
   /** every param's value in the base run (oat) / its fixed value (grid) */
   base: Record<string, number>
   /** the swept params and their values */
@@ -2476,6 +2659,7 @@ export type EngineAutotuneRow = {
   min_trades: number
   margin: number
   cost_bps: number
+  slippage_bps?: number | null
   sessions: [string, string]
   stats: EngineAutotuneStats
   oos: EngineAutotuneSummary
@@ -2764,7 +2948,18 @@ export type OptionsStatus = {
 }
 export type OptionHistoryPoint = Pick<
   OptionChain,
-  'spot' | 'future' | 'atm' | 'atm_iv' | 'straddle' | 'pcr_oi' | 'pcr_volume' | 'max_pain' | 'ce_oi' | 'pe_oi' | 'dte' | 'expiry'
+  | 'spot'
+  | 'future'
+  | 'atm'
+  | 'atm_iv'
+  | 'straddle'
+  | 'pcr_oi'
+  | 'pcr_volume'
+  | 'max_pain'
+  | 'ce_oi'
+  | 'pe_oi'
+  | 'dte'
+  | 'expiry'
 > & { date: string }
 
 const q = (params: Record<string, string | undefined>) =>
@@ -2790,7 +2985,11 @@ export const getOptionHistory = (u: OptionUnderlying, expiry?: string) =>
   )
 export const getOptionTerm = (u: OptionUnderlying, date?: string) =>
   fetch(`/api/options/term?${q({ u, date })}`).then(
-    json<{ underlying: OptionUnderlying; date: string; points: { expiry: string; dte: number; atm_iv: number }[] }>,
+    json<{
+      underlying: OptionUnderlying
+      date: string
+      points: { expiry: string; dte: number; atm_iv: number }[]
+    }>,
   )
 export const getOptionsSettings = () =>
   fetch('/api/settings/options').then(json<{ risk_free_rate: number; default: number }>)
@@ -2918,7 +3117,12 @@ export type ResolvedSource = {
   files: SourceFile[]
   skipped: number
 }
-export type SourcePreview = { columns: string[]; types: string[]; rows: (string | null)[][]; mapping: SourceMapping }
+export type SourcePreview = {
+  columns: string[]
+  types: string[]
+  rows: (string | null)[][]
+  mapping: SourceMapping
+}
 export type CustomSource = {
   id: string
   name: string
@@ -2979,12 +3183,25 @@ export type AutopilotConfig = {
   symbols: string[]
   /** a config saved when the source was one list; read as `watchlists: [watchlist]` */
   watchlist?: string
-  universe: { max: number; rank: 'screen' | 'turnover'; min_turnover_cr: number; price_min: number; price_max: number }
+  universe: {
+    max: number
+    rank: 'screen' | 'turnover'
+    min_turnover_cr: number
+    price_min: number
+    price_max: number
+  }
   strategy: string
   interval: string
   params: Record<string, number>
-  cost_bps: number
-  risk: { capital: number; max_positions: number; max_loss_day: number; max_qty: number; auto_pause_dd: number }
+  /** extra loss a side on top of Dhan's charges; missing on configs saved before it existed */
+  slippage_bps: number
+  risk: {
+    capital: number
+    max_positions: number
+    max_loss_day: number
+    max_qty: number
+    auto_pause_dd: number
+  }
   schedule: { pick: string; summary: string }
   notify: { telegram: 'summary' | 'failures' | 'off' }
   mode: AutopilotMode
@@ -3003,7 +3220,11 @@ export type AutopilotStock = {
 export type AutopilotDrop = { symbol: string; reason: string }
 
 export type AutopilotStepName = 'pick' | 'check' | 'handover' | 'collect' | 'backtest' | 'summary'
-export type AutopilotStep = { status: 'running' | 'ok' | 'skipped' | 'failed'; at: string; note: string | null }
+export type AutopilotStep = {
+  status: 'running' | 'ok' | 'skipped' | 'failed'
+  at: string
+  note: string | null
+}
 
 export type AutopilotNumbers = {
   net: number
@@ -3022,7 +3243,12 @@ export type AutopilotRegime = {
 }
 
 /** Something that went wrong on a day, including steps that said "ok" or "skipped" (app/core/autopilot.py day_alerts). */
-export type AutopilotAlert = { kind: 'failed' | 'bars' | 'telegram'; step: AutopilotStepName; title: string; detail: string }
+export type AutopilotAlert = {
+  kind: 'failed' | 'bars' | 'telegram'
+  step: AutopilotStepName
+  title: string
+  detail: string
+}
 
 export type AutopilotDay = {
   autopilot_id: number
@@ -3073,6 +3299,8 @@ export type AutopilotReview = {
   current_drawdown: number
   best: string | null
   worst: string | null
+  /** everything paid in costs over those days */
+  costs: number
   gap: { days: number; avg: number | null }
   overlap: number[]
 }
@@ -3116,8 +3344,12 @@ export const pauseAutopilot = (id: number, paused: boolean) =>
 export const deleteAutopilot = (id: number) =>
   send('DELETE', `/api/autopilots/${id}`).then(json<{ deleted: number; stand_down_error: string | null }>)
 export const getAutopilotDays = (id: number) => fetch(`/api/autopilots/${id}/days`).then(json<AutopilotDay[]>)
-export const getAutopilotReview = (id: number) => fetch(`/api/autopilots/${id}/review`).then(json<AutopilotReview>)
-export const getAutopilotHistory = (id: number) => fetch(`/api/autopilots/${id}/history`).then(json<AutopilotHistory[]>)
+export const getAutopilotReview = (id: number) =>
+  fetch(`/api/autopilots/${id}/review`).then(json<AutopilotReview>)
+export const getAutopilotTrades = (id: number) =>
+  fetch(`/api/autopilots/${id}/trades`).then(json<{ strategy: string; trades: EngineTrade[] }>)
+export const getAutopilotHistory = (id: number) =>
+  fetch(`/api/autopilots/${id}/history`).then(json<AutopilotHistory[]>)
 export const runAutopilot = (id: number, half: 'morning' | 'evening', day?: string) =>
   send('POST', `/api/autopilots/${id}/run`, { half, day }).then(json<{ started: string; day: string }>)
 export const previewAutopilot = (
@@ -3139,7 +3371,7 @@ export type TuneRule = { int: boolean; time: boolean; min: number | null }
 export type TuneSetup = {
   strategy: string
   interval: string
-  cost_bps: number
+  slippage_bps: number
   /** every param that can be tuned, at the Autopilot's value */
   params: Record<string, number>
   /** params Risk owns */
@@ -3147,7 +3379,8 @@ export type TuneSetup = {
   rules: Record<string, TuneRule>
   limit: number
 }
-export type TuneNumbers = { net: number; trades: number; win_rate: number; max_dd: number }
+/** `costs`: missing on runs made before it was kept */
+export type TuneNumbers = { net: number; costs?: number; trades: number; win_rate: number; max_dd: number }
 export type TuneRow = TuneNumbers & {
   /** only the params in the run's `keys` */
   params: Record<string, number>
@@ -3167,7 +3400,9 @@ type TuneHead = {
   name: string
   strategy: string
   interval: string
-  cost_bps: number
+  /** older runs: one flat rate */
+  cost_bps?: number
+  slippage_bps?: number
   symbols: string[]
   combine: TuneCombine
   days: number
@@ -3179,6 +3414,8 @@ type TuneHead = {
   keys?: string[]
   tuned_on?: TuneSpan
   checked_on?: TuneSpan | null
+  /** the best set's chance of being a real edge, allowing for how many sets were tried */
+  luck?: { dsr: number | null; trials: number } | null
   skipped?: { symbol: string; reason: string }[]
   stale?: string[]
   coverage?: Record<string, { from: string; to: string; sessions: number }>

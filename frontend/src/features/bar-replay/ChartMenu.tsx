@@ -6,7 +6,7 @@ import { Link } from '@tanstack/react-router'
 import { CheckIcon, ChevronDownIcon, LayoutTemplateIcon, SaveIcon } from 'lucide-react'
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch } from '@/design-system'
 import { INDICATOR_TYPES, indicatorLineColor } from '@/lib/indicators'
-import { LAYER_LABELS, MODE_LAYERS, useTradeChartView } from './tradeChartStore'
+import { LAYER_LABELS, MODE_LAYERS, useTradeChartView, templated } from './tradeChartStore'
 import type { ChartMode } from './tradeChartStore'
 
 const Section = ({ children }: { children: React.ReactNode }) => (
@@ -37,7 +37,7 @@ function Row({
 
 export default function ChartMenu({ mode }: { mode: ChartMode }) {
   const v = useTradeChartView(mode)
-  const position = mode === 'position'
+  const position = templated(mode)
   const saveNew = () => {
     const name = window.prompt('Template name')?.trim()
     if (name) v.saveAs(name)

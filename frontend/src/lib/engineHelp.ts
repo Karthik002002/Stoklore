@@ -253,6 +253,12 @@ export const FIELD_HELP: Record<string, Help> = {
     effect: 'A strategy that only works at 0 has no edge. Default 3 for intraday, 12 for delivery (1D).',
     example: '3 bps on a ₹1,00,000 round trip ≈ ₹60.',
   },
+  slippage_bps: {
+    title: 'Slippage (bps per side)',
+    what: "Dhan's real charges are always taken off each trade: brokerage (0.03%, at most ₹20 an order), STT, stamp duty, exchange fees and GST, or delivery rates on 1D bars. Slippage is what you lose on top by filling a little worse than the bar's price. 1 bps = 0.01%.",
+    effect: 'Higher is stricter. Thinly traded stocks need more. Compare paper or live fills with the backtest to find your own number.',
+    example: '2 bps on a ₹1,00,000 order ≈ ₹20.',
+  },
   compound: {
     title: 'Compound',
     what: "Off: every trade uses the strategy's qty. On: the account's P&L so far feeds the next trade's size, starting from Capital.",

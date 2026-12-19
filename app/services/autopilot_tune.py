@@ -17,7 +17,7 @@ from fastapi import HTTPException
 
 from app.core import autopilot as ap
 from app.core import autopilot_tune as tune
-from app.core import minute_data
+from app.core import autotune, minute_data, trade_costs
 from app.services import autopilot as svc
 
 #: Sessions are complete after this (IST); before it, today is left out.
@@ -63,7 +63,7 @@ def setup(cfg):
         raise HTTPException(422, f"The engine has no strategy '{cfg['strategy']}'")
     params = {**strategy["params"], **cfg["params"]}
     fixed = {"max_open": cfg["risk"]["max_positions"]} if params.pop("max_open", None) is not None else {}
-    return {"strategy": cfg["strategy"], "interval": cfg["interval"], "cost_bps": cfg["cost_bps"], "params": params,
+    return {"strategy": cfg["strategy"], "interval": cfg["interval"], "slippage_bps": ap.slippage(cfg), "params": params,
             "fixed": fixed, "rules": tune.rules(params), "limit": tune.LIMIT}
 
 
@@ -124,7 +124,7 @@ def start(row, name, values, combine, days, hold, symbols):
         "id": f"tn-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}", "autopilot_id": row["id"],
         "created": datetime.now(timezone.utc).isoformat(), "status": "running", "error": None,
         "name": name.strip() or "Tuning run", "strategy": cfg["strategy"], "interval": cfg["interval"],
-        "cost_bps": cfg["cost_bps"], "symbols": symbols, "combine": combine, "days": days, "hold": hold,
+        "slippage_bps": ap.slippage(cfg), "symbols": symbols, "combine": combine, "days": days, "hold": hold,
         "values": values, "current": have["params"], "fixed": have["fixed"],
     }
     path = _folder(row["id"]) / f"{report['id']}.json"
@@ -191,22 +191,25 @@ def run(report, stage=lambda s: None):
     sessions = {b["date"] for bars in got.values() for b in bars}
     tune_days, check_days = tune.split_days(sessions, report["days"], report["hold"])
 
-    fixed = [*(f"{k}={v:.12g}" for k, v in report["fixed"].items()), f"cost_bps={report['cost_bps']:g}"]
+    fixed = [f"{k}={v:.12g}" for k, v in report["fixed"].items()]
+    eng = trade_costs.dhan_engine(lambda *a: e._engine(root, *a), report["slippage_bps"], report["interval"])
     has_now = any(all(c[k] == float(current[k]) for k in current) for c in tune.combos(values, current, combine))
 
-    def trade(first, last):
-        """Every combination over first..last -> [(params, summary)]. Bars before `first` only warm
+    def trade(first, last, only=None):
+        """Every combination over first..last -> [(params, summary)], or with `only` a full report of
+        that one set. Bars before `first` only warm
         the indicators; bars after `last` are not given to the engine at all."""
         since = f"--trade-from={ap.trading_window_start(date.fromisoformat(first))}"
         with tempfile.TemporaryDirectory() as tmp:
             files = [e._bars_csv(tmp, s, report["interval"], cut) for s, bars in got.items()
                      if (cut := [b for b in bars if b["date"] <= last])]
-            out = e._engine(root, report["strategy"], *files, *tune.sweep_args(values, current, combine), *fixed, since)
+            one = lambda p: eng(report["strategy"], *files, *(f"{k}={v:.12g}" for k, v in p.items()), *fixed, "--json", since)  # noqa: E731
+            if only:
+                return one(only)
+            out = eng(report["strategy"], *files, *tune.sweep_args(values, current, combine), *fixed, since)
             sets = [(r["params"], r["summary"]) for r in out["runs"]]
             if not has_now:  # the Autopilot's own values always run too, so there is something to beat
-                own = e._engine(root, report["strategy"], *files, *(f"{k}={v:.12g}" for k, v in current.items()), *fixed,
-                                "--json", since)
-                sets.append((current, own["summary"]))
+                sets.append((current, one(current)["summary"]))
         return sets
 
     stage(f"Testing {tune.count(values, current, combine):,} combinations")
@@ -217,6 +220,12 @@ def run(report, stage=lambda s: None):
         checked = trade(check_days[0], check_days[-1])
     keys = [k for k, v in values.items() if v != [float(current[k])]]
     span = lambda d: {"from": d[0], "to": d[-1], "days": len(d)} if d else None  # noqa: E731
-    return {"rows": tune.rank(tuned, checked, current, keys), "keys": keys, "tuned_on": span(tune_days),
+    rows, luck = tune.rank(tuned, checked, current, keys), None
+    if rows and rows[0]["net"] > 0:
+        stage("Checking the best set against luck")
+        best = trade(tune_days[0], tune_days[-1], only={**current, **rows[0]["params"]})
+        trials, spread = tune.trial_spread(tuned)
+        luck = {"dsr": autotune.deflated_sharpe(best["daily"], trials, spread), "trials": trials}
+    return {"rows": rows, "luck": luck, "keys": keys, "tuned_on": span(tune_days),
             "checked_on": span(check_days), "skipped": skipped, "stale": stale,
             "coverage": {s: {"from": c["from"], "to": c["to"], "sessions": c["sessions"]} for s, c in coverage.items()}}

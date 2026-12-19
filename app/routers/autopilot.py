@@ -162,12 +162,19 @@ def autopilot_review(autopilot_id: int):
     _get(autopilot_id)
     days = list(reversed(db.list_autopilot_days(autopilot_id)))
     out = ap.review(days)
+    out["costs"] = round(sum((d.get("paper") or d.get("backtest") or {}).get("costs") or 0 for d in days), 2)
     paired = [d for d in days if d.get("paper") and d.get("backtest")]
     out["gap"] = {"days": len(paired),
                   "avg": round(sum(d["paper"]["net"] - d["backtest"]["net"] for d in paired) / len(paired), 2) if paired else None}
     syms = [[k["symbol"] for k in (d.get("universe") or [])] for d in days]
     out["overlap"] = [ap.overlap(b, a) for a, b in zip(syms, syms[1:])]
     return out
+
+
+@router.get("/api/autopilots/{autopilot_id}/trades")
+def autopilot_trades(autopilot_id: int):
+    """Every trade of every day, for the Review tab's breakdowns."""
+    return {"strategy": _get(autopilot_id)["config"]["strategy"], "trades": svc.all_trades(autopilot_id)}
 
 
 @router.get("/api/autopilots/{autopilot_id}/history")

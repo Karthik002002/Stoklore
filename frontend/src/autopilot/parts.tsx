@@ -61,6 +61,7 @@ export const withLists = ({ watchlist, ...c }: AutopilotConfig): AutopilotConfig
   ...c,
   watchlists: c.watchlists?.length ? c.watchlists : watchlist ? [watchlist] : [],
   symbols: c.symbols ?? [],
+  slippage_bps: c.slippage_bps ?? 2, // saved before costs were Dhan's own
 })
 /** "Swing + Momentum + 3 stocks", or the screen's address. */
 export const sourceLabel = (c: AutopilotConfig) => {
@@ -69,6 +70,15 @@ export const sourceLabel = (c: AutopilotConfig) => {
   const { watchlists, symbols } = withLists(c)
   const picked = symbols.length <= 3 ? symbols : [`${symbols.length} stocks`]
   return [...watchlists, ...picked].join(' + ') || 'nothing yet'
+}
+
+/** A day's stored summary, the same text Telegram gets, without its "Autopilot · name" first line. */
+export function SummaryText({ text }: { text: string }) {
+  return (
+    <p className="max-w-[80ch] text-sm leading-relaxed whitespace-pre-line">
+      {text.replace(/^Autopilot · .*\n/, '')}
+    </p>
+  )
 }
 
 export function useInvalidate() {

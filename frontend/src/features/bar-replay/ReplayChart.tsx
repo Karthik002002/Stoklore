@@ -32,6 +32,7 @@ import type { ChartAlert, ChartAlertKind } from '@/lib/useChartAlerts'
 import { riskReward } from './orderEngine'
 import { DEFAULT_CHART_SETTINGS } from './store'
 import type { ChartFrame } from './store'
+import { ascending } from '@/lib/chartData'
 
 // Theme colors, read fresh on each access (currentChartColors is cached per theme). The chart
 // re-applies its options when useChartColors() changes - see the options effect below.
@@ -294,6 +295,9 @@ function paintDrawings(chart: IChartApi | null, series: ISeriesApi<any> | null, 
   if (!chart || !series || !svg) return
   const ts = chart.timeScale()
   const width = svg.clientWidth
+  // every shape is in price-pane coordinates: one off the visible prices must not run into the
+  // oscillator panes below
+  svg.style.clipPath = `inset(0 0 ${Math.max(0, svg.clientHeight - chart.paneSize(0).height)}px 0)`
   const at = (attr: string | undefined) => {
     if (!attr) return null
     const [index, price] = attr.split(',').map(Number)
@@ -1280,7 +1284,7 @@ const ReplayChart = forwardRef(function ReplayChart(
     // business day, both of which lightweight-charts accepts, but its `Time` is a branded type
     // that a plain number can't be widened into.
     candles.setData(
-      bars.map((b) => ({
+      ascending(bars).map((b) => ({
         time: b.time,
         open: b.open,
         high: b.high,
@@ -1289,7 +1293,7 @@ const ReplayChart = forwardRef(function ReplayChart(
       })) as never,
     )
     volumeSeriesRef.current?.setData(
-      bars.map((b) => ({
+      ascending(bars).map((b) => ({
         time: b.time,
         value: b.volume ?? 0,
         color:
@@ -1309,13 +1313,13 @@ const ReplayChart = forwardRef(function ReplayChart(
       const lines: IndicatorLine[] = type.lines ?? [{ key: null }]
       const band = indicatorSeriesRef.current.get(seriesKey(ind.key, BAND_KEY))
       band?.setData(
-        bars.map((b) => ({ time: b.time, value: Math.max(...levelsOf(ind, settings.rsiLevels)) })) as never,
+        ascending(bars).map((b) => ({ time: b.time, value: Math.max(...levelsOf(ind, settings.rsiLevels)) })) as never,
       )
       lines.forEach((line) => {
         const series = indicatorSeriesRef.current.get(seriesKey(ind.key, line.key))
         if (!series) return
         const data = line.key ? (computed as Record<string, Point[]>)[line.key] : (computed as Point[])
-        series.setData((data ?? []) as never)
+        series.setData(ascending(data ?? []) as never)
       })
     })
     // Attached after setData, so every marker lands on a bar that exists. The plugin replaces its

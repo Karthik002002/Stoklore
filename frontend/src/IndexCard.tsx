@@ -6,6 +6,7 @@ import { TrendingDownIcon, TrendingUpIcon } from 'lucide-react'
 import type { Bar } from '@/lib/types'
 import { fmt } from '@/lib/format'
 import { getIndexChart, getIndices } from '@/services/api'
+import { ascending } from '@/lib/chartData'
 
 const LABELS: Record<string, string> = { NIFTY: 'NIFTY 50', SENSEX: 'SENSEX' }
 
@@ -37,7 +38,7 @@ function Sparkline({ bars, up }: { bars?: Bar[]; up: boolean }) {
       })
       // Same as ReplayChart: the API sends a timestamp or a business day, both of which the
       // library accepts, but its `Time` is branded and a plain number cannot widen into it.
-      .setData(bars.map((b) => ({ time: b.time, value: b.close })) as never)
+      .setData(ascending(bars.map((b) => ({ time: b.time, value: b.close }))) as never)
     chart.timeScale().fitContent()
     return () => chart.remove()
   }, [bars, up, COLORS])

@@ -63,4 +63,8 @@ assert [r["params"]["fast"] for r in rows] == [12, 10, 20, 15], "never-traded la
 assert rows[0]["check"]["net"] == -7 and [r["now"] for r in rows] == [False, False, True, False]
 assert set(rows[0]["params"]) == {"fast"}
 
+sh = lambda x, n=10: {**s(1, n), "sharpe": x}  # noqa: E731
+assert t.trial_spread([(p(10), sh(1)), (p(12), sh(1)), (p(15), sh(9, 0)), (p(60), sh(9))]) == (2, 0.0)
+assert t.trial_spread([]) == (1, 0.0)
+
 print("autopilot tune selfcheck passed")

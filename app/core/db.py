@@ -4017,11 +4017,11 @@ def get_autopilot_day(autopilot_id, day):
 
 
 def autopilot_of_run(run_id, label):
-    """The Autopilot day an engine run belongs to, {id, name, day}, or None. A run that a later
+    """The Autopilot day an engine run belongs to, {id, name, day, summary}, or None. A run that a later
     re-run replaced is no longer on the day's row, so its label (services/autopilot.backtest) finds it."""
     with connect() as conn:
         return conn.execute(
-            """SELECT a.id, a.config->>'name' AS name, d.day
+            """SELECT a.id, a.config->>'name' AS name, d.day, d.summary
                FROM autopilot_days d JOIN autopilots a ON a.id = d.autopilot_id
                WHERE d.backtest_run = %(run)s OR d.paper_report = %(run)s || '.json'
                   OR 'Autopilot · ' || (a.config->>'name') || ' · ' || to_char(d.day, 'YYYY-MM-DD') = %(label)s

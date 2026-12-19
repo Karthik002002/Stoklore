@@ -33,6 +33,8 @@ import {
   toast,
 } from '@/design-system'
 import { InfoTip } from '@/engineUi'
+import { MissingDays, WorthCard } from '@/RunInsights'
+import { costText } from '@/lib/engine'
 import {
   DAYS,
   HOLD,
@@ -43,6 +45,7 @@ import {
   tuneGrid,
   tunePlan,
   tuneToJson,
+  LUCK_BAR,
   tuneVerdict,
   uniq,
 } from '@/lib/autopilotTune'
@@ -349,7 +352,7 @@ function NewRun({
             {sourceLabel(ap.config)}
             {stocks.data &&
               ` (${symbols.slice(0, 6).join(', ')}${symbols.length > 6 ? ` and ${symbols.length - 6} more` : ''})`}
-            , {setup.cost_bps} bps cost.
+            . Dhan's charges and {setup.slippage_bps} bps slippage are taken off every trade.
           </p>
         </section>
 
@@ -442,6 +445,9 @@ function NewRun({
                   With no days kept back, the best result may just be the luckiest one.
                 </p>
               )}
+              <div className="mt-3 empty:hidden">
+                <MissingDays symbols={symbols} days={form.days} />
+              </div>
               <p className="mt-3 max-w-[68ch] text-sm text-muted-foreground">
                 Every past day uses the stocks the Autopilot would pick now. They may be on your list because
                 they did well lately, so expect past results to look a little too good.
@@ -929,6 +935,14 @@ function Result({
       ) : (
         <>
           <Headline r={r} rows={rows} keys={keys} rules={rules} onUse={sameStrategy ? setUsing : undefined} />
+          {rows[0]?.costs != null && (
+            <WorthCard
+              gross={rows[0].net + rows[0].costs}
+              costs={rows[0].costs}
+              net={rows[0].net}
+              trades={rows[0].trades}
+            />
+          )}
           {r.combine === 'every' && keys.filter((k) => r.values[k].length > 1).length > 1 && (
             <PairGrid r={r} rows={rows} keys={keys.filter((k) => r.values[k].length > 1)} rules={rules} />
           )}
@@ -975,13 +989,17 @@ type ViewProps = {
 }
 
 function Headline({ r, rows, keys, rules, onUse }: ViewProps) {
-  const verdict = tuneVerdict(rows)
+  const verdict = tuneVerdict(rows, r.luck)
   const top = rows[0]
   const at = rows.findIndex((x) => x.now)
   const now = rows[at]
   const notes: ReactNode[] = []
   if (r.skipped?.length)
     notes.push(`Left out: ${r.skipped.map((s) => `${s.symbol} (${s.reason})`).join(', ')}.`)
+  if (r.luck?.dsr != null)
+    notes.push(
+      `Luck check: ${Math.round(r.luck.dsr * 100)}% sure the best set has a real edge, after allowing for ${plural(r.luck.trials, 'set')} tried. ${r.luck.dsr >= LUCK_BAR ? 'That passes.' : `Below ${LUCK_BAR * 100}%, it may only be the luckiest one.`}`,
+    )
   if (r.stale?.length) notes.push(`Bars stop early for ${r.stale.join(', ')}.`)
   if (r.tuned_on && r.tuned_on.days + (r.checked_on?.days ?? 0) < r.days)
     notes.push(
@@ -1023,7 +1041,7 @@ function Headline({ r, rows, keys, rules, onUse }: ViewProps) {
         <p className="mt-1 text-xs text-muted-foreground">
           {plural(r.symbols.length - (r.skipped?.length ?? 0), 'stock')} together
           {r.tuned_on && `, tuned on ${span(r.tuned_on)}`}
-          {r.checked_on && `, checked on ${span(r.checked_on)}`}. After {r.cost_bps} bps costs.
+          {r.checked_on && `, checked on ${span(r.checked_on)}`}. After {costText(r)}.
         </p>
         {notes.map((n, i) => (
           <p key={i} className="mt-1 text-xs text-warning">

@@ -1,7 +1,7 @@
 // Autopilot › Tune: reading typed values, counting combinations, the JSON form of a run and the
 // verdict on its result. No React; asserted by autopilotTune.selfcheck.mjs. The server repeats every
 // check (app/core/autopilot_tune.py) - these only say it while you type.
-import type { TuneCombine, TuneRow, TuneRule } from '@/services/api'
+import type { TuneCombine, TuneRow, TuneRule, TuneRun } from '@/services/api'
 
 export type Values = Record<string, number[]>
 export type Rules = Record<string, TuneRule>
@@ -191,11 +191,14 @@ export function tuneFromJson(
 
 // --- results ----------------------------------------------------------------------------------------
 
+/** How sure the luck check must be - the Engine page's walk-forward uses the same bar. */
+export const LUCK_BAR = 0.9
+
 export type Verdict = { kind: 'better' | 'unproven' | 'same' | 'losing' | 'none'; title: string }
 
 /** Whether the top row is worth switching to. Rows come best first; a winner has to make money, trade
- *  enough, and beat the current config on the days it was not chosen on. */
-export function tuneVerdict(rows: TuneRow[]): Verdict {
+ *  enough, beat the current config on the days it was not chosen on, and pass the luck check. */
+export function tuneVerdict(rows: TuneRow[], luck?: TuneRun['luck']): Verdict {
   const top = rows[0]
   const now = rows.find((r) => r.now)
   if (!top || !top.trades) return { kind: 'none', title: 'No combination made a trade' }
@@ -207,6 +210,8 @@ export function tuneVerdict(rows: TuneRow[]): Verdict {
   if (top.check.net <= 0) return { kind: 'unproven', title: 'The best set lost money on the unseen days' }
   if (now?.check && top.check.net <= now.check.net)
     return { kind: 'unproven', title: 'The best set did not beat your current values on the unseen days' }
+  if (luck?.dsr != null && luck.dsr < LUCK_BAR)
+    return { kind: 'unproven', title: 'The best set held up on the unseen days, but it may still be luck' }
   return { kind: 'better', title: 'A better set was found, and it held up on the unseen days' }
 }
 

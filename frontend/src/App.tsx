@@ -1,4 +1,5 @@
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { MorningBundleWelcome } from './MorningBundle'
 import {
   IconCheck,
   IconChevronRight,
@@ -326,6 +327,7 @@ function App() {
         <ActivityTracker />
         {!hideChat && <ChatWidget />}
         <CommandPalette />
+        <MorningBundleWelcome />
         <ChartModal />
         <VoiceCapture />
         <WatchlistManager />

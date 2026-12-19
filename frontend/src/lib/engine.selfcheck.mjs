@@ -58,8 +58,10 @@ assert.equal(comboCount([[1, 2, 3], [4, 5], []]), 6)
   assert.deepEqual(ok, { entries: [{ symbol: 'COFORGE', index: 'NSE' }, { symbol: 'RAIN', index: 'BSE' }], errors: [] })
   assert.match(parseSymbolJson('[{symbol:1}]').errors[0], /^Not valid JSON/)
   assert.equal(parseSymbolJson('[]').errors.length, 1, 'empty array refused')
-  assert.equal(parseSymbolJson('{"symbol":"INFY"}').errors.length, 1, "an object, not an array")
-  const bad = parseSymbolJson('[{"symbol":"INFY","index":"NSE"},"x",{"symbol":"infy","index":"NSE"},{"symbol":"A B","index":"NYSE"}]')
+  assert.equal(parseSymbolJson('{"symbol":"INFY"}').errors.length, 1, 'an object, not an array')
+  const bad = parseSymbolJson(
+    '[{"symbol":"INFY","index":"NSE"},"x",{"symbol":"infy","index":"NSE"},{"symbol":"A B","index":"NYSE"}]',
+  )
   assert.deepEqual(bad.errors, [
     '#2: not an object',
     '#3: INFY is listed twice',
@@ -231,7 +233,21 @@ assert.deepEqual(
   rs.map((x) => x.sheet),
   ['Summary', 'Trades', 'Daily', 'By symbol', 'Equity'],
 )
-assert.deepEqual(rs[1].rows[0], ['TCS', 'Short', 3, '2024-06-11 11:15', 100, '2024-06-11 11:45', 90, 30, 30])
+assert.deepEqual(rs[1].rows[0], [
+  'TCS',
+  'Short',
+  3,
+  '2024-06-11 11:15',
+  100,
+  '2024-06-11 11:45',
+  90,
+  30,
+  30,
+  10,
+  null,
+  null,
+])
+assert.equal(rs[1].headers.length, rs[1].rows[0].length)
 assert.deepEqual(
   rs[2].rows.map((r) => r[2]),
   [30, 50],

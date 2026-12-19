@@ -519,6 +519,8 @@ class EngineBacktestRequest(BaseModel):
     # every value list is one axis of the sweep; the run count is the product of their lengths
     params: dict[str, list[float]] = {}
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
     label: str | None = None
     range: BarRange = BarRange()
@@ -538,6 +540,8 @@ class EngineSweepRequest(BaseModel):
     # oat only: base value for a swept param (default: the strategy's default)
     base: dict[str, float] = {}
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
     label: str | None = None
     range: BarRange = BarRange()
@@ -556,7 +560,49 @@ class EngineAutotuneRequest(BaseModel):
     min_trades: int = Field(30, ge=1, le=10000)  # a cell with fewer train trades is never picked
     margin: float = Field(0.15, ge=0, le=5)  # how much better a new pick must score to replace the current one
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
+
+
+class EngineCoverageRequest(BaseModel):
+    """Which trading days a run would really have bars for, asked before running it."""
+    symbols: list[str] = Field(min_length=1, max_length=200)
+    range: BarRange = BarRange()
+    days: int | None = Field(None, ge=1, le=1000)  # the newest N trading days, instead of a range
+
+
+class PlaygroundScript(BaseModel):
+    """A playground script as saved: its .py files, requirements.txt and {{NAME}} values."""
+    files: dict[str, str]
+    requirements: str = ""
+    vars: dict[str, str] = {}
+
+
+class PlaygroundBundleSetup(BaseModel):
+    source: Literal["autopilot", "watchlist", "scan", "symbols"]
+    autopilot_id: int | None = None
+    watchlists: list[str] = []
+    scan_id: int | None = None
+    marks: list[Literal["A", "B", "C"]] = []
+    symbols: list[str] = Field(default=[], max_length=200)
+    at: str = "08:50"
+
+
+class PlaygroundCopyRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class PlaygroundRunRequest(BaseModel):
+    """Runs the script as saved, on the newest `days` trading days of these stocks."""
+    script: str
+    symbols: list[str] = Field(min_length=1, max_length=50)
+    days: int = Field(20, ge=1, le=120)
+    slippage_bps: float = Field(2.0, ge=0, le=100)
+    params: dict[str, float] = Field({}, max_length=30)  # set in the script's PARAMS for this run only
+    label: str | None = Field(None, max_length=60)
+    batch: str | None = Field(None, pattern=r"^[\w-]{1,40}$")  # the import this run came in
+    collection: str | None = Field(None, max_length=60)  # that import's name
 
 
 class EngineRunNotesRequest(BaseModel):

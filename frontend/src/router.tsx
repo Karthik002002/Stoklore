@@ -468,7 +468,7 @@ const livePositionRoute = createRoute({
 // batch the heatmap shows, `sweep` the open parameter sweep and `autotune` the open walk-forward
 // report and `tunebatch` the open multi-stock run, so all survive a reload. Either of those with no
 // tab opens on the Auto-tune tab. `jobs` is the background queue.
-export type EngineTab = 'backtest' | 'autotune' | 'jobs'
+export type EngineTab = 'backtest' | 'autotune' | 'jobs' | 'playground'
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/engine',
@@ -483,7 +483,7 @@ const engineRoute = createRoute({
     tunebatch?: string
   } => ({
     tab:
-      search.tab === 'autotune' || search.tab === 'backtest' || search.tab === 'jobs'
+      search.tab === 'autotune' || search.tab === 'backtest' || search.tab === 'jobs' || search.tab === 'playground'
         ? search.tab
         : search.autotune || search.tunebatch
           ? 'autotune'

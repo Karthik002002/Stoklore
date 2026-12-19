@@ -3961,6 +3961,8 @@ export interface components {
              * @default 3
              */
             cost_bps: number;
+            /** Slippage Bps */
+            slippage_bps?: number | null;
             /**
              * @default {
              *       "mode": "fixed",
@@ -3992,6 +3994,8 @@ export interface components {
              * @default 3
              */
             cost_bps: number;
+            /** Slippage Bps */
+            slippage_bps?: number | null;
             /**
              * @default {
              *       "mode": "fixed",
@@ -4113,6 +4117,8 @@ export interface components {
              * @default 3
              */
             cost_bps: number;
+            /** Slippage Bps */
+            slippage_bps?: number | null;
             /**
              * @default {
              *       "mode": "fixed",

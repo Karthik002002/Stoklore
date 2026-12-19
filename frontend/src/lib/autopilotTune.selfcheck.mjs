@@ -54,6 +54,8 @@ assert.throws(() => read('{"params":{},"test":{"days":20,"keep_back":18}}'), /ke
 const row = (fast, net, check, extra) => ({ params: { fast, stop: 2 }, net, trades: 50, check: check == null ? null : { net: check }, now: false, ...extra })
 const own = row(20, 10, 5, { now: true })
 assert.equal(tuneVerdict([row(10, 90, 30), own]).kind, 'better')
+assert.equal(tuneVerdict([row(10, 90, 30), own], { dsr: 0.95, trials: 9 }).kind, 'better')
+assert.match(tuneVerdict([row(10, 90, 30), own], { dsr: 0.4, trials: 9 }).title, /luck/)
 assert.equal(tuneVerdict([row(10, 90, 3), own]).kind, 'unproven')
 assert.equal(tuneVerdict([row(10, 90, 30, { trades: 4 }), own]).kind, 'unproven')
 assert.equal(tuneVerdict([row(10, 90, null), own]).kind, 'unproven')

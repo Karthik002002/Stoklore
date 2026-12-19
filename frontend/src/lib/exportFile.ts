@@ -163,6 +163,29 @@ export function csvText({ headers, rows }: SheetData) {
   return `\ufeff${[headers, ...rows].map((r) => r.map(field).join(',')).join('\r\n')}\r\n`
 }
 
+/** Every sheet as {sheet name: [{header: value}]} - one object per row, numbers kept as numbers. */
+export function jsonText(sheets: SheetData[]) {
+  const obj = Object.fromEntries(
+    sheets.map((s, i) => [
+      s.sheet ?? `Sheet${i + 1}`,
+      s.rows.map((r) => Object.fromEntries(s.headers.map((h, j) => [String(h), r[j] ?? null]))),
+    ]),
+  )
+  return `${JSON.stringify(obj, null, 2)}\n`
+}
+
+/** Tab-separated, what Google Sheets and Excel take from a paste: tabs and newlines in a cell
+ *  would split it, so they become spaces. */
+export function tsvText({ headers, rows }: SheetData) {
+  const field = (v: CellValue) => (v == null ? '' : String(v).replace(/[\t\r\n]+/g, ' '))
+  return `${[headers, ...rows].map((r) => r.map(field).join('\t')).join('\n')}\n`
+}
+
+/** Every sheet as a markdown section with its table. */
+export const mdSheets = (sheets: SheetData[]) =>
+  sheets.map((s, i) => `## ${s.sheet ?? `Sheet${i + 1}`}\n\n${mdTable(s.headers, s.rows)}`).join('\n\n') +
+  '\n'
+
 const stamp = () => new Date().toISOString().slice(0, 10)
 
 export function download(blobOrText: Blob | string, filename: string, type = 'text/plain;charset=utf-8') {
@@ -180,6 +203,12 @@ export const downloadXlsx = (sheetData: SheetData | SheetData[], name: string) =
 
 export const downloadCsv = (sheetData: SheetData, name: string) =>
   download(csvText(sheetData), `${name}-${stamp()}.csv`, 'text/csv;charset=utf-8')
+
+export const downloadJson = (sheets: SheetData[], name: string) =>
+  download(jsonText(sheets), `${name}-${stamp()}.json`, 'application/json')
+
+export const downloadTsv = (sheetData: SheetData, name: string) =>
+  download(tsvText(sheetData), `${name}-${stamp()}.tsv`, 'text/tab-separated-values;charset=utf-8')
 
 export const downloadMd = (text: string, name: string) =>
   download(text, `${name}-${stamp()}.md`, 'text/markdown;charset=utf-8')

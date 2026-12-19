@@ -21,7 +21,7 @@ import {
   toast,
 } from '@/design-system'
 import { InfoTip } from '@/engineUi'
-import { PARAM_HELP, orderParams, paramHelp } from '@/lib/engineHelp'
+import { FIELD_HELP, PARAM_HELP, orderParams, paramHelp } from '@/lib/engineHelp'
 import type { Help } from '@/lib/engineHelp'
 import { copyText, download } from '@/lib/exportFile'
 import { fmt, inr } from '@/lib/format'
@@ -599,10 +599,11 @@ export function AutopilotSetup({
                 })}
                 {group === 'size' && (
                   <Num
-                    label="Costs"
+                    label="Slippage"
                     unit="bps a side"
-                    value={cfg.cost_bps}
-                    onChange={(cost_bps) => set({ cost_bps })}
+                    help={FIELD_HELP.slippage_bps}
+                    value={cfg.slippage_bps}
+                    onChange={(slippage_bps) => set({ slippage_bps })}
                   />
                 )}
               </div>

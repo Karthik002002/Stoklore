@@ -133,6 +133,10 @@ def _workflow_schedule_loop():
             from app.services import autopilot
 
             autopilot.tick()
+            # each playground script's morning Dhan Cloud bundle - see app/services/playground_bundle.py
+            from app.services import playground_bundle
+
+            playground_bundle.tick()
             now = datetime.now(ist)
             today = now.date().isoformat()
             if now.hour >= DIGEST_HOUR and db.get_last_digest_date() != today:

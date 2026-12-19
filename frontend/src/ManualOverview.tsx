@@ -70,6 +70,7 @@ import {
 import type { Trade } from '@/lib/types'
 import type { BalanceAdjustment } from '@/services/api'
 import { GoalsSummary } from './ManualGoals'
+import { ascending } from '@/lib/chartData'
 
 /** One day's trading, as the calendar shades it. */
 type DayTally = { pnl: number; wins: number; losses: number }
@@ -126,7 +127,7 @@ function MiniChart({ data, kind }: { data: { time: string; value: number }[]; ki
       chart
         .addSeries(HistogramSeries, { priceLineVisible: false })
         .setData(
-          data.map((d) => ({ time: d.time, value: d.value, color: d.value >= 0 ? COLORS.up : COLORS.down })),
+          ascending(data.map((d) => ({ time: d.time, value: d.value, color: d.value >= 0 ? COLORS.up : COLORS.down }))),
         )
     } else {
       const rising = (data.at(-1)?.value ?? 0) >= data[0].value
@@ -138,7 +139,7 @@ function MiniChart({ data, kind }: { data: { time: string; value: number }[]; ki
           topColor: COLORS.alpha(rising ? COLORS.up : COLORS.down, 0.25),
           bottomColor: 'rgba(0, 0, 0, 0)',
         })
-        .setData(data)
+        .setData(ascending(data))
     }
     chart.timeScale().fitContent()
     return () => chart.remove()

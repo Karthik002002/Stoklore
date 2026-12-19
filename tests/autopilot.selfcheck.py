@@ -38,6 +38,8 @@ raises(lambda: ap.validate({**base, "universe": {"rank": "random"}}), "rank")
 raises(lambda: ap.validate({**base, "universe": {"price_min": 500, "price_max": 100}}), "price band")
 raises(lambda: ap.validate({**base, "interval": "1D"}), "intraday")
 raises(lambda: ap.validate({**base, "params": {"fast": "x"}}), "numbers")
+raises(lambda: ap.validate({**base, "slippage_bps": 500}), "slippage")
+assert ap.slippage({"cost_bps": 3.0}) == 2 and ap.diff({**base, "cost_bps": 3}, {**base, "slippage_bps": 2.0}) == []
 assert ap.validate({**base, "schedule": {"pick": "8:05"}})["schedule"]["pick"] == "08:05", "times normalise"
 assert ap.validate({**base, "universe": {"max": 5}})["universe"]["min_turnover_cr"] == 5.0, "partial groups keep defaults"
 
@@ -94,6 +96,7 @@ env = ap.engine_env({**ok, "mode": "paper", "params": {"fast": 20}},
                     [{"symbol": "AAA", "security_id": "1"}, {"symbol": "NEW", "security_id": None}])
 assert "SYMBOLS=AAA:1\n" in env, "no id, no SYMBOLS entry"
 assert "PAPER=1" in env and "BAR_SECONDS=300" in env and "max_open=15" in env and "fast=20" in env
+assert "cost_bps=7.31" in env, "the VM books Dhan's charges plus slippage at one rate"
 assert "PAPER=0" in ap.engine_env({**ok, "mode": "live"}, [])
 
 # --- the day ------------------------------------------------------------------------------------
@@ -108,6 +111,8 @@ rep = {"summary": {"net": 1200.5, "trades": 3, "costs": 40}, "trades": [["A", 1,
 n = ap.day_numbers(rep)
 assert n["net"] == 1200.5 and n["trades"] == 3 and n["wins"] == 2 and n["worst"] == -199.5
 assert ap.day_numbers(None) is None
+real = ap.day_numbers(rep, 2)
+assert real["costs"] != 40 and abs(real["net"] + real["costs"] - 1240.5) < 0.011, "costs redone, gross unchanged"
 line = ap.summary_line(date(2026, 12, 14), n, r, "backtest")
 assert line.startswith("Mon 14 Dec: +₹1,200 on 3 trades, 2 won (backtest).") and "VIX 12.0" in line, line
 assert ap.summary_line(date(2026, 12, 14), None, None, "paper").endswith("no trades recorded.")
@@ -118,6 +123,7 @@ assert ap.no_bars(date(2026, 12, 15), ["A", "B", "C"], run) == ["A", "C"]
 assert ap.no_bars(date(2026, 12, 14), ["A", "B"], run) == [] and ap.no_bars(date(2026, 12, 15), ["A"], None) == []
 al = ap.day_alerts({"backtest": {"status": "ok"}, "handover": {"status": "skipped", "note": "backtest only - nothing sent"},
                     "summary": {"status": "ok", "note": "Telegram: no token"}}, ["A", "B", "C"], ["A", "C"])
+assert ap.day_alerts({"summary": {"status": "ok", "note": "Telegram: Telegram isn't set up - add"}}, [], []) == []
 assert [a["kind"] for a in al] == ["bars", "telegram"] and "1 of 3" in al[0]["detail"] and al[1]["detail"] == "no token"
 al = ap.day_alerts({"handover": {"status": "skipped", "note": "too late - the engine starts at 09:05"},
                     "collect": {"status": "failed", "note": "x"}}, [], [])

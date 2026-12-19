@@ -18,6 +18,8 @@ One Autopilot is a config (see `defaults`):
 import re
 from datetime import date, datetime, time, timedelta
 
+from app.core import trade_costs
+
 STEPS = ("pick", "check", "handover", "collect", "backtest", "summary")
 MORNING = ("pick", "check", "handover")
 EVENING = ("collect", "backtest", "summary")
@@ -49,7 +51,7 @@ def defaults():
         "strategy": "pullback_long",
         "interval": "5m",
         "params": {},
-        "cost_bps": 3.0,
+        "slippage_bps": trade_costs.SLIPPAGE_BPS,
         "risk": {"capital": 100000.0, "max_positions": 15, "max_loss_day": 2000.0, "max_qty": 500,
                  "auto_pause_dd": 8000.0},
         "schedule": {"pick": "08:30", "summary": "16:15"},
@@ -108,6 +110,8 @@ def validate(cfg):
         raise ValueError(f"bars must be one of {INTERVALS} - Autopilot is intraday")
     if not isinstance(out["params"], dict) or not all(isinstance(v, (int, float)) for v in out["params"].values()):
         raise ValueError("strategy params must be numbers")
+    if not isinstance(out["slippage_bps"], (int, float)) or not 0 <= out["slippage_bps"] <= 100:
+        raise ValueError("slippage must be between 0 and 100 bps a side")
     if out["mode"] not in MODES:
         raise ValueError(f"mode must be one of {MODES}")
     if out["notify"]["telegram"] not in NOTIFY:
@@ -125,6 +129,10 @@ def validate(cfg):
     return out
 
 
+def slippage(cfg):
+    return float(cfg.get("slippage_bps", trade_costs.SLIPPAGE_BPS))
+
+
 def merge_lists(lists, symbols):
     """One candidate list from several watchlists ([(name, [symbols])], in the order picked) and
     hand-picked symbols: the lists' order first, then the extra symbols, each stock once."""
@@ -136,8 +144,9 @@ def merge_lists(lists, symbols):
 def diff(old, new):
     """What changed between two configs, as short phrases for the config history."""
     out = []
+    old = {"slippage_bps": trade_costs.SLIPPAGE_BPS, **old}  # configs from before costs were Dhan's own
     show = lambda v: ", ".join(v) or "—" if isinstance(v, list) else v  # noqa: E731
-    for key in ("name", "source", "screen_url", "watchlists", "symbols", "strategy", "interval", "cost_bps", "mode"):
+    for key in ("name", "source", "screen_url", "watchlists", "symbols", "strategy", "interval", "slippage_bps", "mode"):
         if old.get(key) != new.get(key):
             out.append(f"{key.replace('_', ' ')} {show(old.get(key))} → {show(new.get(key))}")
     for group in ("universe", "risk", "schedule", "notify", "params"):
@@ -214,7 +223,7 @@ def engine_env(cfg, kept):
     today's symbols with their Dhan ids, the params, bar size and risk limits. Only stocks with an
     id - the engine refuses a SYMBOLS entry without one."""
     syms = ",".join(f"{k['symbol']}:{k['security_id']}" for k in kept if k.get("security_id"))
-    params = {**cfg["params"], "max_open": cfg["risk"]["max_positions"], "cost_bps": cfg["cost_bps"]}
+    params = {**cfg["params"], "max_open": cfg["risk"]["max_positions"], "cost_bps": round(trade_costs.flat_bps(slippage(cfg)), 2)}
     minutes = {"1m": 1, "5m": 5, "15m": 15, "1H": 60}[cfg["interval"]]
     lines = [
         "# written by Stoklore Autopilot - replaced every trading morning",
@@ -251,20 +260,25 @@ def regime(nifty, vix):
     return out
 
 
-def day_numbers(report):
+def day_numbers(report, slippage_bps=None):
     """The numbers a day's summary shows, from an engine report (backtest or paper/live): net,
-    trades, wins, worst trade, costs. None when there is no report."""
+    trades, wins, worst trade, costs. None when there is no report. `slippage_bps` redoes the costs
+    with Dhan's real charges, for a VM report, whose engine books one flat rate."""
     if not report:
         return None
     s = report.get("summary") or {}
     # engine trades are [symbol, entry t, exit t, signed qty, entry px, exit px, gross pnl]
     pnls = [t[6] for t in report.get("trades") or []]
+    net, costs = float(s.get("net") or 0), float(s.get("costs") or 0)
+    if slippage_bps is not None and report.get("trades"):
+        real = sum(trade_costs.trade_cost(t, slippage_bps) for t in report["trades"])
+        net, costs = net + costs - real, real
     return {
-        "net": round(float(s.get("net") or 0), 2),
+        "net": round(net, 2),
         "trades": int(s.get("trades") or len(pnls)),
         "wins": sum(1 for p in pnls if p > 0),
         "worst": round(min(pnls), 2) if pnls else 0,
-        "costs": round(float(s.get("costs") or 0), 2),
+        "costs": round(costs, 2),
         "profit_factor": s.get("profit_factor"),
     }
 
@@ -307,7 +321,7 @@ def day_alerts(steps, symbols, missing):
         out.append({"kind": "bars", "step": "backtest", "title": f"{names} could not trade",
                     "detail": f"No bars for the day when the backtest ran, so only {tested} of {len(symbols)} stocks were tested."})
     note = ((steps or {}).get("summary") or {}).get("note") or ""
-    if note.startswith("Telegram: "):
+    if note.startswith("Telegram: ") and "isn't set up" not in note:  # never set up is a choice, not a fault
         out.append({"kind": "telegram", "step": "summary", "title": "The summary was not sent", "detail": note[len("Telegram: "):]})
     return out
 
@@ -328,14 +342,16 @@ def by_config(days):
     return out
 
 
+def money(v):
+    return f"{'+' if v >= 0 else '−'}₹{abs(v):,.0f}"
+
+
 def summary_line(day, nums, reg, source):
     """The one sentence a summary opens with (and the Telegram message's first line)."""
     head = f"{day:%a %d %b}: "
     if not nums:
         return head + "no trades recorded."
-    net = nums["net"]
-    money = f"{'+' if net >= 0 else '−'}₹{abs(net):,.0f}"
-    text = f"{head}{money} on {nums['trades']} trade{'' if nums['trades'] == 1 else 's'}, {nums['wins']} won ({source})."
+    text = f"{head}{money(nums['net'])} on {nums['trades']} trade{'' if nums['trades'] == 1 else 's'}, {nums['wins']} won ({source})."
     if reg and reg.get("nifty_pct") is not None:
         mood = {"low": "calm", "normal": "normal", "high": "nervous"}.get(reg.get("vol"), "")
         trend = {"up": "trending up", "down": "trending down", "flat": "sideways"}.get(reg.get("trend"), "")

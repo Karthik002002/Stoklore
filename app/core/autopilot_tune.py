@@ -7,6 +7,7 @@ Autopilot has now.
 """
 import itertools
 import math
+import statistics
 
 #: The engine's own cap on one sweep (hft src/backtest.cpp MAX_SWEEP).
 LIMIT = 20000
@@ -107,8 +108,15 @@ def split_days(sessions, days, hold):
 def numbers(summary):
     """The few numbers of an engine summary a row keeps - thousands of rows reach the browser. Not its
     profit factor: that one ignores costs, so it can read above 1 on a set that lost money."""
-    return {"net": round(summary["net"], 2), "trades": int(summary["trades"]), "win_rate": round(summary["win_rate"], 1),
+    return {"net": round(summary["net"], 2), "costs": round(summary.get("costs") or 0, 2), "trades": int(summary["trades"]), "win_rate": round(summary["win_rate"], 1),
             "max_dd": round(summary["max_dd"], 2)}
+
+
+def trial_spread(tuned):
+    """(how many sets really traded, how widely their per-day Sharpes vary) - what the best of that
+    many tries would show by luck alone (autotune.deflated_sharpe)."""
+    sr = [s["sharpe"] / math.sqrt(252) for p, s in tuned if s["trades"] and trades(p)]
+    return max(len(sr), 1), statistics.pvariance(sr) if len(sr) > 1 else 0.0
 
 
 def rank(tuned, checked, current, keys):

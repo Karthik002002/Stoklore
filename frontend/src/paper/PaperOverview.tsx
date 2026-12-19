@@ -9,6 +9,7 @@ import { tradePnl, underwaterSeries } from '@/lib/manualTrades'
 import type { PaperPosition } from '@/services/api'
 import type { Trade, TradeAccount } from '@/lib/types'
 import { getBalanceAdjustments } from '@/services/api'
+import { ascending } from '@/lib/chartData'
 
 function Metric({
   label,
@@ -53,7 +54,7 @@ function EquityCurve({ data }: { data: { time: string; value: number }[] }) {
         topColor: COLORS.alpha(rising ? COLORS.up : COLORS.down, 0.25),
         bottomColor: 'rgba(0, 0, 0, 0)',
       })
-      .setData(data)
+      .setData(ascending(data))
     chart.timeScale().fitContent()
     return () => chart.remove()
   }, [data, COLORS])

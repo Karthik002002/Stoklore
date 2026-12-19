@@ -16,13 +16,14 @@ import gzip
 import io
 import subprocess
 import threading
+import traceback
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 
-from app.core import alerts, bhavcopy, db, dhan_orders, minute_data, scraper
+from app.core import alerts, bhavcopy, db, dhan_orders, minute_data, scraper, trade_costs
 from app.core import autopilot as ap
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -183,7 +184,8 @@ def collect(row, day):
     path = engine._runs(engine._root())[1] / name
     if not path.exists():
         return db.set_autopilot_step(aid, day, "collect", "failed", f"no {name} on the VM - did the engine run?")
-    nums = ap.day_numbers(engine._load(path))
+    # live fills already are what the market gave, slippage included
+    nums = ap.day_numbers(engine._load(path), 0 if cfg["mode"] == "live" else ap.slippage(cfg))
     db.save_autopilot_day(aid, day, paper=nums, paper_report=name)
     db.set_autopilot_step(aid, day, "collect", "ok", f"{nums['trades']} trades")
 
@@ -236,7 +238,7 @@ def backtest(row, day):
             errors.append(f"{s}: {e}")
     req = EngineBacktestRequest(
         strategy=cfg["strategy"], symbols=symbols, interval=cfg["interval"],
-        params={k: [float(v)] for k, v in cfg["params"].items()}, cost_bps=cfg["cost_bps"],
+        params={k: [float(v)] for k, v in cfg["params"].items()}, slippage_bps=ap.slippage(cfg),
         label=f"Autopilot · {row['config']['name']} · {day.isoformat()}",
         range=BarRange(mode="dates", start=ap.warmup_start(day).isoformat(), end=day.isoformat()),
         trade_from=ap.trading_window_start(day),
@@ -289,9 +291,11 @@ def summary(row, day):
     nums, source = (today.get("paper"), cfg["mode"]) if today.get("paper") else (today.get("backtest"), "backtest")
     line = ap.summary_line(day, nums, reg, source)
     lines = [f"Autopilot · {cfg['name']}", line]
+    if nums and nums["trades"]:
+        lines.append(f"Before costs {ap.money(nums['net'] + nums['costs'])}, costs ₹{nums['costs']:,.0f}, after costs {ap.money(nums['net'])}.")
     if today.get("paper") and today.get("backtest"):
         gap = today["paper"]["net"] - today["backtest"]["net"]
-        lines.append(f"Backtest of the same list: ₹{today['backtest']['net']:,.0f} (gap ₹{gap:,.0f}).")
+        lines.append(f"Backtest of the same list: {ap.money(today['backtest']['net'])} (gap {ap.money(gap)}).")
     failed = [k for k, v in (today.get("steps") or {}).items() if v.get("status") == "failed"]
     if failed:
         lines.append("Failed: " + ", ".join(failed) + " - see the Log tab.")
@@ -313,14 +317,39 @@ def summary(row, day):
     if want == "summary" or (want == "failures" and (failed or missing or "Paused" in text)):
         from app.services import workflow_notify
         err = workflow_notify.send_telegram(text)
+        if err and "isn't set up" in err:
+            return db.set_autopilot_step(aid, day, "summary", "ok", "saved on the day's page (Telegram isn't set up)")
         return db.set_autopilot_step(aid, day, "summary", "ok", f"Telegram: {err}" if err else "sent to Telegram")
     db.set_autopilot_step(aid, day, "summary", "ok", "saved (Telegram off)")
 
 
 def evening(row, day):
-    collect(row, day)
-    backtest(row, day)
-    summary(row, day)
+    """Each step on its own: a VM that can't be reached must not cost the day its summary."""
+    for name, step in (("collect", collect), ("backtest", backtest), ("summary", summary)):
+        try:
+            step(row, day)
+        except Exception as e:  # noqa: BLE001
+            traceback.print_exc()
+            db.set_autopilot_step(row["id"], day, name, "failed", str(getattr(e, "detail", None) or e)[:300])
+
+
+def all_trades(autopilot_id):
+    """Every day's trades, oldest first, each ending in its own cost: the VM's where it traded, else
+    the backtest's. A day whose run was deleted is left out."""
+    from app.routers import engine
+
+    out = []
+    for d in reversed(db.list_autopilot_days(autopilot_id)):
+        run = (d.get("paper_report") or "").removesuffix(".json") or d.get("backtest_run")
+        if not run:
+            continue
+        try:
+            report = engine._load(engine._path(run))
+        except (HTTPException, OSError, ValueError):
+            continue
+        slip = 0 if report.get("source") == "live" else report.get("slippage_bps", trade_costs.SLIPPAGE_BPS)
+        out += [t if len(t) > 7 else [*t, round(trade_costs.trade_cost(t, slip), 4)] for t in report.get("trades") or []]
+    return out
 
 
 # --- the clock --------------------------------------------------------------------------------------

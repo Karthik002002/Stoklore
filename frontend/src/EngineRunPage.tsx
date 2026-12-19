@@ -34,9 +34,10 @@ import {
   Textarea,
   buttonVariants,
 } from '@/design-system'
-import { shortDay } from '@/autopilot/parts'
+import { SummaryText, shortDay } from '@/autopilot/parts'
 import { excursions, histogram, istTime, pinnedRange, runAnalytics, runSheets, tradeCost } from '@/lib/engine'
 import type { RunAnalytics, RunBucket, RunTrade } from '@/lib/engine'
+import { breakdown } from '@/lib/tradeInsights'
 import { fmt, formatDateTime, inr } from '@/lib/format'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { cn } from '@/lib/utils'
@@ -60,6 +61,7 @@ import {
   runName,
 } from './engineUi'
 import { MIN_TRADES, RunSummary } from './EngineRunSummary'
+import { WorthCard } from './RunInsights'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const PAGE = 100
@@ -81,7 +83,9 @@ function rerunRequest(run: EngineRun): EngineBacktestRequest {
     symbols: run.symbols,
     interval: run.interval,
     params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, [v]])),
-    cost_bps: cost_bps ?? base?.cost_bps ?? 3,
+    // charged at Dhan's rates, the param is only what they worked out to
+    cost_bps: base?.slippage_bps == null ? (cost_bps ?? base?.cost_bps ?? 3) : base.cost_bps,
+    slippage_bps: base?.slippage_bps,
     sizing:
       run.sizing ??
       (sizing ? { mode: sizing === 2 ? 'all_in' : 'scale', capital } : { mode: 'fixed', capital: 100000 }),
@@ -213,8 +217,10 @@ export function BucketBars({ title, rows }: { title: string; rows: RunBucket[] }
       <p className="mb-1 text-xs text-muted-foreground">{title}</p>
       <div className="space-y-1">
         {rows.map((r) => (
-          <div key={r.key} className="grid grid-cols-[3.5rem_1fr_5.5rem_3rem] items-center gap-2 text-xs">
-            <span className="text-muted-foreground">{r.label}</span>
+          <div key={r.key} className="grid grid-cols-[5.5rem_1fr_5rem_2.5rem] items-center gap-2 text-xs">
+            <span className="truncate text-muted-foreground" title={`${r.label}, ${r.trades} trades`}>
+              {r.label}
+            </span>
             <div className="flex h-3 items-center">
               <div
                 className={cn('h-full rounded-sm', r.net >= 0 ? 'bg-success' : 'bg-destructive')}
@@ -738,7 +744,9 @@ export default function EngineRunPage() {
                   title={run.varied?.includes(k) ? 'varied in this sweep' : undefined}
                 >
                   {k}
-                  <b className="font-medium tabular-nums text-foreground">{k === 'cost_bps' ? `${v} bps` : String(v)}</b>
+                  <b className="font-medium tabular-nums text-foreground">
+                    {k === 'cost_bps' ? `${fmt(v, 2)} bps` : String(v)}
+                  </b>
                 </span>
               ))}
             </div>
@@ -759,7 +767,16 @@ export default function EngineRunPage() {
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
-            {run.source === 'backtest' && (
+            {run.playground && (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<Link to="/engine" search={{ tab: 'playground' }} />}
+              >
+                <PencilIcon /> Open the playground
+              </Button>
+            )}
+            {run.source === 'backtest' && !run.playground && (
               <>
                 <Button
                   size="sm"
@@ -798,6 +815,14 @@ export default function EngineRunPage() {
           </div>
         </div>
       </div>
+
+      {ap?.summary && (
+        <Section title="Autopilot summary">
+          <SummaryText text={ap.summary} />
+        </Section>
+      )}
+
+      <WorthCard gross={s.gross} costs={s.costs} net={s.net} trades={s.trades} />
 
       <Section
         title="Performance"
@@ -931,8 +956,12 @@ export default function EngineRunPage() {
       </Section>
 
       <Section title="When it makes its money" hint="net by entry time · % = win rate">
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {run.interval !== '1D' && <BucketBars title="Hour of day (IST)" rows={a.byHour} />}
+          <BucketBars
+            title="Exit reason, from the exit time and result"
+            rows={breakdown(a.trades, a.nets, 'target_r' in run.params).exit}
+          />
           <BucketBars title="Weekday" rows={a.byWeekday} />
           <BucketBars title="Month" rows={a.byMonth} />
         </div>
@@ -962,7 +991,7 @@ export default function EngineRunPage() {
             <Stat label="Net P&L" value={inr(s.net)} className={pnlClass(s.net)} />
             <Stat label="Cost drag" value={pct(a.costDragPct)} />
             <Stat label="Cost / trade" value={inr(s.trades ? s.costs / s.trades : 0)} />
-            <Stat label="Cost (bps/side)" value={fmt(run.params.cost_bps ?? 3, 1)} />
+            <Stat label="Cost (bps/side)" value={fmt(run.params.cost_bps ?? 3, 2)} />
             {sized && (
               <>
                 <Stat label="Starting capital" value={inr(run.sizing!.capital)} />

@@ -1,0 +1,12 @@
+{
+  "quiet": {"chance": 30, "minutes": [20, 90], "move": 0.6, "trend": 0, "volume": 0.6},
+  "sideways": {"chance": 25, "minutes": [30, 90], "move": 0.9, "trend": 0, "volume": 0.9, "pull": 0.04},
+  "slow_trend": {"chance": 20, "minutes": [45, 120], "move": 0.9, "trend": 0.12, "volume": 1.1},
+  "momentum": {"chance": 12, "minutes": [15, 45], "move": 1.7, "trend": 0.4, "volume": 2.5},
+  "false_breakout": {"chance": 9, "minutes": [20, 50], "move": 1.2, "trend": 0.35, "volume": 1.8, "reverse": 1.5},
+  "shock": {"chance": 4, "minutes": [10, 30], "move": 1.8, "trend": 0, "volume": 3.0, "jump": [8, 20]},
+  "choppy": {"chance": 0, "minutes": [20, 60], "move": 1.8, "trend": 0, "volume": 1.4, "pull": 0.08},
+  "reversal": {"chance": 0, "minutes": [40, 100], "move": 1.1, "trend": 0.35, "volume": 1.5, "reverse": 1.0},
+  "spike_fade": {"chance": 0, "minutes": [20, 45], "move": 1.2, "trend": 0, "volume": 2.2, "pull": 0.06, "jump": [10, 22]},
+  "thin": {"chance": 0, "minutes": [30, 90], "move": 1.1, "trend": 0, "volume": 0.12}
+}

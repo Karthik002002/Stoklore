@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import type { SearchSchemaInput } from '@tanstack/react-router'
+import { PageError } from './components/ErrorBoundary'
 import AgentPage from './agent/AgentPage'
 import DashboardList from './dashboards/DashboardList'
 import DashboardPage from './dashboards/DashboardPage'
@@ -22,6 +23,7 @@ import Backtesting from './Backtesting'
 import Engine from './Engine'
 import EngineAutotunePage from './EngineAutotunePage'
 import EngineRunPage from './EngineRunPage'
+import Simulator from './Simulator'
 import { ScanReview, ScansList } from './Scans'
 import BarReplay from './features/bar-replay'
 import EventsFeed from './EventsFeed'
@@ -514,6 +516,14 @@ const engineAutotuneRoute = createRoute({
   component: EngineAutotunePage,
 })
 
+// Strategies against a pretend Dhan on made-up or past prices (Simulator.tsx). The run lives on the
+// server, so there is nothing to keep in the URL.
+const simulatorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/simulator',
+  component: Simulator,
+})
+
 const engineRunRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/engine/runs/$runId',
@@ -785,6 +795,7 @@ const routeTree = rootRoute.addChildren([
   simulationRoute,
   financeRoute,
   engineRoute,
+  simulatorRoute,
   engineRunRoute,
   engineAutotuneRoute,
   autopilotRoute,
@@ -797,7 +808,7 @@ const routeTree = rootRoute.addChildren([
   dashboardRoute,
 ])
 
-export const router = createRouter({ routeTree })
+export const router = createRouter({ routeTree, defaultErrorComponent: PageError })
 
 // Registers this router's shape with the library's own types, which is what makes `<Link to>`,
 // `useSearch({ from })` and `navigate({ search })` check against the real route tree instead of

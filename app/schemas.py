@@ -4,7 +4,7 @@ Kept together rather than per-router because several are genuinely shared - Trad
 is used by both the journal and paper-trading routers, and splitting them would have one router
 importing another's schemas.
 """
-from typing import Literal
+from typing import Annotated, Literal
 
 from datetime import date
 
@@ -713,3 +713,35 @@ class FinSettingsRequest(BaseModel):
     target_equity_pct: float = Field(default=60, ge=0, le=100)
     target_debt_pct: float = Field(default=30, ge=0, le=100)
     target_gold_pct: float = Field(default=10, ge=0, le=100)
+
+
+class SimulatorTune(BaseModel):
+    """Multipliers on the simulator's usual market (simulator/feeds/simulated.py); 1 = as usual."""
+    move: float = Field(default=1, ge=0.25, le=4)
+    trend: float = Field(default=1, ge=0, le=4)
+    volume: float = Field(default=1, ge=0.1, le=5)
+    gap: float = Field(default=1, ge=0, le=5)
+    together: float = Field(default=1, ge=0, le=3)
+    length: float = Field(default=1, ge=0.25, le=4)
+    up: float = Field(default=0.5, ge=0, le=1)
+    chances: dict[str, Annotated[float, Field(ge=0, le=100)]] | None = None
+
+
+class SimulatorStartRequest(BaseModel):
+    strategies: list[str] = Field(min_length=1, max_length=4)
+    source: Literal["sim", "past"] = "sim"
+    days: int = Field(default=1, ge=1, le=60)
+    seed: int = Field(default=1, ge=0, le=2**31)
+    mood: str | None = None
+    tune: SimulatorTune = SimulatorTune()
+    start: date | None = None
+    end: date | None = None
+    capital: float = Field(default=100_000, ge=1_000, le=100_000_000)
+    trouble: Literal["none", "some", "lots"] = "none"
+    speed: float = Field(default=60, ge=0, le=10_000)
+
+
+class SimulatorControlRequest(BaseModel):
+    speed: float | None = Field(default=None, ge=0, le=10_000)
+    paused: bool | None = None
+    stop: bool = False

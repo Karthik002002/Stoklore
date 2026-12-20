@@ -608,7 +608,10 @@ export default function EngineRunPage() {
     start: istTime(run.summary.from).slice(0, 10),
     end: istTime(run.summary.to).slice(0, 10),
   }
-  const barSymbols = run && run.symbols.length <= MAX_BAR_SYMBOLS ? run.symbols : []
+  // the simulator's made-up prices were never the market's: no real bars belong beside them
+  const simulated = runId.startsWith('sim-')
+  const madeUp = simulated && run?.simulator?.source !== 'past'
+  const barSymbols = run && !madeUp && run.symbols.length <= MAX_BAR_SYMBOLS ? run.symbols : []
   const barQueries = useQueries({
     queries: barSymbols.map((sym) => ({
       queryKey: ['intradayBars', sym, run!.interval, period!.start, period!.end],
@@ -674,10 +677,16 @@ export default function EngineRunPage() {
           <span aria-hidden className="h-3.5 w-px shrink-0 bg-border" />
         </>
       )}
-      <Link to="/engine" search={{ tab: 'backtest', run: runId }} className={navButton}>
-        {!ap && <ArrowLeftIcon />}
-        Algo engine
-      </Link>
+      {simulated ? (
+        <Link to="/simulator" className={navButton}>
+          <ArrowLeftIcon /> Simulator
+        </Link>
+      ) : (
+        <Link to="/engine" search={{ tab: 'backtest', run: runId }} className={navButton}>
+          {!ap && <ArrowLeftIcon />}
+          Algo engine
+        </Link>
+      )}
     </nav>
   )
   if (error)
@@ -720,7 +729,7 @@ export default function EngineRunPage() {
                   run.source === 'live' ? 'destructive' : run.source === 'paper' ? 'secondary' : 'outline'
                 }
               >
-                {run.source}
+                {simulated ? (madeUp ? 'made-up prices' : 'past prices, simulated') : run.source}
               </Badge>
               {run.halted && <Badge variant="destructive">halted</Badge>}
               {s.trades < MIN_TRADES && (
@@ -816,22 +825,24 @@ export default function EngineRunPage() {
             <Button size="sm" variant="outline" onClick={() => window.print()}>
               <PrinterIcon /> PDF
             </Button>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}
-              >
-                <EllipsisIcon />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  variant="destructive"
-                  disabled={remove.isPending}
-                  onClick={() => remove.mutate()}
+            {!simulated && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}
                 >
-                  <Trash2Icon /> Delete run
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <EllipsisIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate()}
+                  >
+                    <Trash2Icon /> Delete run
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
       </div>
@@ -971,7 +982,13 @@ export default function EngineRunPage() {
           </div>
         </div>
         <div className="mt-4">
-          <ExecutionsChart run={run} focus={focus} />
+          {madeUp ? (
+            <p className="text-xs text-muted-foreground">
+              No chart: these prices were made up for the run and aren't kept.
+            </p>
+          ) : (
+            <ExecutionsChart run={run} focus={focus} />
+          )}
         </div>
       </Section>
 
@@ -990,11 +1007,13 @@ export default function EngineRunPage() {
       <Section
         title="Trades"
         hint={
-          barSymbols.length < run.symbols.length
-            ? `MAE/MFE are shown for runs of up to ${MAX_BAR_SYMBOLS} symbols`
-            : barsReady < barSymbols.length
-              ? `loading bars for MAE/MFE (${barsReady}/${barSymbols.length})`
-              : 'MAE / MFE = worst / best open P&L while held'
+          madeUp
+            ? 'on made-up prices'
+            : barSymbols.length < run.symbols.length
+              ? `MAE/MFE are shown for runs of up to ${MAX_BAR_SYMBOLS} symbols`
+              : barsReady < barSymbols.length
+                ? `loading bars for MAE/MFE (${barsReady}/${barSymbols.length})`
+                : 'MAE / MFE = worst / best open P&L while held'
         }
       >
         <div className="space-y-4">
@@ -1139,14 +1158,18 @@ export default function EngineRunPage() {
             </pre>
           </details>
         </Section>
-        <Section title="Notes & tags" hint="saved inside the run's own file">
-          <Notes key={run.id} run={run} />
-        </Section>
+        {!simulated && (
+          <Section title="Notes & tags" hint="saved inside the run's own file">
+            <Notes key={run.id} run={run} />
+          </Section>
+        )}
       </div>
 
-      <Section title="Compare with another run">
-        <Compare run={run} />
-      </Section>
+      {!simulated && (
+        <Section title="Compare with another run">
+          <Compare run={run} />
+        </Section>
+      )}
     </div>
   )
 }

@@ -2306,6 +2306,8 @@ export type EngineRun = EngineRunRow & {
   autopilot?: { id: number; name: string; day: string; summary: string | null } | null
   /** made in the Python playground: the code it ran and what it printed, by day (IST midnight) */
   playground?: PlaygroundRunInfo
+  /** made in the Simulator: the settings that make it again */
+  simulator?: SimRunRow['settings']
 }
 
 export type PlaygroundScript = {
@@ -2494,8 +2496,122 @@ export const getEngineStrategies = () => fetch('/api/engine/strategies').then(js
 
 export const getEngineRuns = () => fetch('/api/engine/runs').then(json<EngineRunRow[]>)
 
+/** Simulator runs (sim-…) are kept apart from the engine's, but open on the same page. */
 export const getEngineRun = (id: string) =>
-  fetch(`/api/engine/runs/${encodeURIComponent(id)}`).then(json<EngineRun>)
+  fetch(`/api/${id.startsWith('sim-') ? 'simulator' : 'engine'}/runs/${encodeURIComponent(id)}`).then(
+    json<EngineRun>,
+  )
+
+// --- Simulator (app/routers/simulator.py): strategies against a pretend Dhan, one run at a time ---
+
+/** simulator/moods.json: how a stock behaves for a stretch. simulator/days.json: a scripted whole day. */
+export type SimMood = string
+/** Multipliers on the usual market, 1 = as usual; `up` is the chance a move goes up */
+export type SimTune = {
+  move: number
+  trend: number
+  volume: number
+  gap: number
+  together: number
+  length: number
+  up: number
+  /** the mix of moods, null = the usual one */
+  chances: Record<SimMood, number> | null
+}
+export type SimRequest = {
+  strategies: string[]
+  source: 'sim' | 'past'
+  days: number
+  seed: number
+  /** one mood all day, a scripted day, or null for a mix */
+  mood: SimMood | null
+  tune: SimTune
+  start: string | null
+  end: string | null
+  capital: number
+  trouble: 'none' | 'some' | 'lots'
+  /** times real time; 0 = as fast as it goes */
+  speed: number
+}
+export type SimSetup = {
+  strategies: string[]
+  stocks: { symbol: string; size: 'large' | 'mid' | 'small'; sector: string }[]
+  /** every mood, with its usual chance in the mix */
+  chances: Record<SimMood, number>
+  /** the scripted days */
+  days: string[]
+}
+/** [time (IST-shifted seconds), open, high, low, close, volume] */
+export type SimBar = [number, number, number, number, number, number]
+export type SimStock = SimSetup['stocks'][number] & {
+  /** yesterday's close */
+  prev: number | null
+  price: number | null
+  bars: SimBar[]
+  /** [from, to, mood] in minutes after 09:15, up to now only; empty for past days */
+  moods: [number, number, SimMood][]
+}
+export type SimPosition = {
+  symbol: string
+  qty: number
+  avg: number
+  price: number
+  since: number
+  gross: number
+  cost: number
+}
+export type SimStrategy = {
+  name: string
+  /** after costs: the whole run, and today alone */
+  net: number
+  day_net: number
+  costs: number
+  used: number
+  buying_power: number
+  max_loss: number | null
+  positions: SimPosition[]
+  trades: EngineTrade[]
+  equity: [number, number][]
+  log: string[]
+  error: { message: string; file?: string | null; line?: number | null } | null
+  /** [reason, how often], commonest first */
+  refused: [string, number][]
+  refused_count: number
+}
+export type SimState = {
+  status: 'starting' | 'running' | 'finished' | 'stopped' | 'failed'
+  settings: SimRequest
+  error: string | null
+  stocks: SimStock[]
+  strategies: SimStrategy[]
+  /** strategy -> its saved run's id, once over */
+  runs: Record<string, string>
+  now?: number
+  day?: string
+  day_no?: number
+  speed?: number
+  paused?: boolean
+}
+export type SimRunRow = {
+  id: string
+  created: string
+  strategy: string
+  summary: EngineSummary
+  error: boolean
+  settings: Partial<Omit<SimRequest, 'tune'>> & {
+    tune?: Partial<SimTune> | null
+    reject?: number
+    errors?: number
+    replay?: string[] | null
+  }
+}
+
+export const getSimSetup = () => fetch('/api/simulator/setup').then(json<SimSetup>)
+export const getSimState = () => fetch('/api/simulator/state').then(json<SimState | null>)
+export const getSimRuns = () => fetch('/api/simulator/runs').then(json<SimRunRow[]>)
+export const startSim = (req: SimRequest) => pgSend<SimState>('/api/simulator/start', 'POST', req)
+export const controlSim = (c: { speed?: number; paused?: boolean; stop?: boolean }) =>
+  pgSend<{ ok: true }>('/api/simulator/control', 'POST', c)
 
 export const runEngineBacktest = (req: EngineBacktestRequest) =>
   fetch('/api/engine/backtest', {

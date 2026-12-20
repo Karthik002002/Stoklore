@@ -9,6 +9,7 @@ import {
   IconSettings,
 } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
+import ErrorBoundary from '@/components/ErrorBoundary'
 import { useShortcut, useShortcutLabel } from '@/lib/shortcuts'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -316,18 +317,36 @@ function App() {
             screen. min-w-0 is what actually lets wide tables scroll inside this flex child
             instead of forcing the whole page to overflow sideways. */}
           <main className={`min-w-0 flex-1 px-2 py-3 `}>
-            <GuiltBanner />
+            <ErrorBoundary what="GuiltBanner" fallback={null}>
+              <GuiltBanner />
+            </ErrorBoundary>
             <Outlet />
           </main>
         </div>
 
-        <ActivityTracker />
-        {!hideChat && <ChatWidget />}
-        <CommandPalette />
-        <MorningBundleWelcome />
-        <ChartModal />
-        <VoiceCapture />
-        <WatchlistManager />
+        <ErrorBoundary what="ActivityTracker" fallback={null}>
+          <ActivityTracker />
+        </ErrorBoundary>
+        {!hideChat && (
+          <ErrorBoundary what="ChatWidget" fallback={null}>
+            <ChatWidget />
+          </ErrorBoundary>
+        )}
+        <ErrorBoundary what="CommandPalette" fallback={null}>
+          <CommandPalette />
+        </ErrorBoundary>
+        <ErrorBoundary what="MorningBundleWelcome" fallback={null}>
+          <MorningBundleWelcome />
+        </ErrorBoundary>
+        <ErrorBoundary what="ChartModal" fallback={null}>
+          <ChartModal />
+        </ErrorBoundary>
+        <ErrorBoundary what="VoiceCapture" fallback={null}>
+          <VoiceCapture />
+        </ErrorBoundary>
+        <ErrorBoundary what="WatchlistManager" fallback={null}>
+          <WatchlistManager />
+        </ErrorBoundary>
       </LoginGate>
       {/* Outside the gate: a toast is how a failed sign-in and a dropped session announce
           themselves, so it has to exist while the login dialog is up. */}

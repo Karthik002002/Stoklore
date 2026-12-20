@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { LinkProps } from '@tanstack/react-router'
 import {
+  IconActivity,
   IconBolt,
   IconHistory,
   IconBell,
@@ -95,6 +96,7 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: IconCpu,
     items: [
       { to: '/engine', icon: IconCpu, label: 'Algo engine' },
+      { to: '/simulator', icon: IconActivity, label: 'Simulator' },
       { to: '/autopilot', icon: IconSteeringWheel, label: 'Autopilot' },
       { to: '/workflows', icon: IconSitemap, label: 'Workflows' },
       { to: '/agent', icon: IconRobot, label: 'Agent' },

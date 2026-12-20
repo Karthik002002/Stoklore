@@ -70,7 +70,8 @@ export default function PriceChart({
   const [emaEnabled, setEmaEnabled] = useState(() => localStorage.getItem('chart.emaEnabled') === 'true')
   const [emaPeriods, setEmaPeriods] = useState<number[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem('chart.emaPeriods') ?? '') ?? [20, 50]
+      const v = JSON.parse(localStorage.getItem('chart.emaPeriods') ?? '')
+      return Array.isArray(v) ? v.filter((n) => Number.isInteger(n) && n > 0) : [20, 50]
     } catch {
       return [20, 50]
     }

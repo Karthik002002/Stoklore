@@ -88,6 +88,7 @@ const PHASES: Phase[] = [
     paths: [
       '/backtesting',
       '/engine',
+      '/simulator',
       '/autopilot',
       '/workflows',
       '/agent',

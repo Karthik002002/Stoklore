@@ -45,7 +45,9 @@ const ALL = 'All'
 const LAST_KEY = 'chartPage.last' // { symbol, list } - where the page reopens without a URL
 const readLast = (): { symbol?: string; list?: string } => {
   try {
-    return JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}')
+    const v = JSON.parse(localStorage.getItem(LAST_KEY) ?? '{}')
+    const text = (x: unknown) => (typeof x === 'string' ? x : undefined)
+    return { symbol: text(v?.symbol), list: text(v?.list) }
   } catch {
     return {}
   }

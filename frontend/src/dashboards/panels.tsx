@@ -23,7 +23,7 @@ import type {
 } from '@/services/api'
 import { formatSlot } from '@/workflows/status'
 import { useHoverTip } from './HoverTip'
-import PanelBoundary from './PanelBoundary'
+import ErrorBoundary from '@/components/ErrorBoundary'
 import { ChartButton, ScanButton } from '@/components/ChartModal'
 import { matchesShape } from './shaped'
 import { PANEL_META, formatValue, missingParam, panelRequest, withShape } from './shared'
@@ -57,9 +57,9 @@ export function Empty({ children, tone }: { children: React.ReactNode; tone?: 'b
  *  replacing the page with an error screen. */
 export function PanelBody(props: Props) {
   return (
-    <PanelBoundary resetKey={`${props.panel.type}|${JSON.stringify(props.panel.query)}`}>
+    <ErrorBoundary what="panel" resetKey={`${props.panel.type}|${JSON.stringify(props.panel.query)}`}>
       <PanelContent {...props} />
-    </PanelBoundary>
+    </ErrorBoundary>
   )
 }
 

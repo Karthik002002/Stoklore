@@ -57,7 +57,10 @@ function GoalRing({
           strokeLinecap="round"
           pathLength={100}
           strokeDasharray={`${pct} 100`}
-          className={cn('transition-[stroke-dasharray] duration-500 ease-out', pct >= 100 ? 'stroke-up' : 'stroke-accent')}
+          className={cn(
+            'transition-[stroke-dasharray] duration-500 ease-out',
+            pct >= 100 ? 'stroke-up' : 'stroke-accent',
+          )}
         />
       </svg>
       <div className="absolute inset-0 grid place-content-center text-center">
@@ -80,16 +83,26 @@ function GoalRing({
 
 /** The last seven days as bars against a dashed goal line - which days fell short, at a glance.
  *  The newest bar is today (accent until the goal is met). Hover a bar for its time. */
-function WeekBars({ days, goalSeconds, avgSeconds }: { days: { date: string; seconds_active: number }[]; goalSeconds: number; avgSeconds: number }) {
+function WeekBars({
+  days,
+  goalSeconds,
+  avgSeconds,
+}: {
+  days: { date: string; seconds_active: number }[]
+  goalSeconds: number
+  avgSeconds: number
+}) {
   const week = days.slice(-7)
   const top = Math.max(goalSeconds * 1.25, ...week.map((d) => d.seconds_active), 1)
-  const dayName = (date: string) => new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2)
+  const dayName = (date: string) =>
+    new Date(`${date}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short' }).slice(0, 2)
   return (
     <div className="min-w-0 flex-1">
       <div className="mb-1.5 flex justify-between text-[11px] text-muted-foreground">
         <span>Last 7 days</span>
         <span>
-          avg <b className="font-mono font-semibold text-foreground tabular-nums">{formatDuration(avgSeconds)}</b>
+          avg{' '}
+          <b className="font-mono font-semibold text-foreground tabular-nums">{formatDuration(avgSeconds)}</b>
         </span>
       </div>
       <div className="relative flex h-14 items-end gap-1.5">
@@ -110,7 +123,11 @@ function WeekBars({ days, goalSeconds, avgSeconds }: { days: { date: string; sec
                 <i
                   className={cn(
                     'block w-full rounded-t-[3px] rounded-b-[1px]',
-                    met ? 'bg-up' : today ? 'bg-accent' : 'bg-[color-mix(in_srgb,var(--accent)_40%,var(--muted))]',
+                    met
+                      ? 'bg-up'
+                      : today
+                        ? 'bg-accent'
+                        : 'bg-[color-mix(in_srgb,var(--accent)_40%,var(--muted))]',
                   )}
                   style={{ height: `${Math.max(4, (d.seconds_active / top) * 100)}%` }}
                 />
@@ -250,11 +267,14 @@ export default function Profile() {
 
   const daysBehind = summary?.days_missed_in_a_row ?? 0
   const goalSeconds = (summary?.daily_goal_minutes ?? 15) * 60
-  const ringPct = goalSeconds > 0 ? Math.min(100, Math.round((Math.max(ringSeconds, todaySeconds) / goalSeconds) * 100)) : 0
+  const ringPct =
+    goalSeconds > 0 ? Math.min(100, Math.round((Math.max(ringSeconds, todaySeconds) / goalSeconds) * 100)) : 0
   // Today's square is patched with the local count - the server's copy of today is up to two minutes stale.
   const days = summary
     ? summary.days.map((d, i) =>
-        i === summary.days.length - 1 ? { ...d, seconds_active: Math.max(d.seconds_active, todaySeconds) } : d,
+        i === summary.days.length - 1
+          ? { ...d, seconds_active: Math.max(d.seconds_active, todaySeconds) }
+          : d,
       )
     : []
 
@@ -273,7 +293,14 @@ export default function Profile() {
         >
           {/* Today's goal as a ring around the avatar: fills as you put in time, full = goal met. */}
           <svg viewBox="0 0 24 24" className="size-[22px] -rotate-90" aria-hidden>
-            <circle cx="12" cy="12" r="10.25" fill="none" strokeWidth="1.75" className="stroke-muted-foreground/25" />
+            <circle
+              cx="12"
+              cy="12"
+              r="10.25"
+              fill="none"
+              strokeWidth="1.75"
+              className="stroke-muted-foreground/25"
+            />
             <circle
               cx="12"
               cy="12"
@@ -283,10 +310,16 @@ export default function Profile() {
               strokeLinecap="round"
               pathLength={100}
               strokeDasharray={`${ringPct} 100`}
-              className={cn('transition-[stroke-dasharray] duration-500 ease-out', ringPct >= 100 ? 'stroke-up' : 'stroke-accent')}
+              className={cn(
+                'transition-[stroke-dasharray] duration-500 ease-out',
+                ringPct >= 100 ? 'stroke-up' : 'stroke-accent',
+              )}
             />
           </svg>
-          <IconUser className="absolute size-3 text-muted-foreground transition-colors group-hover:text-foreground" stroke={2} />
+          <IconUser
+            className="absolute size-3 text-muted-foreground transition-colors group-hover:text-foreground"
+            stroke={2}
+          />
           {daysBehind > 0 && (
             // A pill, not a fixed circle: "9+" needs more room than "3". The ring cuts it out of
             // the button so it reads as sitting on top rather than overlapping.
@@ -298,7 +331,9 @@ export default function Profile() {
         <PopoverContent side="right" align="end" sideOffset={12} className="w-[25rem] gap-0 rounded-2xl p-0">
           <div className="px-4 pt-4 pb-1">
             <div className="text-sm font-semibold">Your consistency</div>
-            <div className="text-[11.5px] text-muted-foreground">Tracked on this device only, never shared</div>
+            <div className="text-[11.5px] text-muted-foreground">
+              Tracked on this device only, never shared
+            </div>
           </div>
           {!summary ? (
             <p className="px-4 py-6 text-xs text-muted-foreground">Loading…</p>
@@ -310,10 +345,16 @@ export default function Profile() {
               </div>
               <div className="flex gap-3.5 px-4 pb-2 text-xs text-muted-foreground">
                 <span>
-                  Streak <b className="font-mono font-semibold text-foreground tabular-nums">{summary.current_streak}d</b>
+                  Streak{' '}
+                  <b className="font-mono font-semibold text-foreground tabular-nums">
+                    {summary.current_streak}d
+                  </b>
                 </span>
                 <span>
-                  Best <b className="font-mono font-semibold text-foreground tabular-nums">{summary.best_streak}d</b>
+                  Best{' '}
+                  <b className="font-mono font-semibold text-foreground tabular-nums">
+                    {summary.best_streak}d
+                  </b>
                 </span>
               </div>
               <div className="px-4 pb-1">
@@ -324,7 +365,9 @@ export default function Profile() {
                 <TodayChecks s={summary} />
               </div>
               <div className="border-t px-4 py-3">
-                <Label hint={`${days.slice(-112).filter((d) => d.seconds_active >= goalSeconds).length} goal days`}>
+                <Label
+                  hint={`${days.slice(-112).filter((d) => d.seconds_active >= goalSeconds).length} goal days`}
+                >
                   Last 16 weeks
                 </Label>
                 <UsageCommitGraph days={days.slice(-112)} cell={18} />
@@ -356,7 +399,9 @@ export default function Profile() {
         >
           <div className="px-5 pt-5 pb-2">
             <DialogTitle className="text-sm font-semibold">Your consistency</DialogTitle>
-            <DialogDescription className="text-[11.5px]">Tracked on this device only, never shared</DialogDescription>
+            <DialogDescription className="text-[11.5px]">
+              Tracked on this device only, never shared
+            </DialogDescription>
           </div>
           {!summary ? (
             <p className="px-5 py-6 text-xs text-muted-foreground">Loading…</p>
@@ -373,7 +418,10 @@ export default function Profile() {
                     ['Best streak', `${summary.best_streak}d`],
                     ['7-day average / day', formatDuration(summary.avg_seconds_7d)],
                   ].map(([k, v]) => (
-                    <div key={k} className="flex items-baseline justify-between rounded-lg border bg-card px-3 py-2">
+                    <div
+                      key={k}
+                      className="flex items-baseline justify-between rounded-lg border bg-card px-3 py-2"
+                    >
                       <span className="text-[11.5px] text-muted-foreground">{k}</span>
                       <span className="font-mono text-base font-semibold tabular-nums">{v}</span>
                     </div>
@@ -385,7 +433,9 @@ export default function Profile() {
                 <TodayChecks s={summary} />
               </div>
               <div className="border-t px-5 py-4">
-                <Label hint={`${days.filter((d) => d.seconds_active > 0).length} active days`}>Last year</Label>
+                <Label hint={`${days.filter((d) => d.seconds_active > 0).length} active days`}>
+                  Last year
+                </Label>
                 <UsageCommitGraph days={days} cell={11} />
               </div>
             </div>

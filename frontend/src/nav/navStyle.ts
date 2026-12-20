@@ -4,9 +4,17 @@ import { useSyncExternalStore } from 'react'
 export type NavStyle = 'rail' | 'radial' | 'day'
 
 export const NAV_STYLES: { id: NavStyle; label: string; hint: string }[] = [
-  { id: 'day', label: 'Trading-day rail', hint: 'Default. Pages ordered by the session; collapses to a slim rail' },
+  {
+    id: 'day',
+    label: 'Trading-day rail',
+    hint: 'Default. Pages ordered by the session; collapses to a slim rail',
+  },
   { id: 'rail', label: 'Icon rail', hint: 'A slim rail; hover a group for its pages' },
-  { id: 'radial', label: 'Radial menu', hint: 'One button on the left edge; groups and pages fan out from it' },
+  {
+    id: 'radial',
+    label: 'Radial menu',
+    hint: 'One button on the left edge; groups and pages fan out from it',
+  },
 ]
 
 const KEY = 'nav.style'

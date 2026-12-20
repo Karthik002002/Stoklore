@@ -31,11 +31,16 @@ export default function OptionsSettingsTab() {
       <div className="max-w-md space-y-4">
         <div className="space-y-2">
           <p className="text-sm font-medium">Risk-free rate (% a year)</p>
-          <Input inputMode="decimal" value={value} onChange={(e) => setRate(e.target.value)} placeholder="e.g. 5.5" />
+          <Input
+            inputMode="decimal"
+            value={value}
+            onChange={(e) => setRate(e.target.value)}
+            placeholder="e.g. 5.5"
+          />
           <p className="text-xs text-muted-foreground">
-            Used for implied volatility and Greeks on the Options page. Use the latest 91-day Treasury bill cut-off
-            yield (published after each weekly RBI auction). Default {data?.default ?? 5.5}%. A point either way moves
-            IV only slightly, mostly on longer expiries.
+            Used for implied volatility and Greeks on the Options page. Use the latest 91-day Treasury bill
+            cut-off yield (published after each weekly RBI auction). Default {data?.default ?? 5.5}%. A point
+            either way moves IV only slightly, mostly on longer expiries.
           </p>
           {!valid && value !== '' && <p className="text-xs text-down">Enter a number between 0 and 20.</p>}
         </div>
@@ -50,8 +55,8 @@ export default function OptionsSettingsTab() {
       <div>
         <p className="text-sm font-medium">Datasets</p>
         <p className="text-xs text-muted-foreground">
-          Option history for the backtester on the Options page: the built-in sets below, plus any dataset you add by
-          link.
+          Option history for the backtester on the Options page: the built-in sets below, plus any dataset you
+          add by link.
         </p>
         <OptionsDatasets />
       </div>

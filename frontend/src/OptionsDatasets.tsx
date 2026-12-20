@@ -71,12 +71,14 @@ export default function OptionsDatasets() {
         </PanelHeader>
         <PanelBody className="space-y-3 text-xs">
           <p className="text-muted-foreground">
-            Every contract's close, settle price, volume and OI per day, built from the exchange's F&amp;O files. Nifty
-            from 2001, Bank Nifty from 2005 (no open Fin Nifty history exists). No lot sizes or spot: the backtester
-            takes the lot size as an input and the index level from put-call parity.{' '}
+            Every contract's close, settle price, volume and OI per day, built from the exchange's F&amp;O
+            files. Nifty from 2001, Bank Nifty from 2005 (no open Fin Nifty history exists). No lot sizes or
+            spot: the backtester takes the lot size as an input and the index level from put-call parity.{' '}
             <Badge variant="outline">{d.licence}</Badge>
           </p>
-          {!d.reachable && <p className="text-down">Hugging Face can't be reached - showing installed files only.</p>}
+          {!d.reachable && (
+            <p className="text-down">Hugging Face can't be reached - showing installed files only.</p>
+          )}
           {(['NIFTY', 'BANKNIFTY'] as const).map((u) => {
             const files = d.files.filter((f) => f.underlying === u)
             const cov = d.coverage[u]
@@ -85,13 +87,17 @@ export default function OptionsDatasets() {
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className="font-medium">{u === 'NIFTY' ? 'Nifty' : 'Bank Nifty'}</span>
                   <span className="text-muted-foreground">
-                    {cov ? `installed: ${formatDate(cov.first)} – ${formatDate(cov.last)}` : 'nothing installed'}
+                    {cov
+                      ? `installed: ${formatDate(cov.first)} – ${formatDate(cov.last)}`
+                      : 'nothing installed'}
                   </span>
                   <button
                     type="button"
                     className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
                     onClick={() =>
-                      setPicked((p) => new Set([...p, ...files.filter((f) => !f.installed || f.stale).map(key)]))
+                      setPicked(
+                        (p) => new Set([...p, ...files.filter((f) => !f.installed || f.stale).map(key)]),
+                      )
                     }
                   >
                     select missing
@@ -128,7 +134,9 @@ export default function OptionsDatasets() {
               onClick={() => act.mutate('download')}
             >
               Download{' '}
-              {toFetch.length ? `${toFetch.length} (${mb(toFetch.reduce((s, f) => s + (f.size ?? 0), 0))})` : ''}
+              {toFetch.length
+                ? `${toFetch.length} (${mb(toFetch.reduce((s, f) => s + (f.size ?? 0), 0))})`
+                : ''}
             </Button>
             <Button
               size="xs"

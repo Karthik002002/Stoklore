@@ -27,7 +27,8 @@ function useArmed() {
   return armed
 }
 
-const fly = 'fixed top-0 left-0 transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity'
+const fly =
+  'fixed top-0 left-0 transition-[transform,opacity] duration-[240ms] ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity'
 
 function Nodes({
   origin,
@@ -61,12 +62,17 @@ function Nodes({
         onClick={() => onHot(i)}
         onKeyDown={(e) => onKey(e, i)}
         className={cn(fly, 'z-[61] -mt-[26px] -ml-[26px] outline-none', armed ? 'opacity-100' : 'opacity-0')}
-        style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${armed ? 1 : 0.9})`, transitionDelay: armed ? `${STAGGER[i]}ms` : '0ms' }}
+        style={{
+          transform: `translate(${at.x}px, ${at.y}px) scale(${armed ? 1 : 0.9})`,
+          transitionDelay: armed ? `${STAGGER[i]}ms` : '0ms',
+        }}
       >
         <span
           className={cn(
             'relative grid size-[52px] place-items-center rounded-full border shadow-lg transition-colors',
-            hot === i ? 'border-transparent bg-accent text-accent-foreground' : 'border-border bg-popover text-foreground',
+            hot === i
+              ? 'border-transparent bg-accent text-accent-foreground'
+              : 'border-border bg-popover text-foreground',
             'group-focus-visible:ring-2',
           )}
         >
@@ -146,7 +152,10 @@ function Leaves({
           active ? 'border-accent' : 'border-border',
           armed ? 'opacity-100' : 'opacity-0',
         )}
-        style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${armed ? 1 : 0.9})`, transitionDelay: armed ? `${k * 18}ms` : '0ms' }}
+        style={{
+          transform: `translate(${at.x}px, ${at.y}px) scale(${armed ? 1 : 0.9})`,
+          transitionDelay: armed ? `${k * 18}ms` : '0ms',
+        }}
       >
         <item.icon className="size-4 shrink-0" />
         {labelFor(item)}

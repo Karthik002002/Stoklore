@@ -3154,8 +3154,10 @@ const optionsSend = <T>(url: string, body?: unknown, method = 'POST') =>
     headers: { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   }).then(json<T>)
-export const resolveSource = (url: string) => optionsSend<ResolvedSource>('/api/options/sources/resolve', { url })
-export const previewSource = (file: SourceFile) => optionsSend<SourcePreview>('/api/options/sources/preview', { file })
+export const resolveSource = (url: string) =>
+  optionsSend<ResolvedSource>('/api/options/sources/resolve', { url })
+export const previewSource = (file: SourceFile) =>
+  optionsSend<SourcePreview>('/api/options/sources/preview', { file })
 export const getSources = () => fetch('/api/options/sources').then(json<CustomSource[]>)
 export const createSource = (d: SourceDefinition) => optionsSend<CustomSource>('/api/options/sources', d)
 export const patchSource = (
@@ -3165,7 +3167,8 @@ export const patchSource = (
 export const checkSource = (id: string) =>
   optionsSend<NonNullable<CustomSource['update']>>(`/api/options/sources/${id}/check`)
 export const syncSource = (id: string) => optionsSend<CustomSource['job']>(`/api/options/sources/${id}/sync`)
-export const deleteSource = (id: string) => optionsSend<CustomSource[]>(`/api/options/sources/${id}`, undefined, 'DELETE')
+export const deleteSource = (id: string) =>
+  optionsSend<CustomSource[]>(`/api/options/sources/${id}`, undefined, 'DELETE')
 
 // --- Autopilot (/autopilot) ----------------------------------------------------------------------
 // A screener.in screen -> an engine strategy -> a daily summary. Backend: app/routers/autopilot.py.
@@ -3292,7 +3295,10 @@ export type AutopilotReview = {
   earlier_win_rate: number | null
   net: number
   green: number
-  grid: Record<string, { days: number; net: number; trades: number; wins: number; avg: number; win_rate: number | null }>
+  grid: Record<
+    string,
+    { days: number; net: number; trades: number; wins: number; avg: number; win_rate: number | null }
+  >
   weekday: Record<string, { days: number; net: number; avg: number }>
   rolling: { day: string; equity: number; config_id: number | null; win_rate: number | null }[]
   drawdown: number
@@ -3334,13 +3340,17 @@ const send = (method: string, url: string, body?: unknown) =>
 export const getAutopilots = () => fetch('/api/autopilots').then(json<Autopilot[]>)
 export const getAutopilot = (id: number) => fetch(`/api/autopilots/${id}`).then(json<Autopilot>)
 export const getAutopilotDefaults = () =>
-  fetch('/api/autopilots/defaults').then(json<{ config: AutopilotConfig; live_after_days: number; live_confirm: string }>)
+  fetch('/api/autopilots/defaults').then(
+    json<{ config: AutopilotConfig; live_after_days: number; live_confirm: string }>,
+  )
 export const createAutopilot = (config: AutopilotConfig) =>
   send('POST', '/api/autopilots', { config }).then(json<Autopilot>)
 export const updateAutopilot = (id: number, config: AutopilotConfig, confirm?: string) =>
   send('PUT', `/api/autopilots/${id}`, { config, confirm }).then(json<Autopilot>)
 export const pauseAutopilot = (id: number, paused: boolean) =>
-  send('POST', `/api/autopilots/${id}/pause`, { paused }).then(json<Autopilot & { stand_down_error: string | null }>)
+  send('POST', `/api/autopilots/${id}/pause`, { paused }).then(
+    json<Autopilot & { stand_down_error: string | null }>,
+  )
 export const deleteAutopilot = (id: number) =>
   send('DELETE', `/api/autopilots/${id}`).then(json<{ deleted: number; stand_down_error: string | null }>)
 export const getAutopilotDays = (id: number) => fetch(`/api/autopilots/${id}/days`).then(json<AutopilotDay[]>)
@@ -3440,7 +3450,8 @@ export const getTuneSetup = (id: number) => fetch(`/api/autopilots/${id}/tune/se
 export const getTuneStocks = (id: number) =>
   fetch(`/api/autopilots/${id}/tune/stocks`).then(json<{ symbols: string[]; dropped: number }>)
 export const getTunes = (id: number) => fetch(`/api/autopilots/${id}/tunes`).then(json<TuneListItem[]>)
-export const getTune = (id: number, run: string) => fetch(`/api/autopilots/${id}/tunes/${run}`).then(json<TuneRun>)
+export const getTune = (id: number, run: string) =>
+  fetch(`/api/autopilots/${id}/tunes/${run}`).then(json<TuneRun>)
 export const createTune = (id: number, body: TuneRequest) =>
   send('POST', `/api/autopilots/${id}/tunes`, body).then(json<TuneRun>)
 export const deleteTune = (id: number, run: string) =>

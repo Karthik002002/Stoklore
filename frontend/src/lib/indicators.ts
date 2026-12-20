@@ -1013,5 +1013,9 @@ export function indicatorLineColor(
   line: { key: string | null; color?: string },
   lineIndex: number,
 ) {
-  return ind.colors?.[line.key ?? ''] ?? line.color ?? INDICATOR_COLORS[(index + lineIndex) % INDICATOR_COLORS.length]
+  return (
+    ind.colors?.[line.key ?? ''] ??
+    line.color ??
+    INDICATOR_COLORS[(index + lineIndex) % INDICATOR_COLORS.length]
+  )
 }

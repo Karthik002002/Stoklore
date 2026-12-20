@@ -35,7 +35,9 @@ function erf(x: number) {
   const t = 1 / (1 + 0.3275911 * a)
   const y =
     1 -
-    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-a * a)
+    ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) *
+      t *
+      Math.exp(-a * a)
   return s * y
 }
 
@@ -86,7 +88,8 @@ export function greeks(
 /** One leg's value per unit with the underlying at `s` on date `on`, IV shifted by `ivShift` points. */
 export function legValue(leg: Leg, s: number, on: string, m: Market, ivShift = 0) {
   const t = Math.max(daysBetween(on, leg.expiry), 0) / YEAR
-  const f = s * (t > 0 ? m.basis(leg.expiry) ** (t / Math.max(daysBetween(m.asof, leg.expiry) / YEAR, 1e-9)) : 1)
+  const f =
+    s * (t > 0 ? m.basis(leg.expiry) ** (t / Math.max(daysBetween(m.asof, leg.expiry) / YEAR, 1e-9)) : 1)
   if (leg.kind === 'FUT') return f
   const vol = leg.iv == null ? 0 : Math.max(leg.iv + ivShift, 0.5) / 100
   return price(leg.kind, f, leg.strike, t, m.rate / 100, vol)
@@ -97,7 +100,10 @@ export const qty = (leg: Leg, m: Market) => leg.lots * m.lot(leg.expiry)
 
 /** Strategy P&L in ₹ with the underlying at `s` on `on` (legs past their expiry sit at intrinsic). */
 export function pnl(legs: Leg[], s: number, on: string, m: Market, ivShift = 0) {
-  return legs.reduce((sum, l) => sum + sign(l.side) * (legValue(l, s, on, m, ivShift) - l.entry) * qty(l, m), 0)
+  return legs.reduce(
+    (sum, l) => sum + sign(l.side) * (legValue(l, s, on, m, ivShift) - l.entry) * qty(l, m),
+    0,
+  )
 }
 
 /** Net premium in ₹: positive = credit received, negative = debit paid (futures excluded). */
@@ -129,7 +135,15 @@ export const firstExpiry = (legs: Leg[]) => legs.map((l) => l.expiry).sort()[0]
 export type Curve = { xs: number[]; expiry: number[]; target: number[] }
 
 /** P&L across underlying levels: at the first expiry, and on the target date. */
-export function curves(legs: Leg[], m: Market, lo: number, hi: number, target: string, ivShift = 0, n = 241): Curve {
+export function curves(
+  legs: Leg[],
+  m: Market,
+  lo: number,
+  hi: number,
+  target: string,
+  ivShift = 0,
+  n = 241,
+): Curve {
   const end = firstExpiry(legs)
   const xs = Array.from({ length: n }, (_, i) => lo + ((hi - lo) * i) / (n - 1))
   return {
@@ -349,7 +363,11 @@ export function decodeLegs(s: string | undefined): Leg[] {
   const out: Leg[] = []
   for (const part of s.split(',')) {
     const [sd, kind, strike, expiry, lots, entry, iv] = part.split('_')
-    if (!['b', 's'].includes(sd) || !['CE', 'PE', 'FUT'].includes(kind) || !/^\d{4}-\d{2}-\d{2}$/.test(expiry ?? ''))
+    if (
+      !['b', 's'].includes(sd) ||
+      !['CE', 'PE', 'FUT'].includes(kind) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(expiry ?? '')
+    )
       continue
     const n = [Number(strike), Number(lots), Number(entry)]
     if (n.some((v) => !Number.isFinite(v)) || n[1] <= 0 || n[1] > 1000) continue

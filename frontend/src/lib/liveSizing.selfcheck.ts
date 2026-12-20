@@ -64,11 +64,16 @@ assert.ok(
     e.includes('beyond its trigger'),
   ),
 )
-assert.deepEqual(ticketErrors({ ...o, order_type: 'STOP_LOSS', trigger_price: 104, limit_price: 104.5 }, false), [])
+assert.deepEqual(
+  ticketErrors({ ...o, order_type: 'STOP_LOSS', trigger_price: 104, limit_price: 104.5 }, false),
+  [],
+)
 assert.ok(ticketErrors({ ...o, disclosed_quantity: 2 }, false).some((e) => e.includes('Disclosed')))
 // Super Order: both levels, each on the right side of entry for the direction
 assert.ok(ticketErrors({ ...o, stop_price: 95 }, true).some((e) => e.includes('both')))
 assert.deepEqual(ticketErrors({ ...o, stop_price: 95, target_price: 120 }, true), [])
-assert.ok(ticketErrors({ ...o, stop_price: 105, target_price: 120 }, true).some((e) => e.includes('Stop-loss')))
+assert.ok(
+  ticketErrors({ ...o, stop_price: 105, target_price: 120 }, true).some((e) => e.includes('Stop-loss')),
+)
 assert.deepEqual(ticketErrors({ ...o, direction: 'short', stop_price: 105, target_price: 90 }, true), [])
 console.log('ok - live ticket checks: order types, trigger/limit, disclosed qty, super order levels')

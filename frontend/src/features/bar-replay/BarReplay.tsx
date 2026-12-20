@@ -47,7 +47,6 @@ type QueuedClose = {
   chartImage?: Blob | null
 }
 
-
 /** A wallet movement, as GET /api/manual-trades/balance-adjustments returns them. */
 type BalanceAdjustment = { type: 'add' | 'subtract'; amount: number; account_id: number | null }
 

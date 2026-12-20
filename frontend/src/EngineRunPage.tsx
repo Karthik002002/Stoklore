@@ -6,7 +6,15 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import type { UTCTimestamp } from 'lightweight-charts'
-import { ArrowLeftIcon, CopyIcon, EllipsisIcon, PencilIcon, PlayIcon, PrinterIcon, Trash2Icon } from 'lucide-react'
+import {
+  ArrowLeftIcon,
+  CopyIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PlayIcon,
+  PrinterIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import SeriesChart from '@/components/charts/SeriesChart'
 import { seriesColor } from '@/components/charts/colors'
@@ -703,7 +711,9 @@ export default function EngineRunPage() {
         {back}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 className="text-lg font-semibold">{run.source === 'backtest' ? (run.label ?? run.strategy) : runName(run)}</h1>
+            <h1 className="text-lg font-semibold">
+              {run.source === 'backtest' ? (run.label ?? run.strategy) : runName(run)}
+            </h1>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <Badge
                 variant={
@@ -714,7 +724,11 @@ export default function EngineRunPage() {
               </Badge>
               {run.halted && <Badge variant="destructive">halted</Badge>}
               {s.trades < MIN_TRADES && (
-                <Badge variant="outline" className="border-warning/40 text-warning" title={`Under ${MIN_TRADES} trades - ratios are mostly luck`}>
+                <Badge
+                  variant="outline"
+                  className="border-warning/40 text-warning"
+                  title={`Under ${MIN_TRADES} trades - ratios are mostly luck`}
+                >
                   small sample
                 </Badge>
               )}
@@ -803,11 +817,17 @@ export default function EngineRunPage() {
               <PrinterIcon /> PDF
             </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}>
+              <DropdownMenuTrigger
+                render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}
+              >
                 <EllipsisIcon />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate()}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                >
                   <Trash2Icon /> Delete run
                 </DropdownMenuItem>
               </DropdownMenuContent>

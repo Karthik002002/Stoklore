@@ -107,6 +107,5 @@ export const NAV_GROUPS: NavGroup[] = [
 export const isActive = (to: string, pathname: string) =>
   to === '/' ? pathname === '/' : pathname === to || pathname.startsWith(`${to}/`)
 
-
 /** Every page with its group, for navigation styles that look pages up by path. */
 export const NAV_ITEMS = NAV_GROUPS.flatMap((group) => group.items.map((item) => ({ ...item, group })))

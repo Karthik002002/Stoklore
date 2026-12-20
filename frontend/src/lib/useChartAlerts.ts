@@ -8,14 +8,21 @@ import { inr } from '@/lib/format'
 import { createAlert, deleteAlert, getAlerts, updateAlert } from '@/services/api'
 import type { Alert } from '@/services/api'
 
-export type ChartAlert = Pick<Alert, 'id' | 'condition' | 'price' | 'price2' | 'active' | 'note'> & { price: number }
+export type ChartAlert = Pick<Alert, 'id' | 'condition' | 'price' | 'price2' | 'active' | 'note'> & {
+  price: number
+}
 
 /** NSE's tick: a level dropped by the pointer lands on a price that can actually trade. */
 const tick = (p: number) => Math.round(p * 20) / 20
 
 /** What the chart's right-click menu can arm at a price. The two range ones are a channel: armed
  *  as a band RANGE_HALF_WIDTH either side of the click, whose edges then drag on their own. */
-export type ChartAlertKind = 'crossing' | 'crossing_up' | 'crossing_down' | 'entering_channel' | 'exiting_channel'
+export type ChartAlertKind =
+  | 'crossing'
+  | 'crossing_up'
+  | 'crossing_down'
+  | 'entering_channel'
+  | 'exiting_channel'
 export const CHART_ALERT_KINDS: [ChartAlertKind, string][] = [
   ['crossing', 'Crossing'],
   ['crossing_up', 'Crossing up'],

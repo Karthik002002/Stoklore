@@ -198,7 +198,9 @@ function useSidebar(style: NavStyle) {
   useShortcut('global.sidebar', () => {
     document.documentElement.setAttribute('data-nav-instant', '')
     setHidden((h) => !h)
-    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.removeAttribute('data-nav-instant')))
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => document.documentElement.removeAttribute('data-nav-instant')),
+    )
   })
   return [hidden, setHidden] as const
 }
@@ -302,12 +304,7 @@ function App() {
 
             <nav className="flex flex-col gap-1">
               {NAV_GROUPS.map((group) => (
-                <NavGroupIcon
-                  key={group.label}
-                  group={group}
-                  pathname={pathname}
-                  labelFor={labelFor}
-                />
+                <NavGroupIcon key={group.label} group={group} pathname={pathname} labelFor={labelFor} />
               ))}
             </nav>
 

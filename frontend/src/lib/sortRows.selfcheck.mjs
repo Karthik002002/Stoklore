@@ -14,11 +14,32 @@ const get = { s: (r) => r.s, p: (r) => r.p }
 const syms = (out) => out.map((r) => r.s)
 
 assert.deepEqual(sortRows(rows, null, get), rows, 'no sort = given order')
-assert.deepEqual(syms(sortRows(rows, { key: 'p', dir: 'desc' }, get)), ['TCS', 'abb', 'NIFTY 50', 'HDFC', 'infy', 'NIFTY 100'])
+assert.deepEqual(syms(sortRows(rows, { key: 'p', dir: 'desc' }, get)), [
+  'TCS',
+  'abb',
+  'NIFTY 50',
+  'HDFC',
+  'infy',
+  'NIFTY 100',
+])
 // missing still last when ascending; ties keep their original order
-assert.deepEqual(syms(sortRows(rows, { key: 'p', dir: 'asc' }, get)), ['HDFC', 'NIFTY 50', 'TCS', 'abb', 'infy', 'NIFTY 100'])
+assert.deepEqual(syms(sortRows(rows, { key: 'p', dir: 'asc' }, get)), [
+  'HDFC',
+  'NIFTY 50',
+  'TCS',
+  'abb',
+  'infy',
+  'NIFTY 100',
+])
 // case-insensitive, number-aware text
-assert.deepEqual(syms(sortRows(rows, { key: 's', dir: 'asc' }, get)), ['abb', 'HDFC', 'infy', 'NIFTY 50', 'NIFTY 100', 'TCS'])
+assert.deepEqual(syms(sortRows(rows, { key: 's', dir: 'asc' }, get)), [
+  'abb',
+  'HDFC',
+  'infy',
+  'NIFTY 50',
+  'NIFTY 100',
+  'TCS',
+])
 assert.deepEqual(sortRows(rows, { key: 'nope', dir: 'asc' }, get), rows, 'unknown column = given order')
 assert.equal(rows[0].s, 'TCS', 'input not mutated')
 

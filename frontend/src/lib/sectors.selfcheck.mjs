@@ -6,7 +6,10 @@ assert.match(heatColor(2), /^rgba\(34, 197, 94, 0\.54\)$/)
 assert.match(heatColor(-8), /^rgba\(239, 68, 68, 0\.90\)$/, 'saturates past 4%')
 assert.equal(heatColor(0), heatColor(null), 'flat and unknown look alike')
 
-assert.deepEqual(bucketShares([2, 3, 0, 8, 1]).map((x) => Math.round(x * 100) / 100), [14.29, 21.43, 0, 57.14, 7.14])
+assert.deepEqual(
+  bucketShares([2, 3, 0, 8, 1]).map((x) => Math.round(x * 100) / 100),
+  [14.29, 21.43, 0, 57.14, 7.14],
+)
 assert.deepEqual(bucketShares([0, 0, 0, 0, 0]), [0, 0, 0, 0, 0])
 
 assert.equal(breadth({ advance: 9, decline: 3 }), 0.75)

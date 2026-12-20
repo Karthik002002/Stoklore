@@ -4,7 +4,10 @@ import { DEFAULT_LAYOUT, HOME_PANELS, useHomeLayout } from './homeLayout.ts'
 
 const st = () => useHomeLayout.getState()
 assert.deepEqual(st().layout, DEFAULT_LAYOUT)
-assert.ok(HOME_PANELS.every((p) => !p.layout || DEFAULT_LAYOUT[p.id]), 'every grid panel has a default place')
+assert.ok(
+  HOME_PANELS.every((p) => !p.layout || DEFAULT_LAYOUT[p.id]),
+  'every grid panel has a default place',
+)
 
 // the grid reports only what's on screen: others keep their place
 st().setLayout([{ i: 'indices', x: 6, y: 0, w: 3, h: 11 }])

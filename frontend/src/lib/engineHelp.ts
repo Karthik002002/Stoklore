@@ -25,37 +25,43 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     fast: {
       title: 'Fast EMA (bars)',
       what: 'Length of the quick exponential moving average. The strategy is long while the fast EMA is above the slow one and short while it is below; the crossing is the signal. A crossover always closes the old side.',
-      effect: 'Smaller reacts sooner and crosses more often: more trades, more whipsaw in chop. Larger waits for a cleaner turn and enters later. Keep it below slow.',
+      effect:
+        'Smaller reacts sooner and crosses more often: more trades, more whipsaw in chop. Larger waits for a cleaner turn and enters later. Keep it below slow.',
       example: '9 on 5m bars ≈ the last 45 minutes.',
     },
     slow: {
       title: 'Slow EMA (bars)',
       what: 'Length of the trend baseline the fast EMA is compared against. No trade is taken until max(slow, rsi_len + 1) bars have been seen (warm-up).',
-      effect: 'Larger follows a longer trend and flips side less often; smaller makes the system a short-term momentum trader.',
+      effect:
+        'Larger follows a longer trend and flips side less often; smaller makes the system a short-term momentum trader.',
       example: '21 with fast 9 is the classic pair; 50 for a slower trend.',
     },
     rsi_len: {
       title: 'RSI length (bars)',
       what: "Lookback of the Wilder RSI used by the entry filter (rsi_lo..rsi_hi). The RSI only decides whether a NEW position may open - it never closes one that's still with the trend.",
-      effect: 'Shorter makes RSI jumpier, so the filter opens and shuts more often; longer is smoother and filters less.',
+      effect:
+        'Shorter makes RSI jumpier, so the filter opens and shuts more often; longer is smoother and filters less.',
       example: '14 is standard.',
     },
     rsi_lo: {
       title: 'RSI floor for entries',
       what: 'An entry (long or short) is only taken while RSI ≥ rsi_lo. If the EMAs cross while RSI is below it, the old side closes and the new side waits until RSI comes back into the band.',
-      effect: 'Raise it to skip entries when momentum is washed out (a long into an oversold slide). 0 removes the floor.',
+      effect:
+        'Raise it to skip entries when momentum is washed out (a long into an oversold slide). 0 removes the floor.',
       example: '25 skips the most oversold bars; 40 is strict.',
     },
     rsi_hi: {
       title: 'RSI ceiling for entries',
       what: 'An entry is only taken while RSI ≤ rsi_hi - the same band check as rsi_lo, from above.',
-      effect: 'Lower it to avoid chasing an overbought spike. 100 removes the ceiling; rsi_lo=0 and rsi_hi=100 turns the filter off.',
+      effect:
+        'Lower it to avoid chasing an overbought spike. 100 removes the ceiling; rsi_lo=0 and rsi_hi=100 turns the filter off.',
       example: '70 avoids buying the top of a stretched move.',
     },
     atr_stop: {
       title: 'ATR stop (× ATR)',
       what: 'Exit when the close is this many ATR(14) against the entry price, using the ATR at entry. Checked on each bar close and filled at the next open, so a gap can lose more than the stop.',
-      effect: 'Smaller is tighter: smaller losses but more stop-outs on noise. Larger gives the trade room. 0 = off (only a crossover exits).',
+      effect:
+        'Smaller is tighter: smaller losses but more stop-outs on noise. Larger gives the trade room. 0 = off (only a crossover exits).',
       example: '2 on a stock with ATR ₹5 exits a long ₹10 below entry.',
       off: true,
     },
@@ -76,7 +82,8 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     reentry: {
       title: 'Re-entry after a stop',
       what: 'What happens after any of the three stops fires. 0 = sit out until the next crossover. 1 = re-enter on the next bar if the EMAs still point the same way and RSI is inside the band.',
-      effect: '1 keeps you in long trends after a shake-out, but can be stopped again and again in chop. Sweep 0,1 to see which this stock prefers.',
+      effect:
+        '1 keeps you in long trends after a shake-out, but can be stopped again and again in chop. Sweep 0,1 to see which this stock prefers.',
       example: '0 is the conservative default.',
     },
     qty: { title: 'Quantity (shares)', what: `Shares per position. ${QTY_NOTE}` },
@@ -85,31 +92,36 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     entry_z: {
       title: 'Entry z',
       what: 'The Kalman filter predicts the second stock (y) from the first (x); z is the prediction error over its expected size. z < −entry_z buys y and sells x; z > +entry_z does the reverse. Run it with exactly two symbols. No entries in the first 100 bars or after 14:30.',
-      effect: 'Higher waits for a bigger dislocation: fewer, better-paid trades. Lower trades smaller gaps more often.',
+      effect:
+        'Higher waits for a bigger dislocation: fewer, better-paid trades. Lower trades smaller gaps more often.',
       example: '1 = one standard error away from the fitted relationship.',
     },
     exit_z: {
       title: 'Exit z',
       what: 'A long-y position exits once z rises above −exit_z; a short-y once z falls below +exit_z. Everything is flat from 15:00.',
-      effect: '0 holds until the spread is back at fair value. A positive value takes profit earlier, before full reversion. Keep it below entry_z.',
+      effect:
+        '0 holds until the spread is back at fair value. A positive value takes profit earlier, before full reversion. Keep it below entry_z.',
       example: '0.5 exits a long entered at z = −1.2 once z is back to −0.5.',
     },
     delta: {
       title: 'Delta (hedge drift)',
       what: 'How fast the filter lets the hedge ratio (slope and intercept between the two stocks) change from bar to bar.',
-      effect: 'Larger adapts quickly to a shifting relationship, but then the fit chases price and z stays near 0 (fewer entries). Smaller is close to a fixed regression. Sweep it by factors of 10.',
+      effect:
+        'Larger adapts quickly to a shifting relationship, but then the fit chases price and z stays near 0 (fewer entries). Smaller is close to a fixed regression. Sweep it by factors of 10.',
       example: '0.00001,0.0001,0.001',
     },
     ve: {
       title: 've (measurement noise)',
       what: 'How much bar-to-bar noise the filter expects in the spread. Prices are normalised to their first bar, so it does not depend on price level.',
-      effect: 'Larger makes z smaller for the same gap (fewer entries at a given entry_z) and the hedge ratio update more slowly.',
+      effect:
+        'Larger makes z smaller for the same gap (fewer entries at a given entry_z) and the hedge ratio update more slowly.',
       example: '0.00001 by default; sweep by factors of 10.',
     },
     flip: {
       title: 'Flip legs',
       what: 'x is the alphabetically first symbol and y the second; flip=1 swaps them. y is the leg traded in qty shares, x is the hedge.',
-      effect: 'Changes which stock is predicted from which, so the fitted ratio and the trades differ. Try both.',
+      effect:
+        'Changes which stock is predicted from which, so the fitted ratio and the trades differ. Try both.',
       example: '0 or 1',
     },
     qty: {
@@ -132,7 +144,7 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     },
     touch_pct: {
       title: 'Touch distance (%)',
-      what: 'How close the bar\'s low must come to the pullback EMA to count as a touch.',
+      what: "How close the bar's low must come to the pullback EMA to count as a touch.",
       effect: 'Larger accepts near-misses: more entries, some of them not really pullbacks.',
       example: '0.1 = within 0.1% of the EMA.',
     },
@@ -177,7 +189,8 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     lookback: {
       title: 'Lookback (bars)',
       what: 'Bars in the rolling mean and standard deviation: z = (close − mean) / std. The same window feeds the mean-reversion test (max_hl, min_r2). Nothing trades until lookback + 1 bars are in.',
-      effect: 'Shorter reacts to recent swings; longer measures stretch against a slower average and trades less.',
+      effect:
+        'Shorter reacts to recent swings; longer measures stretch against a slower average and trades less.',
       example: '20 = Bollinger bands on 20 bars.',
     },
     entry_z: {
@@ -189,7 +202,8 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     exit_z: {
       title: 'Exit z',
       what: 'A long exits once z ≥ −exit_z, a short once z ≤ +exit_z. Flat from 15:00.',
-      effect: '0 exits at the mean. A positive value takes profit earlier; a negative one waits for an overshoot. Keep it below entry_z.',
+      effect:
+        '0 exits at the mean. A positive value takes profit earlier; a negative one waits for an overshoot. Keep it below entry_z.',
       example: '0.5 closes a long once z is back to −0.5.',
     },
     stop_z: {
@@ -200,8 +214,9 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
     },
     max_hl: {
       title: 'Max half-life (bars)',
-      what: 'Entries only while the window looks mean reverting: a regression of each bar\'s change on the previous close gives λ, and the half-life −ln2/λ must be at most this many bars (λ must be negative).',
-      effect: 'Lower demands faster reversion: fewer, quicker trades. 0 = off (λ < 0 and min_r2 still apply).',
+      what: "Entries only while the window looks mean reverting: a regression of each bar's change on the previous close gives λ, and the half-life −ln2/λ must be at most this many bars (λ must be negative).",
+      effect:
+        'Lower demands faster reversion: fewer, quicker trades. 0 = off (λ < 0 and min_r2 still apply).',
       example: '20 = the gap should halve within 20 bars.',
       off: true,
     },
@@ -218,7 +233,10 @@ export const PARAM_HELP: Record<string, Record<string, Help>> = {
       example: '500 with a ₹4 std and 1 sigma to the stop → 125 shares (if qty allows).',
       off: true,
     },
-    qty: { title: 'Quantity (shares)', what: `Shares per position, or the cap when risk is set. ${QTY_NOTE}` },
+    qty: {
+      title: 'Quantity (shares)',
+      what: `Shares per position, or the cap when risk is set. ${QTY_NOTE}`,
+    },
   },
 }
 
@@ -240,7 +258,8 @@ export const FIELD_HELP: Record<string, Help> = {
   bars: {
     title: 'Bars',
     what: 'Bar size the strategy sees. 1m-4H come from the intraday minute dataset and every position is squared off by 15:15. 1D bars are positional: positions are held overnight and costs default to delivery.',
-    effect: 'Smaller bars mean more signals and more cost per rupee of edge; the same param values mean different time spans on different bars.',
+    effect:
+      'Smaller bars mean more signals and more cost per rupee of edge; the same param values mean different time spans on different bars.',
   },
   history: {
     title: 'History',
@@ -256,7 +275,8 @@ export const FIELD_HELP: Record<string, Help> = {
   slippage_bps: {
     title: 'Slippage (bps per side)',
     what: "Dhan's real charges are always taken off each trade: brokerage (0.03%, at most ₹20 an order), STT, stamp duty, exchange fees and GST, or delivery rates on 1D bars. Slippage is what you lose on top by filling a little worse than the bar's price. 1 bps = 0.01%.",
-    effect: 'Higher is stricter. Thinly traded stocks need more. Compare paper or live fills with the backtest to find your own number.',
+    effect:
+      'Higher is stricter. Thinly traded stocks need more. Compare paper or live fills with the backtest to find your own number.',
     example: '2 bps on a ₹1,00,000 order ≈ ₹20.',
   },
   compound: {
@@ -266,13 +286,16 @@ export const FIELD_HELP: Record<string, Help> = {
   sizing: {
     title: 'Sizing',
     what: "Scale qty: the strategy's qty grows and shrinks with the account (+10% equity → 1.1× qty). All-in: every entry buys as many shares as the whole account pays for, ignoring qty.",
-    effect: 'All-in shows the compounding ceiling; Scale qty keeps the strategy\'s own risk per trade.',
+    effect: "All-in shows the compounding ceiling; Scale qty keeps the strategy's own risk per trade.",
   },
   capital: {
     title: 'Capital (₹)',
     what: 'Starting account for compounding. In auto-tune the account carries from one test window to the next.',
   },
-  label: { title: 'Label', what: 'Optional name shown on the run in lists and on its page, to find it again later.' },
+  label: {
+    title: 'Label',
+    what: 'Optional name shown on the run in lists and on its page, to find it again later.',
+  },
   train: {
     title: 'Train sessions',
     what: 'Each walk-forward window tunes the param grid on this many sessions, then trades the pick on the next Test sessions it has not seen.',
@@ -281,7 +304,7 @@ export const FIELD_HELP: Record<string, Help> = {
   },
   test: {
     title: 'Test sessions',
-    what: 'Sessions traded with each window\'s pick before the walk moves on by the same amount. Test periods never overlap; stitched together they are the out-of-sample result.',
+    what: "Sessions traded with each window's pick before the walk moves on by the same amount. Test periods never overlap; stitched together they are the out-of-sample result.",
     effect: 'Shorter re-tunes more often (more windows, more compute).',
     example: '5 = re-tune weekly on intraday; 20 = monthly on 1D.',
   },

@@ -483,7 +483,10 @@ const engineRoute = createRoute({
     tunebatch?: string
   } => ({
     tab:
-      search.tab === 'autotune' || search.tab === 'backtest' || search.tab === 'jobs' || search.tab === 'playground'
+      search.tab === 'autotune' ||
+      search.tab === 'backtest' ||
+      search.tab === 'jobs' ||
+      search.tab === 'playground'
         ? search.tab
         : search.autotune || search.tunebatch
           ? 'autotune'
@@ -542,8 +545,12 @@ const optionsRoute = createRoute({
     search: { u?: string; expiry?: string; date?: string; tab?: string; legs?: string } & SearchSchemaInput,
   ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab; legs?: string } => ({
     u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
-    expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
-    date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
+    expiry:
+      typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry)
+        ? search.expiry
+        : undefined,
+    date:
+      typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
     tab: (['oi', 'vol', 'builder', 'backtest'] as const).find((t) => t === search.tab) ?? 'chain',
     // the strategy builder's legs (lib/optionsMath.ts encodeLegs) - decoded and validated there
     legs: typeof search.legs === 'string' && search.legs.length < 2000 ? search.legs : undefined,
@@ -702,20 +709,37 @@ const autopilotDetailRoute = createRoute({
   component: function AutopilotDetailPage() {
     const { autopilotId } = autopilotDetailRoute.useParams()
     const { tab, day, run } = autopilotDetailRoute.useSearch()
-    return <AutopilotDetail key={autopilotId} autopilotId={Number(autopilotId)} tab={tab ?? 'today'} day={day} tuneRun={run} />
+    return (
+      <AutopilotDetail
+        key={autopilotId}
+        autopilotId={Number(autopilotId)}
+        tab={tab ?? 'today'}
+        day={day}
+        tuneRun={run}
+      />
+    )
   },
 })
 const autopilotEditRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/autopilot/$autopilotId/edit',
   validateSearch: (search): { section?: SetupSection; json?: boolean } => ({
-    section: SETUP_SECTIONS.some((s) => s.id === search.section) ? (search.section as SetupSection) : undefined,
+    section: SETUP_SECTIONS.some((s) => s.id === search.section)
+      ? (search.section as SetupSection)
+      : undefined,
     json: search.json === true || undefined,
   }),
   component: function AutopilotEditPage() {
     const { autopilotId } = autopilotEditRoute.useParams()
     const { section, json } = autopilotEditRoute.useSearch()
-    return <AutopilotSetup key={autopilotId} autopilotId={Number(autopilotId)} section={section} startJson={json} />
+    return (
+      <AutopilotSetup
+        key={autopilotId}
+        autopilotId={Number(autopilotId)}
+        section={section}
+        startJson={json}
+      />
+    )
   },
 })
 

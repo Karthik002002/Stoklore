@@ -1313,7 +1313,10 @@ const ReplayChart = forwardRef(function ReplayChart(
       const lines: IndicatorLine[] = type.lines ?? [{ key: null }]
       const band = indicatorSeriesRef.current.get(seriesKey(ind.key, BAND_KEY))
       band?.setData(
-        ascending(bars).map((b) => ({ time: b.time, value: Math.max(...levelsOf(ind, settings.rsiLevels)) })) as never,
+        ascending(bars).map((b) => ({
+          time: b.time,
+          value: Math.max(...levelsOf(ind, settings.rsiLevels)),
+        })) as never,
       )
       lines.forEach((line) => {
         const series = indicatorSeriesRef.current.get(seriesKey(ind.key, line.key))

@@ -124,11 +124,15 @@ function MiniChart({ data, kind }: { data: { time: string; value: number }[]; ki
       localization: { priceFormatter: (p: number) => inr(p) },
     })
     if (kind === 'histogram') {
-      chart
-        .addSeries(HistogramSeries, { priceLineVisible: false })
-        .setData(
-          ascending(data.map((d) => ({ time: d.time, value: d.value, color: d.value >= 0 ? COLORS.up : COLORS.down }))),
-        )
+      chart.addSeries(HistogramSeries, { priceLineVisible: false }).setData(
+        ascending(
+          data.map((d) => ({
+            time: d.time,
+            value: d.value,
+            color: d.value >= 0 ? COLORS.up : COLORS.down,
+          })),
+        ),
+      )
     } else {
       const rising = (data.at(-1)?.value ?? 0) >= data[0].value
       const color = rising ? COLORS.up : COLORS.down

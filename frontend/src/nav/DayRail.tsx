@@ -1,8 +1,22 @@
 import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import type { ComponentType, ReactNode } from 'react'
-import { IconActivity, IconLayoutGrid, IconMoon, IconPin, IconSunrise, IconSunset2 } from '@tabler/icons-react'
-import { Popover, PopoverContent, PopoverTrigger, Tooltip, TooltipContent, TooltipTrigger } from '@/design-system'
+import {
+  IconActivity,
+  IconLayoutGrid,
+  IconMoon,
+  IconPin,
+  IconSunrise,
+  IconSunset2,
+} from '@tabler/icons-react'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/design-system'
 import { cn } from '@/lib/utils'
 import { NAV_GROUPS, NAV_ITEMS, isActive, type NavItem } from './navGroups'
 
@@ -29,18 +43,74 @@ type Phase = {
 
 // Minutes since midnight IST. Evening runs to 08:00 next day (32 * 60).
 const PHASES: Phase[] = [
-  { id: 'pre', label: 'Pre-open', icon: IconSunrise, from: 8 * 60, to: 9 * 60 + 15, color: 'var(--warning)', status: 'Pre-open · market opens 09:15', until: 'to open', paths: ['/events', '/earnings', '/top-news', '/scans', '/leaders'] },
-  { id: 'mkt', label: 'Market', icon: IconActivity, from: 9 * 60 + 15, to: 15 * 60 + 30, color: 'var(--up)', status: 'Market open · closes 15:30', until: 'to close', paths: ['/', '/chart', '/options', '/paper', '/live', '/alerts', '/risk'] },
-  { id: 'post', label: 'Post-market', icon: IconSunset2, from: 15 * 60 + 30, to: 18 * 60, color: 'var(--accent)', status: 'Market closed · review time', until: 'to evening', paths: ['/holdings', '/simulation', '/backtest/replay', '/shareholding'] },
-  { id: 'eve', label: 'Evening', icon: IconMoon, from: 18 * 60, to: 32 * 60, color: 'var(--muted-foreground)', status: 'Evening · plan and automate', until: 'to pre-open', paths: ['/backtesting', '/engine', '/autopilot', '/workflows', '/agent', '/finance', '/dashboards', '/microcaps'] },
+  {
+    id: 'pre',
+    label: 'Pre-open',
+    icon: IconSunrise,
+    from: 8 * 60,
+    to: 9 * 60 + 15,
+    color: 'var(--warning)',
+    status: 'Pre-open · market opens 09:15',
+    until: 'to open',
+    paths: ['/events', '/earnings', '/top-news', '/scans', '/leaders'],
+  },
+  {
+    id: 'mkt',
+    label: 'Market',
+    icon: IconActivity,
+    from: 9 * 60 + 15,
+    to: 15 * 60 + 30,
+    color: 'var(--up)',
+    status: 'Market open · closes 15:30',
+    until: 'to close',
+    paths: ['/', '/chart', '/options', '/paper', '/live', '/alerts', '/risk'],
+  },
+  {
+    id: 'post',
+    label: 'Post-market',
+    icon: IconSunset2,
+    from: 15 * 60 + 30,
+    to: 18 * 60,
+    color: 'var(--accent)',
+    status: 'Market closed · review time',
+    until: 'to evening',
+    paths: ['/holdings', '/simulation', '/backtest/replay', '/shareholding'],
+  },
+  {
+    id: 'eve',
+    label: 'Evening',
+    icon: IconMoon,
+    from: 18 * 60,
+    to: 32 * 60,
+    color: 'var(--muted-foreground)',
+    status: 'Evening · plan and automate',
+    until: 'to pre-open',
+    paths: [
+      '/backtesting',
+      '/engine',
+      '/autopilot',
+      '/workflows',
+      '/agent',
+      '/finance',
+      '/dashboards',
+      '/microcaps',
+    ],
+  },
 ]
 
-const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const hhmm = (m: number) =>
+  `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m` : `${m}m`)
 
 /** Minutes since midnight and the weekday, in IST - the session runs on NSE's clock, not the browser's. */
 function istNow() {
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date())
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    weekday: 'short',
+    hourCycle: 'h23',
+  }).formatToParts(new Date())
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? ''
   return { mins: +get('hour') * 60 + +get('minute'), weekend: ['Sat', 'Sun'].includes(get('weekday')) }
 }
@@ -64,7 +134,8 @@ const phaseAt = (mins: number, weekend: boolean) => {
   return PHASES.find((p) => m >= p.from && m < p.to) ?? PHASES[3]
 }
 
-const itemsOf = (p: Phase) => p.paths.map((path) => NAV_ITEMS.find((i) => i.to === path)).filter((i) => i !== undefined)
+const itemsOf = (p: Phase) =>
+  p.paths.map((path) => NAV_ITEMS.find((i) => i.to === path)).filter((i) => i !== undefined)
 
 type Common = { pathname: string; labelFor: (i: NavItem) => string }
 
@@ -76,7 +147,9 @@ function PageLink({ item, pathname, labelFor, onGo }: Common & { item: NavItem; 
       onClick={onGo}
       className={cn(
         'relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors',
-        active ? 'bg-accent/12 font-medium text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+        active
+          ? 'bg-accent/12 font-medium text-foreground'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
       )}
     >
       {active && <span className="absolute top-2 bottom-2 left-0 w-[2px] rounded-full bg-accent" />}
@@ -108,7 +181,12 @@ function HoverMenu({
       <PopoverTrigger openOnHover delay={90} closeDelay={200} className={className(open)}>
         {trigger(open)}
       </PopoverTrigger>
-      <PopoverContent side="right" align="start" sideOffset={10} className="w-auto max-w-[calc(100vw-2rem)] gap-0 p-1">
+      <PopoverContent
+        side="right"
+        align="start"
+        sideOffset={10}
+        className="w-auto max-w-[calc(100vw-2rem)] gap-0 p-1"
+      >
         {children(() => set(false))}
       </PopoverContent>
     </Popover>
@@ -136,7 +214,9 @@ function AllPages({ close, ...c }: Common & { close: () => void }) {
     <div className="grid w-[26rem] grid-cols-2 gap-x-1">
       {NAV_GROUPS.map((g) => (
         <div key={g.label} className="pb-1">
-          <p className="px-2 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">{g.label}</p>
+          <p className="px-2 pt-1 pb-1 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
+            {g.label}
+          </p>
           {g.items.map((item) => (
             <PageLink key={String(item.to)} item={item} onGo={close} {...c} />
           ))}
@@ -155,19 +235,37 @@ function FullBody({ onMenu, ...c }: Common & { onMenu?: (open: boolean) => void 
     <>
       <div className="px-2 pb-3">
         <div className="flex items-center gap-2.5">
-          <Link to="/" aria-label="Home" className="flex size-8 items-center justify-center rounded-xl bg-accent/15 p-1.5">
+          <Link
+            to="/"
+            aria-label="Home"
+            className="flex size-8 items-center justify-center rounded-xl bg-accent/15 p-1.5"
+          >
             <img src="/favicon.svg" alt="" className="size-full" />
           </Link>
           <span className="font-mono text-xl font-semibold tracking-tight">{hhmm(mins)}</span>
           <span className="text-[11px] text-muted-foreground">IST</span>
         </div>
-        <div className="mt-1.5 text-xs text-muted-foreground">{weekend ? 'Weekend · markets closed' : now.status}</div>
+        <div className="mt-1.5 text-xs text-muted-foreground">
+          {weekend ? 'Weekend · markets closed' : now.status}
+        </div>
         {/* the day from 08:00 to 24:00, one tinted segment per phase, a tick at now */}
         <div className="relative mt-2.5 flex h-1.5 overflow-hidden rounded-full bg-muted">
           {PHASES.map((p) => (
-            <i key={p.id} className="h-full" style={{ width: `${((Math.min(p.to, 24 * 60) - p.from) / (16 * 60)) * 100}%`, background: `color-mix(in srgb, ${p.color} 45%, transparent)` }} />
+            <i
+              key={p.id}
+              className="h-full"
+              style={{
+                width: `${((Math.min(p.to, 24 * 60) - p.from) / (16 * 60)) * 100}%`,
+                background: `color-mix(in srgb, ${p.color} 45%, transparent)`,
+              }}
+            />
           ))}
-          {!weekend && <span className="absolute top-0 h-full w-0.5 rounded-full bg-foreground" style={{ left: `${left}%` }} />}
+          {!weekend && (
+            <span
+              className="absolute top-0 h-full w-0.5 rounded-full bg-foreground"
+              style={{ left: `${left}%` }}
+            />
+          )}
         </div>
       </div>
 
@@ -190,7 +288,14 @@ function FullBody({ onMenu, ...c }: Common & { onMenu?: (open: boolean) => void 
             <HoverMenu
               key={p.id}
               onOpenChange={onMenu}
-              className={(open) => cn('flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors', open ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+              className={(open) =>
+                cn(
+                  'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors',
+                  open
+                    ? 'bg-muted text-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )
+              }
               trigger={() => (
                 <>
                   <span className="size-2 shrink-0 rounded-full" style={{ background: p.color }} />
@@ -206,7 +311,14 @@ function FullBody({ onMenu, ...c }: Common & { onMenu?: (open: boolean) => void 
         <div className="my-1 h-px bg-border" />
         <HoverMenu
           onOpenChange={onMenu}
-          className={(open) => cn('flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors', open ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+          className={(open) =>
+            cn(
+              'flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm transition-colors',
+              open
+                ? 'bg-muted text-foreground'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+            )
+          }
           trigger={() => (
             <>
               <IconLayoutGrid className="size-4" />
@@ -246,13 +358,21 @@ function CollapsedBody(c: Common) {
   const into = Math.max(0, Math.min(1, (m - now.from) / (now.to - now.from)))
   return (
     <>
-      <Link to="/" aria-label="Home" className="flex size-8 items-center justify-center rounded-xl bg-accent/15 p-1.5">
+      <Link
+        to="/"
+        aria-label="Home"
+        className="flex size-8 items-center justify-center rounded-xl bg-accent/15 p-1.5"
+      >
         <img src="/favicon.svg" alt="" className="size-full" />
       </Link>
       <div
         className="my-1.5 w-[52px] rounded-[10px] py-1.5 text-center font-mono text-[11.5px] leading-tight font-semibold"
         style={{ background: `color-mix(in srgb, ${now.color} 14%, transparent)`, color: now.color }}
-        title={weekend ? 'Weekend · markets closed' : `${now.label}: ${span(leftMin)} ${now.until} (${hhmm(mins)} IST)`}
+        title={
+          weekend
+            ? 'Weekend · markets closed'
+            : `${now.label}: ${span(leftMin)} ${now.until} (${hhmm(mins)} IST)`
+        }
       >
         {weekend ? 'Wknd' : span(leftMin)}
         <span className="block text-[9px] font-normal opacity-80">{weekend ? 'closed' : now.until}</span>
@@ -278,7 +398,11 @@ function CollapsedBody(c: Common) {
                       <Link
                         to={item.to}
                         aria-label={c.labelFor(item)}
-                        className={cn(iconBtn(false), active && 'bg-accent/16 text-foreground before:absolute before:top-2.5 before:bottom-2.5 before:-left-2.5 before:w-[3px] before:rounded-r before:bg-accent')}
+                        className={cn(
+                          iconBtn(false),
+                          active &&
+                            'bg-accent/16 text-foreground before:absolute before:top-2.5 before:bottom-2.5 before:-left-2.5 before:w-[3px] before:rounded-r before:bg-accent',
+                        )}
                       >
                         <item.icon className="size-[18px]" />
                       </Link>
@@ -294,7 +418,9 @@ function CollapsedBody(c: Common) {
               trigger={() => (
                 <>
                   <p.icon className="size-[18px]" stroke={1.75} />
-                  <span className="absolute right-0.5 bottom-0.5 font-mono text-[9px] leading-none font-semibold text-muted-foreground">{itemsOf(p).length}</span>
+                  <span className="absolute right-0.5 bottom-0.5 font-mono text-[9px] leading-none font-semibold text-muted-foreground">
+                    {itemsOf(p).length}
+                  </span>
                   <span className="sr-only">{p.label}</span>
                 </>
               )}
@@ -303,7 +429,15 @@ function CollapsedBody(c: Common) {
             </HoverMenu>
           ),
         )}
-        <HoverMenu className={iconBtn} trigger={() => <><IconLayoutGrid className="size-[18px]" /><span className="sr-only">All pages</span></>}>
+        <HoverMenu
+          className={iconBtn}
+          trigger={() => (
+            <>
+              <IconLayoutGrid className="size-[18px]" />
+              <span className="sr-only">All pages</span>
+            </>
+          )}
+        >
           {(close) => <AllPages close={close} {...c} />}
         </HoverMenu>
       </nav>
@@ -350,7 +484,8 @@ export default function DayRail({
     <>
       <aside
         onClick={(e) => {
-          if (!collapsed || (e.target as Element).closest('a, button, input, [role="button"], [role="link"]')) return
+          if (!collapsed || (e.target as Element).closest('a, button, input, [role="button"], [role="link"]'))
+            return
           clearTimeout(timer.current)
           setPeek(true)
         }}
@@ -358,11 +493,20 @@ export default function DayRail({
           'no-print sticky top-0 flex h-screen shrink-0 flex-col overflow-hidden border-r bg-background py-3',
           // the width change is the only animation, and only for the click: ⌘\ is instant
           'transition-[width] duration-[240ms] ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none [[data-nav-instant]_&]:transition-none',
-          collapsed ? 'w-16 cursor-e-resize items-center gap-1 px-0 [&_a]:cursor-pointer [&_button]:cursor-pointer' : 'w-60 gap-1 px-2',
+          collapsed
+            ? 'w-16 cursor-e-resize items-center gap-1 px-0 [&_a]:cursor-pointer [&_button]:cursor-pointer'
+            : 'w-60 gap-1 px-2',
         )}
       >
         {collapsed ? <CollapsedBody {...c} /> : <FullBody {...c} />}
-        <div className={cn('flex items-center justify-center gap-1 pt-2', collapsed ? 'flex-col' : 'flex-wrap border-t')}>{footer}</div>
+        <div
+          className={cn(
+            'flex items-center justify-center gap-1 pt-2',
+            collapsed ? 'flex-col' : 'flex-wrap border-t',
+          )}
+        >
+          {footer}
+        </div>
       </aside>
 
       {collapsed && (

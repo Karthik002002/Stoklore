@@ -39,8 +39,10 @@ import { cn } from '@/lib/utils'
 import type { OptionChain } from '@/services/api'
 import { getOptionChain } from '@/services/api'
 
-const inr = (v: number | null | undefined) => (v == null ? 'Unlimited' : `${v < 0 ? '−' : ''}₹${fmt(Math.abs(v), 0)}`)
-const pnlTone = (v: number | null | undefined) => (v == null ? undefined : v > 0 ? 'up' : v < 0 ? 'down' : undefined)
+const inr = (v: number | null | undefined) =>
+  v == null ? 'Unlimited' : `${v < 0 ? '−' : ''}₹${fmt(Math.abs(v), 0)}`
+const pnlTone = (v: number | null | undefined) =>
+  v == null ? undefined : v > 0 ? 'up' : v < 0 ? 'down' : undefined
 
 /** The leg's market price and IV from its expiry's chain (FUT: the future, or the parity forward). */
 function quote(chain: OptionChain | undefined, kind: LegKind, strike: number) {
@@ -123,11 +125,15 @@ export default function OptionsBuilder({
     return { ...l, entry: q.price ?? 0, iv: q.iv }
   }
   const update = (i: number, patch: Partial<Leg>, reprice = false) => {
-    const next = legs.map((l, j) => (j === i ? (reprice ? fresh({ ...l, ...patch }) : { ...l, ...patch }) : l))
+    const next = legs.map((l, j) =>
+      j === i ? (reprice ? fresh({ ...l, ...patch }) : { ...l, ...patch }) : l,
+    )
     setLegs(next)
   }
   const add = (kind: LegKind) =>
-    setLegs([...legs, fresh({ side: 'buy', kind, strike: c.atm ?? 0, expiry: c.expiry, lots: 1 })].slice(0, 12))
+    setLegs(
+      [...legs, fresh({ side: 'buy', kind, strike: c.atm ?? 0, expiry: c.expiry, lots: 1 })].slice(0, 12),
+    )
   const applyTemplate = (id: string) => {
     const far = expiries.find((e) => e.expiry > c.expiry)?.expiry
     const t = fromTemplate(id, strikesFor(c.expiry), c.atm ?? 0, c.expiry, far)
@@ -170,7 +176,10 @@ export default function OptionsBuilder({
           )}
         </PanelHeader>
         {legs.length === 0 ? (
-          <EmptyState title="No legs yet" description="Pick a template, or add calls, puts and futures one by one." />
+          <EmptyState
+            title="No legs yet"
+            description="Pick a template, or add calls, puts and futures one by one."
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs tabular">
@@ -219,7 +228,9 @@ export default function OptionsBuilder({
                         <select
                           className="h-6 rounded border border-input bg-background px-1"
                           value={l.expiry}
-                          onChange={(e) => update(i, { expiry: e.target.value, entry: 0 }, !!chains[e.target.value])}
+                          onChange={(e) =>
+                            update(i, { expiry: e.target.value, entry: 0 }, !!chains[e.target.value])
+                          }
                         >
                           {expiries.map((e) => (
                             <option key={e.expiry} value={e.expiry}>
@@ -254,7 +265,9 @@ export default function OptionsBuilder({
                           className="h-6 w-14 rounded border border-input bg-background px-1"
                           value={l.lots}
                           onChange={(e) =>
-                            update(i, { lots: Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1))) })
+                            update(i, {
+                              lots: Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1))),
+                            })
                           }
                         />
                       </td>
@@ -281,7 +294,9 @@ export default function OptionsBuilder({
                             value={l.iv ?? ''}
                             placeholder="—"
                             onChange={(e) =>
-                              update(i, { iv: e.target.value === '' ? null : Math.max(0.5, Number(e.target.value)) })
+                              update(i, {
+                                iv: e.target.value === '' ? null : Math.max(0.5, Number(e.target.value)),
+                              })
                             }
                           />
                         )}
@@ -320,7 +335,9 @@ export default function OptionsBuilder({
               value={stats.be.length ? stats.be.map((b) => fmt(b, 0)).join(' · ') : '—'}
               hint={
                 stats.be.length && spot
-                  ? stats.be.map((b) => `${b > spot ? '+' : ''}${fmt(((b - spot) / spot) * 100, 1)}%`).join(' · ')
+                  ? stats.be
+                      .map((b) => `${b > spot ? '+' : ''}${fmt(((b - spot) / spot) * 100, 1)}%`)
+                      .join(' · ')
                   : undefined
               }
             />
@@ -361,7 +378,14 @@ export default function OptionsBuilder({
                 onChange={setIvShift}
                 show={(v) => `${v > 0 ? '+' : ''}${v}`}
               />
-              <Slider label="Range" value={width} min={2} max={30} onChange={setWidth} show={(v) => `±${v}%`} />
+              <Slider
+                label="Range"
+                value={width}
+                min={2}
+                max={30}
+                onChange={setWidth}
+                show={(v) => `±${v}%`}
+              />
             </PanelHeader>
             <PanelBody>
               <PayoffChart
@@ -374,17 +398,21 @@ export default function OptionsBuilder({
             </PanelBody>
           </Panel>
           <p className="text-2xs text-muted-foreground">
-            Entry defaults to the {formatDate(c.date)} close (or settlement price) - edit it to your own fill. Legs
-            after the first expiry are valued at their IV (editable) with the time they have left. No brokerage, taxes
-            or margin.{' '}
+            Entry defaults to the {formatDate(c.date)} close (or settlement price) - edit it to your own fill.
+            Legs after the first expiry are valued at their IV (editable) with the time they have left. No
+            brokerage, taxes or margin.{' '}
             <Tooltip>
-              <TooltipTrigger render={<span className="underline decoration-dotted" />}>Backtest this</TooltipTrigger>
+              <TooltipTrigger render={<span className="underline decoration-dotted" />}>
+                Backtest this
+              </TooltipTrigger>
               <TooltipContent>Coming with the options backtester.</TooltipContent>
             </Tooltip>
           </p>
         </>
       )}
-      {legs.length > 0 && !ready && <p className="text-xs text-muted-foreground">Loading the other expiries…</p>}
+      {legs.length > 0 && !ready && (
+        <p className="text-xs text-muted-foreground">Loading the other expiries…</p>
+      )}
     </div>
   )
 }
@@ -451,10 +479,13 @@ function PayoffChart({
     x1 = xs[xs.length - 1]
   const x = (v: number) => L + ((v - x0) / (x1 - x0)) * (W - L - R)
   const y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B)
-  const path = (ys: number[]) => ys.map((v, i) => `${i ? 'L' : 'M'}${x(xs[i]).toFixed(1)},${y(v).toFixed(1)}`).join('')
+  const path = (ys: number[]) =>
+    ys.map((v, i) => `${i ? 'L' : 'M'}${x(xs[i]).toFixed(1)},${y(v).toFixed(1)}`).join('')
   const area = (pos: boolean) =>
     `M${x(x0)},${y(0)}` +
-    expiry.map((v, i) => `L${x(xs[i]).toFixed(1)},${y(pos ? Math.max(v, 0) : Math.min(v, 0)).toFixed(1)}`).join('') +
+    expiry
+      .map((v, i) => `L${x(xs[i]).toFixed(1)},${y(pos ? Math.max(v, 0) : Math.min(v, 0)).toFixed(1)}`)
+      .join('') +
     `L${x(x1)},${y(0)}Z`
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => x0 + f * (x1 - x0))
   const yTicks = [hi - pad, 0, lo + pad].filter((v, i, a) => a.indexOf(v) === i)

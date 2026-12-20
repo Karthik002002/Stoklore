@@ -1,5 +1,6 @@
 import type { LinkProps } from '@tanstack/react-router'
 import {
+  ActivityIcon,
   BellIcon,
   BotIcon,
   CandlestickChartIcon,
@@ -10,6 +11,7 @@ import {
   LayoutDashboardIcon,
   LayoutGridIcon,
   NewspaperIcon,
+  PlaneIcon,
   ScanEyeIcon,
   SettingsIcon,
   ShieldIcon,
@@ -46,6 +48,8 @@ export const PAGES: { icon: typeof LayoutDashboardIcon; label: string; to: LinkP
   { icon: ZapIcon, label: 'Live Trading', to: '/live' },
   { icon: ShieldIcon, label: 'Book risk', to: '/risk' },
   { icon: CpuIcon, label: 'Algo engine', to: '/engine' },
+  { icon: ActivityIcon, label: 'Simulator', to: '/simulator' },
+  { icon: PlaneIcon, label: 'Autopilot', to: '/autopilot' },
   { icon: ChartNoAxesCombinedIcon, label: 'Trade Simulation', to: '/simulation' },
   { icon: TargetIcon, label: 'Net worth & goals', to: '/finance' },
   { icon: BellIcon, label: 'Alerts', to: '/alerts' },
@@ -67,6 +71,7 @@ export const BACKTEST_TABS = [
 
 export const WORKFLOW_PAGES: { label: string; to: LinkProps['to'] }[] = [
   { label: 'Workflows > New workflow', to: '/workflows/new' },
+  { label: 'Autopilot > New Autopilot', to: '/autopilot/new' },
 ]
 
 export const HOME_TABS = [
@@ -92,6 +97,7 @@ export const ENGINE_TABS = [
   { label: 'Algo engine > Backtests', tab: 'backtest' },
   { label: 'Algo engine > Auto-tune', tab: 'autotune' },
   { label: 'Algo engine > Jobs', tab: 'jobs' },
+  { label: 'Algo engine > Python playground', tab: 'playground' },
 ]
 
 // Mirrors OptionsPage's tabs (router.tsx's optionsRoute `tab`).

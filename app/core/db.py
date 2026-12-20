@@ -929,6 +929,45 @@ CREATE TABLE IF NOT EXISTS fin_cashflow (
   income REAL NOT NULL DEFAULT 0,
   expenses REAL NOT NULL DEFAULT 0
 );
+
+-- Autopilot (app/services/autopilot.py, app/core/autopilot.py): a screener.in screen -> a strategy
+-- -> a daily summary. `config` is the whole validated config (autopilot.defaults() shape) - read and
+-- written whole, so JSONB rather than columns. Every saved change lands in autopilot_config_history
+-- with what changed, so a day's result can be read against the config that produced it.
+CREATE TABLE IF NOT EXISTS autopilots (
+  id BIGSERIAL PRIMARY KEY,
+  config JSONB NOT NULL,
+  paused BOOLEAN NOT NULL DEFAULT false,
+  paused_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS autopilot_config_history (
+  id BIGSERIAL PRIMARY KEY,
+  autopilot_id BIGINT NOT NULL REFERENCES autopilots(id) ON DELETE CASCADE,
+  config JSONB NOT NULL,
+  changes JSONB NOT NULL DEFAULT '[]',
+  at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- One row per Autopilot per trading day - the point-in-time universe (what the screen said that
+-- morning, which a screen re-run later can never reproduce), each step's outcome, both results and
+-- the market tag. `steps` is {pick|check|handover|collect|backtest|summary: {status, at, note}}.
+CREATE TABLE IF NOT EXISTS autopilot_days (
+  autopilot_id BIGINT NOT NULL REFERENCES autopilots(id) ON DELETE CASCADE,
+  day DATE NOT NULL,
+  config_id BIGINT,                 -- autopilot_config_history row in force that morning
+  screen JSONB,                     -- {name, total, fetched}: what the screen returned
+  universe JSONB,                   -- kept stocks [{symbol, name, rank, turnover_cr, close, security_id, note}]
+  dropped JSONB,                    -- [{symbol, reason}]
+  steps JSONB NOT NULL DEFAULT '{}',
+  backtest JSONB,                   -- day_numbers() of the shadow backtest
+  backtest_run TEXT,                -- its run id under <engine_dir>/runs/
+  paper JSONB,                      -- day_numbers() of the engine's own paper/live report
+  paper_report TEXT,                -- that report's file name
+  regime JSONB,
+  summary TEXT,
+  PRIMARY KEY (autopilot_id, day)
+);
 """
 
 
@@ -3884,3 +3923,115 @@ def get_fin_settings():
 
 def set_fin_settings(values):
     _set_setting("finance", json.dumps(values))
+
+
+# --- Autopilot -----------------------------------------------------------------------------------
+# Deletes are by primary key only (an Autopilot's own id); its history and days cascade with it.
+
+def list_autopilots():
+    with connect() as conn:
+        return conn.execute("SELECT * FROM autopilots ORDER BY id").fetchall()
+
+
+def get_autopilot(autopilot_id):
+    with connect() as conn:
+        return conn.execute("SELECT * FROM autopilots WHERE id = %s", (autopilot_id,)).fetchone()
+
+
+def create_autopilot(config):
+    with connect() as conn:
+        row = conn.execute("INSERT INTO autopilots (config) VALUES (%s) RETURNING *", (Jsonb(config),)).fetchone()
+        conn.execute("INSERT INTO autopilot_config_history (autopilot_id, config, changes) VALUES (%s, %s, %s)",
+                     (row["id"], Jsonb(config), Jsonb(["created"])))
+        return row
+
+
+def update_autopilot(autopilot_id, config, changes):
+    with connect() as conn:
+        row = conn.execute("UPDATE autopilots SET config = %s, updated_at = now() WHERE id = %s RETURNING *",
+                           (Jsonb(config), autopilot_id)).fetchone()
+        if row and changes:
+            conn.execute("INSERT INTO autopilot_config_history (autopilot_id, config, changes) VALUES (%s, %s, %s)",
+                         (autopilot_id, Jsonb(config), Jsonb(changes)))
+        return row
+
+
+def set_autopilot_paused(autopilot_id, paused, reason=None):
+    with connect() as conn:
+        return conn.execute("UPDATE autopilots SET paused = %s, paused_reason = %s, updated_at = now() "
+                            "WHERE id = %s RETURNING *", (paused, reason if paused else None, autopilot_id)).fetchone()
+
+
+def delete_autopilot(autopilot_id):
+    with connect() as conn:
+        return conn.execute("DELETE FROM autopilots WHERE id = %s", (autopilot_id,)).rowcount
+
+
+def autopilot_history(autopilot_id):
+    with connect() as conn:
+        return conn.execute("SELECT * FROM autopilot_config_history WHERE autopilot_id = %s ORDER BY id DESC",
+                            (autopilot_id,)).fetchall()
+
+
+def latest_autopilot_config_id(autopilot_id):
+    with connect() as conn:
+        row = conn.execute("SELECT max(id) AS id FROM autopilot_config_history WHERE autopilot_id = %s",
+                           (autopilot_id,)).fetchone()
+        return row["id"] if row else None
+
+
+AUTOPILOT_DAY_JSON = {"screen", "universe", "dropped", "steps", "backtest", "paper", "regime"}
+AUTOPILOT_DAY_FIELDS = AUTOPILOT_DAY_JSON | {"config_id", "backtest_run", "paper_report", "summary"}
+
+
+def save_autopilot_day(autopilot_id, day, **fields):
+    """Upserts the day's row with just the fields given."""
+    assert fields and set(fields) <= AUTOPILOT_DAY_FIELDS, fields
+    cols = list(fields)
+    vals = [Jsonb(fields[c]) if c in AUTOPILOT_DAY_JSON and fields[c] is not None else fields[c] for c in cols]
+    sets = ", ".join(f"{c} = EXCLUDED.{c}" for c in cols)
+    with connect() as conn:
+        return conn.execute(
+            f"INSERT INTO autopilot_days (autopilot_id, day, {', '.join(cols)}) "
+            f"VALUES (%s, %s, {', '.join(['%s'] * len(cols))}) "
+            f"ON CONFLICT (autopilot_id, day) DO UPDATE SET {sets} RETURNING *",
+            (autopilot_id, day, *vals),
+        ).fetchone()
+
+
+def set_autopilot_step(autopilot_id, day, step, status, note=None):
+    """One step's outcome, merged into the day's `steps` without touching the others."""
+    entry = {"status": status, "at": datetime.now(timezone.utc).isoformat(), "note": note}
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO autopilot_days (autopilot_id, day, steps) VALUES (%s, %s, %s) "
+            "ON CONFLICT (autopilot_id, day) DO UPDATE SET steps = autopilot_days.steps || EXCLUDED.steps",
+            (autopilot_id, day, Jsonb({step: entry})),
+        )
+
+
+def get_autopilot_day(autopilot_id, day):
+    with connect() as conn:
+        return conn.execute("SELECT * FROM autopilot_days WHERE autopilot_id = %s AND day = %s",
+                            (autopilot_id, day)).fetchone()
+
+
+def autopilot_of_run(run_id, label):
+    """The Autopilot day an engine run belongs to, {id, name, day, summary}, or None. A run that a later
+    re-run replaced is no longer on the day's row, so its label (services/autopilot.backtest) finds it."""
+    with connect() as conn:
+        return conn.execute(
+            """SELECT a.id, a.config->>'name' AS name, d.day, d.summary
+               FROM autopilot_days d JOIN autopilots a ON a.id = d.autopilot_id
+               WHERE d.backtest_run = %(run)s OR d.paper_report = %(run)s || '.json'
+                  OR 'Autopilot · ' || (a.config->>'name') || ' · ' || to_char(d.day, 'YYYY-MM-DD') = %(label)s
+               ORDER BY (d.backtest_run = %(run)s OR d.paper_report = %(run)s || '.json') DESC NULLS LAST LIMIT 1""",
+            {"run": run_id, "label": label},
+        ).fetchone()
+
+
+def list_autopilot_days(autopilot_id, limit=400):
+    """Newest first."""
+    with connect() as conn:
+        return conn.execute("SELECT * FROM autopilot_days WHERE autopilot_id = %s ORDER BY day DESC LIMIT %s",
+                            (autopilot_id, limit)).fetchall()

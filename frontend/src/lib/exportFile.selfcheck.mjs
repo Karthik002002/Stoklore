@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { csvText, mdTable, xlsxBlob } from './exportFile.ts'
+import { csvText, jsonText, mdSheets, mdTable, tsvText, xlsxBlob } from './exportFile.ts'
 
 const blob = xlsxBlob({
   sheet: 'Trades',
@@ -61,5 +61,26 @@ assert.equal(
   }),
   '\ufeffa,b,c\r\n"x,y","say ""hi""",-1.5\r\n,0,"line\nbreak"\r\n',
 )
+
+const two = [
+  {
+    sheet: 'Trades',
+    headers: ['Sym', 'Net'],
+    rows: [
+      ['A', 1.5],
+      ['B', null],
+    ],
+  },
+  { headers: ['x'], rows: [] },
+]
+assert.deepEqual(JSON.parse(jsonText(two)), {
+  Trades: [
+    { Sym: 'A', Net: 1.5 },
+    { Sym: 'B', Net: null },
+  ],
+  Sheet2: [],
+})
+assert.equal(tsvText({ headers: ['a', 'b'], rows: [['x\ty', null]] }), 'a\tb\nx y\t\n')
+assert.ok(mdSheets(two).startsWith('## Trades\n\n| Sym | Net |'))
 
 console.log('exportFile selfcheck PASSED')

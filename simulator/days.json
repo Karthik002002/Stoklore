@@ -1,0 +1,9 @@
+{
+  "crash": {"together": true, "way": -1, "gap": 1, "steps": [[45, "quiet", 1, 1], [75, "momentum", 1, 3], [60, "choppy", 1, 1], [195, "slow_trend", 1, 1.5]]},
+  "rally": {"together": true, "way": 1, "gap": 0.5, "steps": [[30, "slow_trend", 1, 1], [120, "momentum", 1, 1.8], [225, "slow_trend", 1, 1]]},
+  "gap_up_fade": {"together": true, "way": 1, "gap": 3, "steps": [[15, "momentum", 1, 1], [150, "slow_trend", -1, 3], [210, "sideways", 1, 1]]},
+  "gap_down_recover": {"together": true, "way": -1, "gap": 3, "steps": [[15, "momentum", 1, 1], [180, "slow_trend", -1, 2.5], [180, "sideways", 1, 1]]},
+  "squeeze": {"together": false, "way": 0, "gap": 0, "steps": [[180, "quiet", 1, 1], [60, "momentum", 1, 2], [135, "slow_trend", 1, 1]]},
+  "news": {"together": true, "way": 0, "gap": 0, "steps": [[150, "quiet", 1, 1], [20, "shock", 1, 2], [205, "choppy", 1, 1]]},
+  "late_swing": {"together": true, "way": 0, "gap": 0, "steps": [[285, "sideways", 1, 1], [40, "momentum", 1, 1.5], [50, "momentum", -1, 2]]}
+}

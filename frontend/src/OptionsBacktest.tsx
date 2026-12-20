@@ -31,11 +31,17 @@ import { runOptionBacktest } from '@/services/api'
 
 const STORE = 'optionsBacktest.form'
 const inr = (v: number | null | undefined) => (v == null ? '—' : `${v < 0 ? '−' : ''}₹${fmt(Math.abs(v), 0)}`)
-const tone = (v: number | null | undefined) => (v == null ? undefined : v > 0 ? 'up' : v < 0 ? 'down' : undefined)
+const tone = (v: number | null | undefined) =>
+  v == null ? undefined : v > 0 ? 'up' : v < 0 ? 'down' : undefined
 
 type Form = Omit<OptionBacktestRequest, 'underlying'>
 
-const S = (side: 'buy' | 'sell', type: 'CE' | 'PE', offset: number): BacktestLeg => ({ side, type, offset, lots: 1 })
+const S = (side: 'buy' | 'sell', type: 'CE' | 'PE', offset: number): BacktestLeg => ({
+  side,
+  type,
+  offset,
+  lots: 1,
+})
 const TEMPLATES: { id: string; label: string; legs: BacktestLeg[] }[] = [
   { id: 'short_straddle', label: 'Short straddle', legs: [S('sell', 'CE', 0), S('sell', 'PE', 0)] },
   { id: 'short_strangle', label: 'Short strangle', legs: [S('sell', 'CE', 2), S('sell', 'PE', -2)] },
@@ -133,7 +139,9 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
     <div className="mt-3 space-y-3">
       <Panel>
         <PanelHeader>
-          <PanelTitle hint="one trade per expiry · strikes counted from the ATM on the entry day">Strategy</PanelTitle>
+          <PanelTitle hint="one trade per expiry · strikes counted from the ATM on the entry day">
+            Strategy
+          </PanelTitle>
         </PanelHeader>
         <PanelBody className="space-y-3 text-xs">
           <div className="flex flex-wrap items-end gap-3">
@@ -233,7 +241,9 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
                     type="number"
                     className={cn(input, 'w-14')}
                     value={l.offset}
-                    onChange={(e) => setLeg(i, { offset: Math.max(-40, Math.min(40, Number(e.target.value) || 0)) })}
+                    onChange={(e) =>
+                      setLeg(i, { offset: Math.max(-40, Math.min(40, Number(e.target.value) || 0)) })
+                    }
                   />
                   strikes
                 </label>
@@ -244,7 +254,9 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
                     min={1}
                     className={cn(input, 'w-12')}
                     value={l.lots}
-                    onChange={(e) => setLeg(i, { lots: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })}
+                    onChange={(e) =>
+                      setLeg(i, { lots: Math.max(1, Math.min(50, Number(e.target.value) || 1)) })
+                    }
                   />
                   lots
                 </label>
@@ -260,7 +272,11 @@ export default function OptionsBacktest({ u, lot }: { u: OptionUnderlying; lot?:
               </div>
             ))}
             {f.legs.length < 8 && (
-              <Button size="xs" variant="ghost" onClick={() => set({ legs: [...f.legs, S('sell', 'CE', 0)] })}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => set({ legs: [...f.legs, S('sell', 'CE', 0)] })}
+              >
                 <PlusIcon className="size-3.5" /> Leg
               </Button>
             )}
@@ -347,15 +363,21 @@ function Results({ r, lot }: { r: OptionBacktestResult; lot: number }) {
           }
         />
         <Stat label="Win rate" value={s.win_rate == null ? '—' : `${fmt(s.win_rate, 1)}%`} />
-        <Stat label="Net P&L" value={inr(s.total)} tone={tone(s.total)} hint={`after ${inr(s.costs)} costs`} />
+        <Stat
+          label="Net P&L"
+          value={inr(s.total)}
+          tone={tone(s.total)}
+          hint={`after ${inr(s.costs)} costs`}
+        />
         <Stat label="Expectancy" value={inr(s.expectancy)} tone={tone(s.expectancy)} hint="per trade" />
         <Stat label="Avg win / loss" value={`${inr(s.avg_win)} / ${inr(s.avg_loss)}`} />
         <Stat label="Max drawdown" value={inr(s.max_drawdown)} tone="down" />
         <Stat label="Best / worst" value={`${inr(s.best)} / ${inr(s.worst)}`} />
       </StatStrip>
       <p className="text-2xs text-muted-foreground">
-        Daily resolution: stops and targets are checked on closing prices. ₹ at a lot of {lot} in every year. {r.days}{' '}
-        trading days in {r.seconds}s{r.warnings ? ` · ${r.warnings} missing prices carried forward` : ''}.
+        Daily resolution: stops and targets are checked on closing prices. ₹ at a lot of {lot} in every year.{' '}
+        {r.days} trading days in {r.seconds}s
+        {r.warnings ? ` · ${r.warnings} missing prices carried forward` : ''}.
       </p>
       {s.equity.length > 1 && (
         <Panel>
@@ -367,7 +389,12 @@ function Results({ r, lot }: { r: OptionBacktestResult; lot: number }) {
               labels={s.equity.map((p) => p.date.slice(2, 7))}
               series={[
                 { name: 'Equity', color: 'var(--primary)', values: s.equity.map((p) => p.equity) },
-                { name: 'Drawdown', color: 'var(--down)', values: s.equity.map((p) => p.drawdown), dashed: true },
+                {
+                  name: 'Drawdown',
+                  color: 'var(--down)',
+                  values: s.equity.map((p) => p.drawdown),
+                  dashed: true,
+                },
               ]}
               yFmt={(v) => `${fmt(v / 1000, 0)}k`}
             />
@@ -427,11 +454,15 @@ function Trades({ trades }: { trades: OptionBacktestTrade[] }) {
                   <td>{formatDate(t.expiry)}</td>
                   <td>
                     {REASON[t.reason]}
-                    {t.reason !== 'expiry' && <span className="text-muted-foreground"> {formatDate(t.exit_date)}</span>}
+                    {t.reason !== 'expiry' && (
+                      <span className="text-muted-foreground"> {formatDate(t.exit_date)}</span>
+                    )}
                   </td>
                   <td>{fmt(t.underlying, 0)}</td>
                   <td>{fmt(t.premium, 2)}</td>
-                  <td className={t.points > 0 ? 'text-up' : t.points < 0 ? 'text-down' : ''}>{fmt(t.points, 2)}</td>
+                  <td className={t.points > 0 ? 'text-up' : t.points < 0 ? 'text-down' : ''}>
+                    {fmt(t.points, 2)}
+                  </td>
                   <td className="text-muted-foreground">{inr(t.mae)}</td>
                   <td className={t.pnl > 0 ? 'text-up' : t.pnl < 0 ? 'text-down' : ''}>{inr(t.pnl)}</td>
                 </tr>

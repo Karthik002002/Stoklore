@@ -54,23 +54,40 @@ assert.equal(comboCount([[1, 2, 3], [4, 5], []]), 6)
 
 // --- pasted symbol JSON ---
 {
-  const ok = parseSymbolJson('[{"symbol":" coforge ","index":"nse"},{"symbol":"RAIN","index":"BSE","note":"x"}]')
-  assert.deepEqual(ok, { entries: [{ symbol: 'COFORGE', index: 'NSE' }, { symbol: 'RAIN', index: 'BSE' }], errors: [] })
+  const ok = parseSymbolJson(
+    '[{"symbol":" coforge ","index":"nse"},{"symbol":"RAIN","index":"BSE","note":"x"}]',
+  )
+  assert.deepEqual(ok, {
+    entries: [
+      { symbol: 'COFORGE', index: 'NSE' },
+      { symbol: 'RAIN', index: 'BSE' },
+    ],
+    errors: [],
+  })
   assert.match(parseSymbolJson('[{symbol:1}]').errors[0], /^Not valid JSON/)
   assert.equal(parseSymbolJson('[]').errors.length, 1, 'empty array refused')
-  assert.equal(parseSymbolJson('{"symbol":"INFY"}').errors.length, 1, "an object, not an array")
-  const bad = parseSymbolJson('[{"symbol":"INFY","index":"NSE"},"x",{"symbol":"infy","index":"NSE"},{"symbol":"A B","index":"NYSE"}]')
+  assert.equal(parseSymbolJson('{"symbol":"INFY"}').errors.length, 1, 'an object, not an array')
+  const bad = parseSymbolJson(
+    '[{"symbol":"INFY","index":"NSE"},"x",{"symbol":"infy","index":"NSE"},{"symbol":"A B","index":"NYSE"}]',
+  )
   assert.deepEqual(bad.errors, [
     '#2: not an object',
     '#3: INFY is listed twice',
     '#4: "symbol" must be a ticker like "INFY"',
     '#4 A B: "index" must be "NSE" or "BSE"',
   ])
-  assert.deepEqual(bad.entries.map((e) => e.symbol), ['INFY'], 'only clean rows are kept')
+  assert.deepEqual(
+    bad.entries.map((e) => e.symbol),
+    ['INFY'],
+    'only clean rows are kept',
+  )
   const dual = { exchange: 'NSE', bse_code: '532541' }
   assert.ok(listedOn(dual, 'NSE') && listedOn(dual, 'BSE'), 'dual-listed')
   assert.ok(!listedOn({ exchange: 'NSE', bse_code: null }, 'BSE'), 'NSE-only is not on BSE')
-  assert.ok(listedOn({ exchange: 'BSE', bse_code: '500001' }, 'BSE') && !listedOn({ exchange: 'BSE', bse_code: '500001' }, 'NSE'))
+  assert.ok(
+    listedOn({ exchange: 'BSE', bse_code: '500001' }, 'BSE') &&
+      !listedOn({ exchange: 'BSE', bse_code: '500001' }, 'NSE'),
+  )
 }
 
 const runs = [
@@ -147,6 +164,8 @@ assert.equal(intervalSeconds('1D'), 86400, 'a day, not a minute')
 assert.equal(intervalSeconds('15m'), 900)
 assert.deepEqual([holdText(45.4), holdText(210), holdText(40107.5)], ['45m', '3.5h', '27.9d'])
 // A short scalp still gets bar-padding on both sides, not just its own two points.
+const one = markerRange(tradeMarkers([['INFY', 1000, 1900, 1, 1, 1, 1]], 'INFY', C), 0.05, 36000)
+assert.equal(one.to - one.from, 36000) // a 15-minute trade still opens 120 5m bars wide
 const scalp = focusRange(1000, 1300, '5m', 10)
 assert.deepEqual(scalp, { from: 1000 - 3000, to: 1300 + 3000 })
 // A trade held a long time pads proportionally to its own length instead, once that's the bigger term.
@@ -229,7 +248,21 @@ assert.deepEqual(
   rs.map((x) => x.sheet),
   ['Summary', 'Trades', 'Daily', 'By symbol', 'Equity'],
 )
-assert.deepEqual(rs[1].rows[0], ['TCS', 'Short', 3, '2024-06-11 11:15', 100, '2024-06-11 11:45', 90, 30, 30])
+assert.deepEqual(rs[1].rows[0], [
+  'TCS',
+  'Short',
+  3,
+  '2024-06-11 11:15',
+  100,
+  '2024-06-11 11:45',
+  90,
+  30,
+  30,
+  10,
+  null,
+  null,
+])
+assert.equal(rs[1].headers.length, rs[1].rows[0].length)
 assert.deepEqual(
   rs[2].rows.map((r) => r[2]),
   [30, 50],
@@ -597,10 +630,19 @@ assert.equal(
 {
   const D = 86400
   // drawdowns: +100, -30, -20 (trough 50 below the peak), +60 (recovered), -10 (still under at the end)
-  const daily = [[0, 100], [D, -30], [2 * D, -20], [3 * D, 60], [4 * D, -10]]
+  const daily = [
+    [0, 100],
+    [D, -30],
+    [2 * D, -20],
+    [3 * D, 60],
+    [4 * D, -10],
+  ]
   const dd = drawdownPeriods(daily, 1000)
   assert.equal(dd.length, 2)
-  assert.deepEqual([dd[0].start, dd[0].trough, dd[0].end, dd[0].depth, dd[0].days, dd[0].recovery], [0, 2 * D, 3 * D, 50, 3, 1])
+  assert.deepEqual(
+    [dd[0].start, dd[0].trough, dd[0].end, dd[0].depth, dd[0].days, dd[0].recovery],
+    [0, 2 * D, 3 * D, 50, 3, 1],
+  )
   assert.equal(+dd[0].pct.toFixed(4), +((100 * 50) / 1100).toFixed(4), '% of the account at the peak')
   assert.deepEqual([dd[1].end, dd[1].depth, dd[1].recovery], [null, 10, null], 'still under water')
 
@@ -632,17 +674,41 @@ assert.equal(
   assert.equal(tradeCost(trades[0], 10), (10 * 210 * 10) / 1e4)
   const a = runAnalytics({
     summary: { net: 0, gross: 140, costs: 0, max_dd: 0, from: 0, to: 4 * D },
-    daily: [[0, 50], [D, -110], [3 * D, 200]],
+    daily: [
+      [0, 50],
+      [D, -110],
+      [3 * D, 200],
+    ],
     trades,
     params: { cost_bps: 10 },
   })
   assert.equal(a.capital, 2000, 'A (1000) and B (1000) were open at once')
   assert.equal(a.capitalBasis, 'peak exposure')
-  assert.deepEqual(a.nets.map((x) => +x.toFixed(2)), [97.9, -52.05, -112.09, 197.8])
+  assert.deepEqual(
+    a.nets.map((x) => +x.toFixed(2)),
+    [97.9, -52.05, -112.09, 197.8],
+  )
   assert.deepEqual([a.winStreak, a.lossStreak], [1, 2])
-  assert.deepEqual(a.bySymbol.map((s) => [s.symbol, s.trades]), [['A', 3], ['B', 1]], 'best symbol first')
-  assert.deepEqual(a.byHour.map((b) => [b.label, b.trades]), [['10:00', 3], ['14:00', 1]])
-  assert.equal(+a.exposurePct.toFixed(4), +((100 * (2 * 3600 + 3 * 3600 + 3600)) / (4 * D)).toFixed(4), 'overlapping trades counted once')
+  assert.deepEqual(
+    a.bySymbol.map((s) => [s.symbol, s.trades]),
+    [
+      ['A', 3],
+      ['B', 1],
+    ],
+    'best symbol first',
+  )
+  assert.deepEqual(
+    a.byHour.map((b) => [b.label, b.trades]),
+    [
+      ['10:00', 3],
+      ['14:00', 1],
+    ],
+  )
+  assert.equal(
+    +a.exposurePct.toFixed(4),
+    +((100 * (2 * 3600 + 3 * 3600 + 3600)) / (4 * D)).toFixed(4),
+    'overlapping trades counted once',
+  )
   assert.equal(a.largestLoss < -112 && a.largestWin > 197, true)
   const sized = runAnalytics({
     summary: { net: 100000, gross: 1, costs: 0, max_dd: 0, from: 0, to: 365.25 * D },
@@ -663,33 +729,102 @@ assert.equal(
     ...wf,
     id: `wf-x-${symbol}`,
     symbol,
-    oos: { ...wf.oos, daily: tuned, equity: [[tuned[0][0], 0], [tuned.at(-1)[0], 1]], trades: [[symbol, D, 2 * D, 1, 10, 11, 1]] },
-    baseline: { ...wf.baseline, daily: fixed, equity: [[fixed[0][0], 0], [fixed.at(-1)[0], 1]], trades: [[symbol, D, 2 * D, -1, 10, 11, -1]] },
+    oos: {
+      ...wf.oos,
+      daily: tuned,
+      equity: [
+        [tuned[0][0], 0],
+        [tuned.at(-1)[0], 1],
+      ],
+      trades: [[symbol, D, 2 * D, 1, 10, 11, 1]],
+    },
+    baseline: {
+      ...wf.baseline,
+      daily: fixed,
+      equity: [
+        [fixed[0][0], 0],
+        [fixed.at(-1)[0], 1],
+      ],
+      trades: [[symbol, D, 2 * D, -1, 10, 11, -1]],
+    },
   })
-  const a = rep('AAA', [[D, 5], [2 * D, -1]], [[D, 1]])
+  const a = rep(
+    'AAA',
+    [
+      [D, 5],
+      [2 * D, -1],
+    ],
+    [[D, 1]],
+  )
   const b = rep('BBB', [[2 * D, 3]], [[3 * D, 2]])
   const rowOf = (r) => ({ ...r, oos: r.oos.summary, baseline: r.baseline.summary })
   const sheets = autotuneRunSheets([rowOf(a), rowOf(b)], [a, b])
   const names = sheets.map((s) => s.sheet)
-  for (const n of ['Stocks', 'Walk-forward', 'Windows', 'Tuned trades', 'Metrics', 'Fixed trades', 'Daily', 'Book', 'Monthly', 'Drawdowns'])
+  for (const n of [
+    'Stocks',
+    'Walk-forward',
+    'Windows',
+    'Tuned trades',
+    'Metrics',
+    'Fixed trades',
+    'Daily',
+    'Book',
+    'Monthly',
+    'Drawdowns',
+  ])
     assert.ok(names.includes(n), `has ${n}`)
   const get = (n) => sheets.find((s) => s.sheet === n)
-  assert.deepEqual(get('Windows').rows.map((r) => r[0]), ['AAA', 'AAA', 'BBB', 'BBB'], 'per-report sheets merged, Symbol first')
+  assert.deepEqual(
+    get('Windows').rows.map((r) => r[0]),
+    ['AAA', 'AAA', 'BBB', 'BBB'],
+    'per-report sheets merged, Symbol first',
+  )
   assert.equal(get('Windows').headers[0], 'Symbol')
   assert.equal(get('Metrics').rows.length, 4, 'a row per stock and side')
-  assert.deepEqual(get('Fixed trades').rows.map((r) => [r[0], r[1]]), [['AAA', 'Short'], ['BBB', 'Short']])
-  assert.deepEqual(get('Book').rows.map((r) => r.slice(1)), [[5, 1], [7, 1], [7, 3]], 'union of days, both sides cumulative')
-  assert.deepEqual(get('Daily').rows.filter((r) => r[0] === 'BBB').map((r) => r.slice(2)), [[3, 0], [0, 2]])
-  for (const s of sheets) assert.ok(s.rows.every((r) => r.length === s.headers.length), `${s.sheet}: every row matches its headers`)
+  assert.deepEqual(
+    get('Fixed trades').rows.map((r) => [r[0], r[1]]),
+    [
+      ['AAA', 'Short'],
+      ['BBB', 'Short'],
+    ],
+  )
+  assert.deepEqual(
+    get('Book').rows.map((r) => r.slice(1)),
+    [
+      [5, 1],
+      [7, 1],
+      [7, 3],
+    ],
+    'union of days, both sides cumulative',
+  )
+  assert.deepEqual(
+    get('Daily')
+      .rows.filter((r) => r[0] === 'BBB')
+      .map((r) => r.slice(2)),
+    [
+      [3, 0],
+      [0, 2],
+    ],
+  )
+  for (const s of sheets)
+    assert.ok(
+      s.rows.every((r) => r.length === s.headers.length),
+      `${s.sheet}: every row matches its headers`,
+    )
 }
 
 console.log('engine selfcheck passed')
 
 // strategy params: per-strategy order, unknowns last; a zero stop reads as off
-assert.deepEqual(
-  orderParams('ema_cross', ['trail_atr', 'zeta', 'fast', 'qty', 'alpha', 'slow', 'rsi_lo']),
-  ['fast', 'slow', 'rsi_lo', 'trail_atr', 'qty', 'alpha', 'zeta'],
-)
+assert.deepEqual(orderParams('ema_cross', ['trail_atr', 'zeta', 'fast', 'qty', 'alpha', 'slow', 'rsi_lo']), [
+  'fast',
+  'slow',
+  'rsi_lo',
+  'trail_atr',
+  'qty',
+  'alpha',
+  'zeta',
+])
 assert.deepEqual(orderParams('nope', ['b', 'a']), ['a', 'b'])
 assert.equal(paramLabel('ema_cross', 'atr_stop', '0'), 'atr_stop · off')
 assert.equal(paramLabel('ema_cross', 'atr_stop', '0,1,2'), 'atr_stop')
@@ -698,8 +833,33 @@ assert.equal(paramLabel('kalman_pair', 'risk', '0'), 'risk')
 assert.equal(paramLabel('zscore_mr', 'risk', '0'), 'risk · off')
 // every strategy the engine ships has help for each of its params (hft src/strategies/*.hpp defaults)
 const SHIPPED = {
-  ema_cross: ['atr_stop', 'fast', 'qty', 'reentry', 'rsi_hi', 'rsi_len', 'rsi_lo', 'slow', 'stop_pct', 'trail_atr'],
+  ema_cross: [
+    'atr_stop',
+    'fast',
+    'qty',
+    'reentry',
+    'rsi_hi',
+    'rsi_len',
+    'rsi_lo',
+    'slow',
+    'stop_pct',
+    'trail_atr',
+  ],
   kalman_pair: ['delta', 'entry_z', 'exit_z', 'flip', 'qty', 've'],
+  pullback_long: [
+    'atr_stop',
+    'fast',
+    'last_entry',
+    'max_open',
+    'per_day',
+    'qty',
+    'risk_rs',
+    'rsi_len',
+    'rsi_lo',
+    'slow',
+    'target_r',
+    'touch_pct',
+  ],
   zscore_mr: ['entry_z', 'exit_z', 'lookback', 'max_hl', 'min_r2', 'qty', 'risk', 'stop_z'],
 }
 for (const [strategy, keys] of Object.entries(SHIPPED))

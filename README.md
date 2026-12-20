@@ -22,8 +22,11 @@ A local React and FastAPI app backed by Postgres with pgvector and a local LLM.
 - **Data:** it scrapes NSE market data, news and filings, analyses them, and only alerts you when something actually happened.
 - **Analysis:** stock pages with 30+ indicators; sentiment analysis.
 - **Research:** a chat agent with tool calling and visible guard rails; watchlist events.
-- **Practice and testing:** backtesting, Bar Replay from 1 minute to 1 month, paper trading, and a C++ algo engine.
+- **Practice and testing:** backtesting, Bar Replay from 1 minute to 1 month, paper trading, and a C++ algo engine whose run page sums a run up as an overview, scorecard, grades, checklist or radar ([docs/engine.md](docs/engine.md)). Trade and position charts outside Bar Replay are slim: arrows and entry→exit lines on records, a template's indicators on open positions, each switchable from one ▦ menu ([docs/WEB.md](docs/WEB.md)).
+- **Autopilot:** a screener.in screen, or any of your watchlists plus hand-picked stocks, picks each day's stocks before the open, an engine strategy trades them (backtest, paper or live), and an evening summary reaches Telegram. Its Tune tab tests many parameter values on past days - [docs/autopilot.md](docs/autopilot.md).
 - **Tracking:** broker-synced holdings, a trade journal with Monte Carlo simulation, and net worth with goals.
+- **Navigation:** a sidebar ordered by the trading day (default; collapses to a slim rail; click its empty space to peek the full rail open), or an icon rail or a radial menu (Settings › Appearance).
+- **Themes:** 40 colour themes (34 dark, including 5 easy on the eyes; 6 light), the same set as the Android app, each editable in the theme customizer.
 
 | | |
 |---|---|
@@ -49,7 +52,9 @@ A WebView app that reads public market feeds straight from the phone. It has no 
 - **Freedom days, a wish freezer and what-if sliders:** how long you could live without a salary, a 7-day wait before buying, and how saving more moves a goal's date.
 - **Games:** 100 envelopes, a loan boss fight, a crash drill, guess your week and a payday split.
 - **Eye-openers and rewards:** a price in work hours, what a daily habit becomes, an inflation race, net worth badges and your year in money.
+- **Money check-up:** a health score, insurance check, portfolio X-ray, tax planner, target mix, retirement income, a tax check before you sell, and help with big decisions.
 - **Money calendar, subscriptions and a family file:** reminders before every bill and renewal, what subscriptions really cost, and a locked PDF for your family.
+- **Money habits:** net worth for your age, the behaviour gap (what your timing cost), spend triggers, a joy check a month after a purchase, streaks that forgive one missed month, a daily 2-minute task, identity votes, fresh-start nudges and small celebrations.
 - **Check-ins:** goal milestones and deadlines, savings streaks, spending, inflation, monthly net worth, a weekly recap, and the March tax check.
 - **Privacy:** an app lock, encrypted backups, hide-amounts switches, and a "What leaves this phone" screen.
 

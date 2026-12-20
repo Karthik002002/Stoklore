@@ -6,7 +6,15 @@ import { useMemo, useState } from 'react'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import type { UTCTimestamp } from 'lightweight-charts'
-import { ArrowLeftIcon, CopyIcon, PencilIcon, PlayIcon, PrinterIcon, Trash2Icon } from 'lucide-react'
+import {
+  ArrowLeftIcon,
+  CopyIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PlayIcon,
+  PrinterIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import SeriesChart from '@/components/charts/SeriesChart'
 import { seriesColor } from '@/components/charts/colors'
@@ -14,6 +22,10 @@ import type { Dataset } from '@/components/charts/colors'
 import {
   Badge,
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Input,
   Select,
   SelectContent,
@@ -28,9 +40,12 @@ import {
   TableHeader,
   TableRow,
   Textarea,
+  buttonVariants,
 } from '@/design-system'
+import { SummaryText, shortDay } from '@/autopilot/parts'
 import { excursions, histogram, istTime, pinnedRange, runAnalytics, runSheets, tradeCost } from '@/lib/engine'
 import type { RunAnalytics, RunBucket, RunTrade } from '@/lib/engine'
+import { breakdown } from '@/lib/tradeInsights'
 import { fmt, formatDateTime, inr } from '@/lib/format'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { cn } from '@/lib/utils'
@@ -53,6 +68,8 @@ import {
   pnlClass,
   runName,
 } from './engineUi'
+import { MIN_TRADES, RunSummary } from './EngineRunSummary'
+import { WorthCard } from './RunInsights'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const PAGE = 100
@@ -74,7 +91,9 @@ function rerunRequest(run: EngineRun): EngineBacktestRequest {
     symbols: run.symbols,
     interval: run.interval,
     params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, [v]])),
-    cost_bps: cost_bps ?? base?.cost_bps ?? 3,
+    // charged at Dhan's rates, the param is only what they worked out to
+    cost_bps: base?.slippage_bps == null ? (cost_bps ?? base?.cost_bps ?? 3) : base.cost_bps,
+    slippage_bps: base?.slippage_bps,
     sizing:
       run.sizing ??
       (sizing ? { mode: sizing === 2 ? 'all_in' : 'scale', capital } : { mode: 'fixed', capital: 100000 }),
@@ -206,8 +225,10 @@ export function BucketBars({ title, rows }: { title: string; rows: RunBucket[] }
       <p className="mb-1 text-xs text-muted-foreground">{title}</p>
       <div className="space-y-1">
         {rows.map((r) => (
-          <div key={r.key} className="grid grid-cols-[3.5rem_1fr_5.5rem_3rem] items-center gap-2 text-xs">
-            <span className="text-muted-foreground">{r.label}</span>
+          <div key={r.key} className="grid grid-cols-[5.5rem_1fr_5rem_2.5rem] items-center gap-2 text-xs">
+            <span className="truncate text-muted-foreground" title={`${r.label}, ${r.trades} trades`}>
+              {r.label}
+            </span>
             <div className="flex h-3 items-center">
               <div
                 className={cn('h-full rounded-sm', r.net >= 0 ? 'bg-success' : 'bg-destructive')}
@@ -587,7 +608,10 @@ export default function EngineRunPage() {
     start: istTime(run.summary.from).slice(0, 10),
     end: istTime(run.summary.to).slice(0, 10),
   }
-  const barSymbols = run && run.symbols.length <= MAX_BAR_SYMBOLS ? run.symbols : []
+  // the simulator's made-up prices were never the market's: no real bars belong beside them
+  const simulated = runId.startsWith('sim-')
+  const madeUp = simulated && run?.simulator?.source !== 'past'
+  const barSymbols = run && !madeUp && run.symbols.length <= MAX_BAR_SYMBOLS ? run.symbols : []
   const barQueries = useQueries({
     queries: barSymbols.map((sym) => ({
       queryKey: ['intradayBars', sym, run!.interval, period!.start, period!.end],
@@ -628,14 +652,42 @@ export default function EngineRunPage() {
     onError: (e) => toast.error(e.message),
   })
 
+  // One back arrow only: an Autopilot run goes back to its day, and Algo engine becomes a plain link
+  // beside it. Any other run goes back to Algo engine.
+  const ap = run?.autopilot
+  const navButton = cn(
+    buttonVariants({ size: 'sm', variant: 'ghost' }),
+    'transition-[color,background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] motion-reduce:transition-colors motion-reduce:active:scale-100',
+  )
   const back = (
-    <Link
-      to="/engine"
-      search={{ tab: 'backtest', run: runId }}
-      className="no-print inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-    >
-      <ArrowLeftIcon className="size-4" /> Algo engine
-    </Link>
+    <nav aria-label="Back" className="no-print -ml-2 flex min-w-0 items-center gap-1">
+      {ap && (
+        <>
+          <Link
+            to="/autopilot/$autopilotId"
+            params={{ autopilotId: String(ap.id) }}
+            search={{ tab: 'today', day: ap.day }}
+            className={cn(navButton, 'min-w-0 shrink')}
+            title={`Back to ${ap.name} on Autopilot`}
+          >
+            <ArrowLeftIcon />
+            <span className="truncate text-foreground">{ap.name}</span>
+            <span className="shrink-0 tabular-nums">{shortDay(ap.day)}</span>
+          </Link>
+          <span aria-hidden className="h-3.5 w-px shrink-0 bg-border" />
+        </>
+      )}
+      {simulated ? (
+        <Link to="/simulator" className={navButton}>
+          <ArrowLeftIcon /> Simulator
+        </Link>
+      ) : (
+        <Link to="/engine" search={{ tab: 'backtest', run: runId }} className={navButton}>
+          {!ap && <ArrowLeftIcon />}
+          Algo engine
+        </Link>
+      )}
+    </nav>
   )
   if (error)
     return (
@@ -647,7 +699,8 @@ export default function EngineRunPage() {
   if (!run || !a)
     return (
       <div className="space-y-4">
-        {back}
+        {/* holds the back row's height: which link goes first isn't known until the run loads */}
+        <div className="h-6" />
         <Spinner className="size-4" />
       </div>
     )
@@ -667,16 +720,27 @@ export default function EngineRunPage() {
         {back}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h1 className="text-lg font-medium">{runName(run)}</h1>
+            <h1 className="text-lg font-semibold">
+              {run.source === 'backtest' ? (run.label ?? run.strategy) : runName(run)}
+            </h1>
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
               <Badge
                 variant={
                   run.source === 'live' ? 'destructive' : run.source === 'paper' ? 'secondary' : 'outline'
                 }
               >
-                {run.source}
+                {simulated ? (madeUp ? 'made-up prices' : 'past prices, simulated') : run.source}
               </Badge>
               {run.halted && <Badge variant="destructive">halted</Badge>}
+              {s.trades < MIN_TRADES && (
+                <Badge
+                  variant="outline"
+                  className="border-warning/40 text-warning"
+                  title={`Under ${MIN_TRADES} trades - ratios are mostly luck`}
+                >
+                  small sample
+                </Badge>
+              )}
               {sized && (
                 <Badge>
                   {run.sizing!.mode === 'all_in' ? 'All-in' : 'Scale qty'} · {inr(run.sizing!.capital)}
@@ -688,11 +752,26 @@ export default function EngineRunPage() {
                 </Link>
               )}
               <span>
-                {run.strategy} · {run.interval} · {run.symbols.join(', ')} ·{' '}
-                {Object.entries(run.params)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(' ')}
+                <span className="font-medium text-foreground">{run.strategy}</span> · {run.interval} ·{' '}
+                {run.symbols.join(' · ')}
               </span>
+            </div>
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {Object.entries(run.params).map(([k, v]) => (
+                <span
+                  key={k}
+                  className={cn(
+                    'inline-flex h-5 items-center gap-1 rounded border border-border bg-card px-1.5 text-[11px] text-muted-foreground',
+                    run.varied?.includes(k) && 'border-primary/50',
+                  )}
+                  title={run.varied?.includes(k) ? 'varied in this sweep' : undefined}
+                >
+                  {k}
+                  <b className="font-medium tabular-nums text-foreground">
+                    {k === 'cost_bps' ? `${fmt(v, 2)} bps` : String(v)}
+                  </b>
+                </span>
+              ))}
             </div>
             <p className="text-xs text-muted-foreground">
               {istTime(s.from)} → {istTime(s.to)} IST · created {formatDateTime(run.created)}
@@ -711,7 +790,16 @@ export default function EngineRunPage() {
             </p>
           </div>
           <div className="no-print flex flex-wrap items-center gap-2">
-            {run.source === 'backtest' && (
+            {run.playground && (
+              <Button
+                size="sm"
+                variant="outline"
+                render={<Link to="/engine" search={{ tab: 'playground' }} />}
+              >
+                <PencilIcon /> Open the playground
+              </Button>
+            )}
+            {run.source === 'backtest' && !run.playground && (
               <>
                 <Button
                   size="sm"
@@ -737,18 +825,41 @@ export default function EngineRunPage() {
             <Button size="sm" variant="outline" onClick={() => window.print()}>
               <PrinterIcon /> PDF
             </Button>
-            <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>
-              <Trash2Icon /> Delete
-            </Button>
+            {!simulated && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={<Button size="icon-sm" variant="ghost" aria-label="More actions" />}
+                >
+                  <EllipsisIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    variant="destructive"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate()}
+                  >
+                    <Trash2Icon /> Delete run
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
       </div>
+
+      {ap?.summary && (
+        <Section title="Autopilot summary">
+          <SummaryText text={ap.summary} />
+        </Section>
+      )}
+
+      <WorthCard gross={s.gross} costs={s.costs} net={s.net} trades={s.trades} />
 
       <Section
         title="Performance"
         hint={`% figures on ${inr(a.capital)} - ${a.capitalBasis === 'compound' ? 'the Compound capital' : 'the most notional this run had open at once'}`}
       >
-        <MetricsGrid run={run} a={a} />
+        <RunSummary run={run} a={a} all={<MetricsGrid run={run} a={a} />} />
       </Section>
 
       <Section title="Equity, drawdown and consistency">
@@ -871,13 +982,23 @@ export default function EngineRunPage() {
           </div>
         </div>
         <div className="mt-4">
-          <ExecutionsChart run={run} focus={focus} />
+          {madeUp ? (
+            <p className="text-xs text-muted-foreground">
+              No chart: these prices were made up for the run and aren't kept.
+            </p>
+          ) : (
+            <ExecutionsChart run={run} focus={focus} />
+          )}
         </div>
       </Section>
 
       <Section title="When it makes its money" hint="net by entry time · % = win rate">
-        <div className="grid gap-6 md:grid-cols-3">
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {run.interval !== '1D' && <BucketBars title="Hour of day (IST)" rows={a.byHour} />}
+          <BucketBars
+            title="Exit reason, from the exit time and result"
+            rows={breakdown(a.trades, a.nets, 'target_r' in run.params).exit}
+          />
           <BucketBars title="Weekday" rows={a.byWeekday} />
           <BucketBars title="Month" rows={a.byMonth} />
         </div>
@@ -886,11 +1007,13 @@ export default function EngineRunPage() {
       <Section
         title="Trades"
         hint={
-          barSymbols.length < run.symbols.length
-            ? `MAE/MFE are shown for runs of up to ${MAX_BAR_SYMBOLS} symbols`
-            : barsReady < barSymbols.length
-              ? `loading bars for MAE/MFE (${barsReady}/${barSymbols.length})`
-              : 'MAE / MFE = worst / best open P&L while held'
+          madeUp
+            ? 'on made-up prices'
+            : barSymbols.length < run.symbols.length
+              ? `MAE/MFE are shown for runs of up to ${MAX_BAR_SYMBOLS} symbols`
+              : barsReady < barSymbols.length
+                ? `loading bars for MAE/MFE (${barsReady}/${barSymbols.length})`
+                : 'MAE / MFE = worst / best open P&L while held'
         }
       >
         <div className="space-y-4">
@@ -907,7 +1030,7 @@ export default function EngineRunPage() {
             <Stat label="Net P&L" value={inr(s.net)} className={pnlClass(s.net)} />
             <Stat label="Cost drag" value={pct(a.costDragPct)} />
             <Stat label="Cost / trade" value={inr(s.trades ? s.costs / s.trades : 0)} />
-            <Stat label="Cost (bps/side)" value={fmt(run.params.cost_bps ?? 3, 1)} />
+            <Stat label="Cost (bps/side)" value={fmt(run.params.cost_bps ?? 3, 2)} />
             {sized && (
               <>
                 <Stat label="Starting capital" value={inr(run.sizing!.capital)} />
@@ -1035,14 +1158,18 @@ export default function EngineRunPage() {
             </pre>
           </details>
         </Section>
-        <Section title="Notes & tags" hint="saved inside the run's own file">
-          <Notes key={run.id} run={run} />
-        </Section>
+        {!simulated && (
+          <Section title="Notes & tags" hint="saved inside the run's own file">
+            <Notes key={run.id} run={run} />
+          </Section>
+        )}
       </div>
 
-      <Section title="Compare with another run">
-        <Compare run={run} />
-      </Section>
+      {!simulated && (
+        <Section title="Compare with another run">
+          <Compare run={run} />
+        </Section>
+      )}
     </div>
   )
 }

@@ -3,6 +3,17 @@
 `release.sh` uses the section for the version being released as the GitHub release notes.
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
+## 3.7
+- **Money check-up** (Wealth → Goals → More): a score out of 100 and one thing to fix this month.
+- **Insurance check:** your life and health cover against your loans and expenses.
+- **Lent and borrowed:** who owes whom, with a reminder. It counts in net worth only if you choose.
+- **Portfolio X-ray:** funds holding the same stocks, yearly fund fees in rupees, and too much in one stock.
+- **Tax planner:** old or new regime, what's left under 80C, and advance tax amounts.
+- **Big decisions:** rent or buy, new or used car, prepay the loan or invest, with your own numbers.
+- **11 new themes.**
+- **About, redesigned**, with a link to request a feature.
+- **Settings, redesigned:** a short list showing what everything is set to, with a page for each topic and proper switches.
+
 ## 3.6
 - **Search everything:** the magnifier is on every screen and finds stocks, mutual funds, your holdings, goals and net worth items, and any screen, setting or action in the app.
 - **Mutual fund pages:** NAV, chart, returns, the fund's other plans and what you hold, with a button to add it to your holdings, ☆ to add it to your watchlists, and research links.

@@ -10,6 +10,7 @@ enum Http {
         "economictimes.indiatimes.com",
         "www.screener.in",
         "portal.amfiindia.com", "api.mfapi.in",
+        "www.amfiindia.com", "staticassets.zerodha.com",
         "api.dhan.co",
     ]
 

@@ -6,6 +6,7 @@ import type { Dataset } from './colors'
 import { axisTime } from './colors'
 import { fmt } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { ascending } from '@/lib/chartData'
 
 // One line per dataset on the app's own chart library (lightweight-charts, as on the journal and
 // paper pages). Shared by a workflow's Data tab and by dashboard panels, so a line reads the same
@@ -67,7 +68,7 @@ export default function SeriesChart({
         lastValueVisible: false,
         crosshairMarkerRadius: 3,
       })
-      series.setData(d.points)
+      series.setData(ascending(d.points))
       map.set(d.key, series)
     }
     seriesRef.current = map

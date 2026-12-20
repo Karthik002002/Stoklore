@@ -17,7 +17,10 @@ export const chartClock = (iso: string) => Math.floor(new Date(iso).getTime() / 
  *  stamps daily bars come with (00:00 of the day on the chart clock, or IST midnight as a plain
  *  instant, a few hours earlier). Bars keyed by "YYYY-MM-DD" match on the calendar day.
  *  Null when the fill is before the first bar on screen. */
-export function barOfFill<T extends { time: number | string }>(bars: T[], iso: string | null | undefined): T | null {
+export function barOfFill<T extends { time: number | string }>(
+  bars: T[],
+  iso: string | null | undefined,
+): T | null {
   if (!iso || !bars.length) return null
   if (typeof bars[0].time === 'string') {
     // the IST calendar day of the fill

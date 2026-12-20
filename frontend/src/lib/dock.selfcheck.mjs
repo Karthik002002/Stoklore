@@ -18,9 +18,17 @@ for (const x of [40, 300, 420, 470, 520, 555]) {
   assert.ok(Math.abs(widths.reduce((a, b) => a + b, 0) - W) < 1e-6, 'fills the strip exactly')
   // the most-swollen segment is the one under the pointer, and it sits where the pointer is
   const top = swell.indexOf(Math.max(...swell))
-  assert.ok(Math.abs(top - focus) <= 1, `swell peaks under the pointer at x=${x} (top ${top}, focus ${focus})`)
+  assert.ok(
+    Math.abs(top - focus) <= 1,
+    `swell peaks under the pointer at x=${x} (top ${top}, focus ${focus})`,
+  )
   assert.ok(Math.abs(centreOf(widths, focus) - x) <= widths[focus] / 2 + 1e-6, `focus contains x=${x}`)
   // a sliver under the pointer is now big enough to hit
-  assert.ok(widths[focus] >= 18 || weights[focus] / weights.reduce((a, b) => a + b, 0) * W > 18, `wide enough at x=${x}`)
+  assert.ok(
+    widths[focus] >= 18 || (weights[focus] / weights.reduce((a, b) => a + b, 0)) * W > 18,
+    `wide enough at x=${x}`,
+  )
 }
-console.log('ok - dock: swell centred under the pointer in the magnified layout, fills the strip, slivers grow')
+console.log(
+  'ok - dock: swell centred under the pointer in the magnified layout, fills the strip, slivers grow',
+)

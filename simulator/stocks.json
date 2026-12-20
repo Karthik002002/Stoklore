@@ -1,0 +1,17 @@
+[
+  {"symbol": "RELIANCE", "id": "2885", "size": "large", "sector": "energy"},
+  {"symbol": "HDFCBANK", "id": "1333", "size": "large", "sector": "financial"},
+  {"symbol": "INFY", "id": "1594", "size": "large", "sector": "it"},
+  {"symbol": "SUNPHARMA", "id": "3351", "size": "large", "sector": "pharma"},
+  {"symbol": "MARUTI", "id": "10999", "size": "large", "sector": "auto"},
+  {"symbol": "PERSISTENT", "id": "18365", "size": "mid", "sector": "it"},
+  {"symbol": "LUPIN", "id": "10440", "size": "mid", "sector": "pharma"},
+  {"symbol": "FEDERALBNK", "id": "1023", "size": "mid", "sector": "financial"},
+  {"symbol": "RADICO", "id": "10990", "size": "mid", "sector": "consumer"},
+  {"symbol": "KEI", "id": "13310", "size": "mid", "sector": "engineering"},
+  {"symbol": "CDSL", "id": "21174", "size": "small", "sector": "financial"},
+  {"symbol": "KEC", "id": "13260", "size": "small", "sector": "engineering"},
+  {"symbol": "CYIENT", "id": "5748", "size": "small", "sector": "it"},
+  {"symbol": "GRANULES", "id": "11872", "size": "small", "sector": "pharma"},
+  {"symbol": "BALRAMCHIN", "id": "341", "size": "small", "sector": "consumer"}
+]

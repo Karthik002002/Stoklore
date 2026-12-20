@@ -85,7 +85,11 @@ const BUILT_IN: { name: string; f: Partial<Filters> }[] = [
 const PRESETS_KEY = 'microcaps.presets'
 const readPresets = (): { name: string; f: Filters }[] => {
   try {
-    return JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]')
+    const v = JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]')
+    // filters added since a preset was saved start empty
+    return Array.isArray(v)
+      ? v.filter((p) => p?.name && p.f).map((p) => ({ ...p, f: { ...EMPTY, ...p.f } }))
+      : []
   } catch {
     return []
   }

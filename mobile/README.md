@@ -158,6 +158,15 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
     check-in then says what you guessed and what it was.
   - **Payday split** (`split`): drag or tap your salary into jars (bills, each goal, savings, fun). The payday reminder lists it.
 
+  **Money check-up** (`assets/money.js`, `#/money`, from Goals → More; the sums are in `lib.js`):
+  - **Score** (`healthScore`): emergency fund, loans, insurance, savings rate and spread, 20 each. Parts it can't know are left out.
+  - **Insurance check** (`coverCheck`): life cover against loans plus 10 years of spending, health against ₹10 lakh.
+  - **Lent and borrowed** (`lent`): one that counts in net worth becomes an item there (`lent:<id>`), kept in step by `cleanPortfolio`.
+  - **Portfolio X-ray** (`xray`): fund holdings by ISIN from `staticassets.zerodha.com`; fees from AMFI's alphabetical list, found by
+    halving its pages (`findFee`) so no fund name is sent. A fee can also be typed in (`fees`).
+  - **Tax planner** (`taxPlan`): FY 2026-27 slabs (`REGIMES`: update each Budget), this year's share gains, 80C found by itself (`auto80c`).
+  - **Big decisions** (`prepayOrInvest`, `rentOrBuy`, `newOrUsed`), starting from your own loans, goals and expected returns.
+
   **Money calendar** (`assets/life.js`, `#/life/calendar`, from Goals → More): dates you add (`dates`: card bills, insurance,
   EMIs, anything), FD maturities, policy renewals, subscriptions and, if switched on, advance tax (`calendarItems`). One missed
   stays until it's marked done, unless it's paid automatically (`nextDue`). On each save the page writes the next 13 months
@@ -218,7 +227,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   - **Outputs:** FI is judged on spendable money; `sipFor` bisects the SIP that reaches a target. The plan is saved in
     `portfolio.json` `plan` (`cleanPlan`).
   - `check.mjs` hand-checks each rule, including the lognormal median against theory.
-  **Privacy** (Settings → Privacy & widgets): **What leaves this phone** renders `NETWORK` in `lib.js` (host, purpose,
+  **Privacy** (Settings → Privacy): **What leaves this phone** renders `NETWORK` in `lib.js` (host, purpose,
   what the request carries, and how: fetched / loaded by the web view / only on a tap) plus `NEVER_SENT`. `check.mjs`
   asserts that its fetched hosts equal `Http.HOSTS`, from which the unused `dhan.co` was dropped. **Network activity**
   reads `netlog.tsv` (via `Native.netLog`). `Http.note` logs host, time, status and source for every request:
@@ -267,8 +276,7 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   exchange price. **Sector map charts**: Tiles, Heatmap, Bars (diverging), Bubbles (move vs breadth, sized
   by market cap) and Breadth (advancing / unchanged / declining), switchable and remembered; tapping any
   of them opens the sector.
-  Settings → About carries the author's signature card: Karthik · Stoklore, with links to the GitHub repo
-  (github.com/Karthik002002/Stoklore); no other personal details.
+  Settings → About: the logo, version, updates, privacy and links to the GitHub repo (source, feature requests, problems); no personal details.
   v3.1–3.2: the **Heatmap** is now TradingView-style — the 450 largest stocks as a squarified treemap (area
   = market cap, colour = the day's move) inside their sectors' blocks, with the sort and a size switch
   (market cap / equal); the old equal grid is **Grid**. Tapping a sector on any chart (on the heatmap, its header or any stock in it) opens it **full
@@ -311,10 +319,11 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
   recordings, annual reports, credit ratings, each opening in the browser; **About** — the company's
   description and key points. One fetch per stock, cached 6 hours (⟳ re-reads it).
 - **Index** (`#/index/<code>`) — the four card indices: quote, the same chart, day stats, returns 1W–5Y.
-- **Settings** (last tab; jump chips for each section):
+- **Settings** (last tab, `assets/settings.js`): a short hub showing what each topic is set to, and a page per topic
+  (`#/settings/<page>`), with a switch for anything that is on or off:
   - **Appearance** — templates: the web app's Terminal Dark / Terminal Light / Midnight / Amber
     Terminal, plus Monochrome Black, Monochrome White, Ocean (blue up / orange down, colour-blind safe),
-    Dusk and Paper. **Custom**: edit any of the 12 colours (hex, the colour picker, or a quick swatch);
+    Dusk, Paper and 11 more (Nordic, Forest, Rosé, Ember, Neon, Graphite, Navy & Gold, Mint, Sky, Blossom, Solar Sand). **Custom**: edit any of the 12 colours (hex, the colour picker, or a quick swatch);
     the first edit starts a custom theme from the template in use. Up/down colours drive every chart,
     heat tile, breadth bar and price change; the status and navigation bars follow the theme.
   - **Fonts** — separate fonts for body text & numbers and for headings & big numbers: system mono /
@@ -324,14 +333,14 @@ straight from the phone — no login, no Stoklore backend, works anywhere there 
     type a family name; the app checks it exists on Google Fonts before using it and keeps it in the
     list. Loaded from `fonts.googleapis.com` on demand and cached; offline falls back to a system font
     of the same kind. Charts use the body font. **Text size** 90–120% (WebView text zoom).
-  - **Chart** — default type and range. **Feed** — the filter, clear it, show today's seen cards again,
+  - **Charts & refresh** — default chart type and range, and auto-refresh. **Feed** — the filter, clear it, show today's seen cards again,
     filter templates (use / remove). **Data & backup** — export / restore a backup, **auto-backup to a folder** you pick (survives an
-    uninstall; a reinstall offers to restore from it), **auto-refresh** (also on
+    uninstall; a reinstall offers to restore from it), importing and deleting holdings. **Auto-refresh** (also on
     every top bar: ⟳ reloads now, the label next to it — e.g. `5m` — opens the picker; struck through
     while a short beat waits for the market to open)
     (Off, 15s, 30s, 1m, 5m — the default — or 15m; 15s–1m run only while NSE is open, and nothing
     reloads behind an open card or in the background; charts and headlines stay on screen while they
-    reload), clear recent searches, reload all data. **About** — version and data sources.
+    reload). **Widgets** — what each one shows. **About** — version, updates, source code and data sources.
 
 **Not on the phone:** the journal, watchlists and anything else behind Stoklore's login; earnings, events,
 news, leaders, microcaps, scans and shareholding (they need Stoklore's own server or NSE/BSE's feeds,

@@ -46,9 +46,17 @@ HF_GLOB = "hf://datasets/xxparthparekhxx/indian-stock-market-minute-data/minute/
 # on the same price basis as the minutes. It is what 1D bars use before the minutes begin.
 HF_DAY = "hf://datasets/xxparthparekhxx/indian-stock-market-minute-data/day/*.parquet"
 
-# A remote extract takes seconds, and DuckDB draws a progress bar for anything that slow - thousands
-# of lines of it in the server log. Off for the module's default connection.
-duckdb.execute("SET enable_progress_bar = false")
+
+def _query(sql, params=None):
+    """Runs one statement on its own cursor. Never `duckdb.execute`: that is one connection shared by
+    every request thread, and a second query replaces the first one's unread result - a stock then
+    came back empty, failed, or with another stock's candles."""
+    con = duckdb.cursor()
+    # a remote extract takes seconds, and DuckDB draws a progress bar for anything that slow -
+    # thousands of lines of it in the server log (the setting is per cursor)
+    con.execute("SET enable_progress_bar = false")
+    return con.execute(sql, params)
+
 
 CACHE_DIR = Path(os.environ.get("MINUTE_DATA_DIR", "local_data/minute"))
 
@@ -140,6 +148,11 @@ def _dataset_day_path(symbol):
     return CACHE_DIR / f"{symbol.upper()}.dataset-day.parquet"
 
 
+def _gap_path(symbol):
+    """5m bars for days the 1m feeds never had (see refetch). Read by every interval but 1m."""
+    return CACHE_DIR / f"{symbol.upper()}.gap5m.parquet"
+
+
 def is_cached(symbol):
     return _cache_path(symbol).exists()
 
@@ -154,7 +167,7 @@ def _extract(symbol):
     path = _cache_path(symbol)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".partial")
-    duckdb.execute(
+    _query(
         f"""
         COPY (
             SELECT (timestamp AT TIME ZONE 'Asia/Kolkata') AS ts, open, high, low, close, volume
@@ -178,7 +191,7 @@ def _extract_day(symbol):
     path = _dataset_day_path(symbol)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".partial")
-    duckdb.execute(
+    _query(
         f"""
         COPY (
             SELECT (timestamp AT TIME ZONE 'Asia/Kolkata')::DATE AS date, open::DOUBLE AS open,
@@ -281,7 +294,7 @@ def _read_daily(symbol, path=None):
         return []
     # one bar a date: the dataset's daily split repeats 2015-12-31 (same row in two year shards),
     # and a repeated time breaks every chart that draws it
-    rows = duckdb.execute(
+    rows = _query(
         f"""SELECT DISTINCT ON (date) strftime(date, '%Y-%m-%d'), open, high, low, close, volume
             FROM read_parquet('{path}') ORDER BY date"""
     ).fetchall()
@@ -423,7 +436,7 @@ def _full_days(symbol, path):
 
 
 def _cache_files(symbol):
-    return [_cache_path(symbol), _daily_path(symbol), _dataset_day_path(symbol)]
+    return [_cache_path(symbol), _daily_path(symbol), _dataset_day_path(symbol), _gap_path(symbol)]
 
 
 def sweep_expired():
@@ -472,11 +485,96 @@ def missing_sessions(symbol, days, start=None, end=None):
     return (len(gone), gone[0], gone[-1]) if gone else (0, None, None)
 
 
+def _days(path):
+    """The dates a parquet of bars covers."""
+    if not path.exists():
+        return set()
+    return {d for (d,) in _query(f"SELECT DISTINCT strftime(ts, '%Y-%m-%d') FROM read_parquet('{path}')").fetchall()}
+
+
+def expected_days(daily, have, trading, today, start=None, end=None, newest=None):
+    """The sessions a stock should have bars for: every day of its official daily record, plus the
+    trading days after the record ends (a record that stopped updating must not hide a hole), from
+    the dataset's first day on. `today` is the last finished session's date."""
+    known = {d for d in daily} | have
+    if not known:
+        return []
+    d = date_of(max(known))
+    while (d := d + timedelta(days=1)) <= today:
+        if trading(d):
+            known.add(d.isoformat())
+    lo, hi = max(start or "", DATASET_START), min(end or "9999", today.isoformat())
+    out = sorted(d for d in known if lo <= d <= hi)
+    return out[-newest:] if newest else out
+
+
+def date_of(iso):
+    return datetime.fromisoformat(iso).date()
+
+
+def _last_session_day():
+    """Today once the market has closed, else yesterday."""
+    now = datetime.now(IST)
+    return now.date() if (now.hour, now.minute) >= (15, 30) else now.date() - timedelta(days=1)
+
+
+def coverage(symbol, start, end, newest, trading):
+    """How many of the sessions asked for this stock really has bars for. Reads the cache only."""
+    symbol, path = symbol.upper(), _cache_path(symbol)
+    if not path.exists():
+        return {"symbol": symbol, "cached": False}
+    have = _days(path) | _days(_gap_path(symbol))
+    want = expected_days([b["date"] for b in _read_daily(symbol)], have, trading, _last_session_day(), start, end, newest)
+    gone = [d for d in want if d not in have]
+    return {"symbol": symbol, "cached": True, "have": len(want) - len(gone), "expected": len(want),
+            "missing": len(gone), "from": gone[0] if gone else None, "to": gone[-1] if gone else None}
+
+
+def refetch(symbol):
+    """Asks the feeds again for the days a stock lacks -> days filled. What the 1m feeds don't have
+    comes from Yahoo's 5m bars (its last 60 days), kept in their own file so 1m charts never show
+    them. A day is only taken when its close agrees with the official record (SEAM_MAX_DIFF)."""
+    symbol = symbol.upper()
+    with _extract_lock:
+        path, gap = _cache_path(symbol), _gap_path(symbol)
+        before = _days(path) | _days(gap)
+        if not path.exists():
+            _extract(symbol)
+        _top_up(symbol, path)
+        have = _days(path) | _days(gap)
+        official = {b["date"]: b["close"] for b in _read_daily(symbol)}
+        if set(official) - have:
+            by_day = {}
+            for r in _rows(scraper.get_intraday_bars(symbol, period="60d", interval="5m"), timezone.utc):
+                by_day.setdefault(r[0].date().isoformat(), []).append(r)
+            new = [r for d, rows in by_day.items() for r in rows if gap_day_ok(d, rows, have, official)]
+            if new:
+                old = _query(f"SELECT * FROM read_parquet('{gap}')").fetchall() if gap.exists() else []
+                con = duckdb.connect()
+                con.register("g", pandas.DataFrame(old + new, columns=["ts", "open", "high", "low", "close", "volume"]))
+                tmp = gap.with_suffix(".partial")
+                con.execute(f"""COPY (SELECT ts::TIMESTAMP AS ts, open::FLOAT AS open, high::FLOAT AS high, low::FLOAT AS low,
+                                             close::FLOAT AS close, volume::BIGINT AS volume FROM g ORDER BY ts)
+                                TO '{tmp}' (FORMAT parquet)""")
+                con.close()
+                tmp.replace(gap)
+        return len((_days(path) | _days(gap)) - before)
+
+
+def gap_day_ok(day, rows, have, official):
+    """Whether a day of 5m bars may fill a hole: the day is missing, nearly whole (75 bars in a
+    session) and on the same prices as the official daily record."""
+    close = official.get(day)
+    return bool(day not in have and len(rows) >= 70 and close and abs(rows[-1][4] / close - 1) <= SEAM_MAX_DIFF)
+
+
 def _top_up(symbol, path):
-    """Appends every 1m bar newer than the cache's last one. Touches the file either way, so a
+    """Adds every 1m bar newer than the cache's last one, and any day before it that the cache has
+    nothing for (a feed that was down, or only now has it). Touches the file either way, so a
     symbol neither feed has is asked once per TOPUP_EVERY, not on every request."""
-    last = duckdb.execute(f"SELECT max(ts) FROM read_parquet('{path}')").fetchone()[0]
-    rows = [r for r in _recent_rows(symbol) if last is None or r[0] > last]
+    last = _query(f"SELECT max(ts) FROM read_parquet('{path}')").fetchone()[0]
+    have = _days(path)
+    rows = [r for r in _recent_rows(symbol) if last is None or r[0] > last or r[0].date().isoformat() not in have]
     if rows:
         con = duckdb.connect()
         con.register("new_rows", pandas.DataFrame(rows, columns=["ts", "open", "high", "low", "close", "volume"]))
@@ -515,10 +613,16 @@ def range_bounds(mode="all", years=None, start=None, end=None, today=None):
     return None, None
 
 
-def _resample(path, interval, limit=MAX_BARS, start=None, end=None):
+def _resample(path, interval, limit=MAX_BARS, start=None, end=None, gap=None):
+    """`gap`: a parquet of 5m bars for days `path` has none of (see refetch)."""
+    source = f"read_parquet('{path}')"
+    if gap and gap.exists() and interval != "1m":
+        source = f"""(SELECT ts, open, high, low, close, volume FROM {source} UNION ALL
+                      SELECT ts, open, high, low, close, volume FROM read_parquet('{gap}')
+                      WHERE ts::DATE NOT IN (SELECT DISTINCT ts::DATE FROM {source}))"""
     # The LIMIT is on a DESC sort so it keeps the *newest* MAX_BARS buckets, then the outer query
     # flips them back to the oldest-first order every consumer expects.
-    rows = duckdb.execute(
+    rows = _query(
         f"""
         SELECT date, time, open, high, low, close, volume FROM (
             SELECT strftime(bucket, '%Y-%m-%d') AS date,
@@ -531,7 +635,7 @@ def _resample(path, interval, limit=MAX_BARS, start=None, end=None):
                        min(low)                 AS low,
                        last(close ORDER BY ts)  AS close,
                        sum(volume)              AS volume
-                FROM read_parquet('{path}')
+                FROM {source}
                 WHERE ($start IS NULL OR ts >= $start::TIMESTAMP)
                   AND ($end IS NULL OR ts < $end::TIMESTAMP + INTERVAL 1 DAY)
                 GROUP BY bucket
@@ -555,6 +659,17 @@ def _resample(path, interval, limit=MAX_BARS, start=None, end=None):
         }
         for date, time, o, h, l, c, v in rows
     ]
+
+
+def refresh(symbol):
+    """Tops a cached symbol up now, ignoring TOPUP_EVERY - for a caller that needs today's bars
+    right after the close (Autopilot's evening backtest), when the last top-up may be from 10:00.
+    An uncached symbol is left to get_minute_bars, whose first extract already reaches today."""
+    symbol = symbol.upper()
+    with _extract_lock:
+        path = _cache_path(symbol)
+        if path.exists():
+            _top_up(symbol, path)
 
 
 def get_minute_bars(symbol, interval, limit=MAX_BARS, start=None, end=None):
@@ -593,10 +708,10 @@ def get_minute_bars(symbol, interval, limit=MAX_BARS, start=None, end=None):
             source = "dataset + daily record" if patched else "dataset"  # daily split counts as dataset
             return {"bars": days[-limit:] if limit else days, "source": source, **adjusted}
 
-    bars = _resample(path, interval, limit, start, end)
+    bars = _resample(path, interval, limit, start, end, _gap_path(symbol))
     if bars:
         return {"bars": back_adjust(bars, events), "source": "dataset", **adjusted}
-    if duckdb.execute(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]:
+    if _query(f"SELECT count(*) FROM read_parquet('{path}')").fetchone()[0]:
         return {"bars": [], "source": "dataset"}  # the stock is covered, just not in this range
 
     # Empty cache entry = the dataset has no such symbol (delisted, an index it doesn't carry, a
@@ -703,13 +818,24 @@ if __name__ == "__main__":
 
     with tempfile.TemporaryDirectory() as tmp:
         dup = Path(tmp) / "dup.parquet"
-        duckdb.execute(
+        _query(
             f"""COPY (SELECT * FROM (VALUES (DATE '2015-12-31', 1.0, 2.0, 0.5, 1.5, 10),
                                             (DATE '2015-12-31', 1.0, 2.0, 0.5, 1.5, 10),
                                             (DATE '2016-01-01', 1.5, 2.0, 1.0, 1.8, 10))
                      t(date, open, high, low, close, volume)) TO '{dup}' (FORMAT parquet)"""
         )
         assert [b["date"] for b in _read_daily("X", dup)] == ["2015-12-31", "2016-01-01"]
+        # parallel reads each get their own file's bars (the shared connection used to swap them)
+        from concurrent.futures import ThreadPoolExecutor
+
+        files = {}
+        for n in range(4):
+            files[n] = Path(tmp) / f"m{n}.parquet"
+            _query(f"""COPY (SELECT TIMESTAMP '2025-01-06 09:15:00' + INTERVAL (i) MINUTE AS ts, {n}.0 AS open, {n}.0 AS high,
+                              {n}.0 AS low, {n}.0 AS close, 1 AS volume FROM range(300) t(i)) TO '{files[n]}' (FORMAT parquet)""")
+        with ThreadPoolExecutor(8) as pool:
+            got = list(pool.map(lambda i: (i % 4, _resample(files[i % 4], "5m")), range(400)))
+        assert all(len(b) == 60 and {x["close"] for x in b} == {float(n)} for n, b in got), "parallel reads got swapped"
     # a bad print: close agrees, open 36% off -> the official bar; same basis, small noise -> kept
     tick = {**day("2025-01-09", 100), "open": 64.0, "time": 7}
     got, _, fixed = fill_days([day("2025-01-08", 100.3), tick], feed)
@@ -720,6 +846,18 @@ if __name__ == "__main__":
     got, _, fixed = fill_days([{**day("2025-01-09", 105), "open": 64.0}], feed)
     assert fixed == 0 and got[-1]["open"] == 64.0
     print("ok - 1D fill: missing days and bad prints from the daily record, never across a mismatched basis")
+
+    # what a run should have: the official days, plus trading days after the record stops
+    trading = lambda d: d.weekday() < 5  # noqa: E731
+    want = expected_days(["2026-12-10", "2026-12-11"], {"2026-12-11"}, trading, date(2026, 12, 15))
+    assert want == ["2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15"], want
+    assert expected_days(["2026-12-10"], set(), trading, date(2026, 12, 15), newest=2) == want[-2:]
+    assert expected_days(["2010-01-04"], set(), trading, date(2010, 1, 4)) == [], "never before the dataset"
+    whole = [(None, 1, 1, 1, 100, 1)] * 75
+    assert gap_day_ok("d", whole, set(), {"d": 101}) and not gap_day_ok("d", whole, {"d"}, {"d": 101})
+    assert not gap_day_ok("d", whole, set(), {"d": 110}) and not gap_day_ok("d", whole[:30], set(), {"d": 100})
+    assert not gap_day_ok("d", whole, set(), {}), "no official close to check against"
+    print("ok - expected sessions, and which 5m days may fill a hole")
 
     walk = [day("2026-02-04", 380), day("2026-02-05", 386), {**day("2026-02-06", 78.7), "open": 78.7}, day("2026-02-09", 78)]
     assert split_events(walk) == [("2026-02-06", 0.2)], "DHARIWAL's 386 -> 78.7 is a 1:5"

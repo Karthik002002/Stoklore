@@ -94,6 +94,8 @@ import {
 } from './engineUi'
 import { runIdOf } from './EngineAutotunePage'
 import { JobsPanel, useQueueJob } from './EngineJobs'
+import { MissingDays } from './RunInsights'
+import Playground from './Playground'
 import { cn } from '@/lib/utils'
 import type {
   BarRange,
@@ -132,10 +134,10 @@ import {
 // engine's report JSON (app/routers/engine.py), so all three sources render through the same views.
 
 const INTERVALS = ['1m', '5m', '15m', '1H', '4H', '1D']
-/** Cost per side a run starts from. 1D positions are held overnight, so they pay delivery charges -
- *  STT is 0.1% on each side for delivery vs 0.025% on the sell side intraday - about 12 bps a side
- *  with stamp duty and exchange fees, against ~3 for intraday. */
-const defaultCost = (interval: string) => (interval === '1D' ? 12 : 3)
+/** Slippage a run starts from, on top of Dhan's charges (app/core/trade_costs.py SLIPPAGE_BPS). */
+const SLIPPAGE = 2
+/** The flat rate a request still carries; unused once it has a slippage. */
+const FLAT_COST = 3
 const SOURCES = ['all', 'backtest', 'paper', 'live'] as const
 type Source = (typeof SOURCES)[number]
 type Metric = 'net' | 'sharpe' | 'max_dd' | 'win_rate'
@@ -241,7 +243,7 @@ function SizingFields({ value, onChange }: { value: SizingChoice; onChange: (v: 
 
 /** State remembered per browser under `key`. Storage can be blocked (private window, cleared site
  *  data) or hold something stale; `valid` rejects the latter and the field starts from `initial`. */
-function useStored<T>(key: string, initial: T, valid: (v: unknown) => boolean) {
+export function useStored<T>(key: string, initial: T, valid: (v: unknown) => boolean) {
   const [value, setValue] = useState<T>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
@@ -270,7 +272,7 @@ const useStoredSymbols = (key: string) =>
  *  stock outside the watchlist is one search away. Any symbol can be run whether or not its bars are
  *  cached yet: the backend pulls and caches an uncached one on the first run that needs it, which
  *  costs that run a few extra seconds instead of failing. */
-function SymbolPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SymbolPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { data: watchlist } = useQuery({ queryKey: ['watchlist'], queryFn: getWatchlist })
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -435,7 +437,7 @@ function SymbolJsonImport({ onChange }: { onChange: (v: string[]) => void }) {
 /** The picked symbols as removable chips, on a line of their own under a form's first row - inside
  *  that row they grow with the list and push every other field out of line. Outlined = not in a
  *  watchlist. */
-function SymbolChips({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SymbolChips({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { data: watchlist } = useQuery({ queryKey: ['watchlist'], queryFn: getWatchlist })
   if (!value.length) return null
   const listed = new Set((watchlist ?? []).map((w) => w.symbol))
@@ -587,9 +589,7 @@ function RunForm({
     prefill ? Object.fromEntries(Object.entries(prefill.params).map(([k, v]) => [k, v.join(',')])) : {},
   )
   const [bases, setBases] = useState<Record<string, string>>({})
-  // null: the interval's default
-  const [cost, setCost] = useState<string | null>(prefill ? String(prefill.cost_bps) : null)
-  const costText = cost ?? String(defaultCost(barInterval))
+  const [slippage, setSlippage] = useState(String(prefill?.slippage_bps ?? SLIPPAGE))
   const [sizing, setSizing] = useState<SizingChoice>(() =>
     prefill?.sizing && prefill.sizing.mode !== 'fixed'
       ? { compound: true, mode: prefill.sizing.mode, capital: String(prefill.sizing.capital) }
@@ -626,7 +626,8 @@ function RunForm({
     strategy: strategy!.name,
     symbols,
     interval: barInterval,
-    cost_bps: Number(costText) || 0,
+    cost_bps: FLAT_COST,
+    slippage_bps: Number(slippage) || 0,
     sizing: sizingOf(sizing),
     label: label.trim() || null,
     range: history,
@@ -731,10 +732,10 @@ function RunForm({
         <Field label="History" help={FIELD_HELP.history}>
           <HistoryPicker value={history} onChange={setHistory} />
         </Field>
-        <Field label="Cost (bps/side)" help={FIELD_HELP.cost_bps}>
+        <Field label="Slippage (bps)" help={FIELD_HELP.slippage_bps}>
           <Input
-            value={costText}
-            onChange={(e) => setCost(e.target.value)}
+            value={slippage}
+            onChange={(e) => setSlippage(e.target.value)}
             inputMode="decimal"
             className="h-7 w-20"
           />
@@ -820,10 +821,11 @@ function RunForm({
           Run in background
         </Button>
       </div>
+      {barInterval !== '1D' && !historyProblem && <MissingDays symbols={symbols} range={history} />}
       <p className="text-xs text-muted-foreground">
         {MODE_HELP[mode]} Orders fill at the next bar's open;{' '}
         {barInterval === '1D'
-          ? "on 1D bars positions are held across days until the strategy exits (costs default to delivery's ~12 bps)."
+          ? "on 1D bars positions are held across days until the strategy exits (Dhan's delivery charges apply)."
           : 'positions square off at 15:15.'}{' '}
         A symbol picked for the first time takes a few extra seconds while its bars are fetched and cached.
       </p>
@@ -1604,7 +1606,8 @@ function SweepView({
         symbols: sweep!.symbols,
         interval: sweep!.interval,
         params: Object.fromEntries(Object.entries(params).map(([k, v]) => [k, [v]])),
-        cost_bps: cost_bps ?? sweep!.cost_bps,
+        cost_bps: sweep!.slippage_bps == null ? (cost_bps ?? sweep!.cost_bps) : sweep!.cost_bps,
+        slippage_bps: sweep!.slippage_bps,
         sizing: sizing
           ? { mode: sizing === 2 ? 'all_in' : 'scale', capital }
           : { mode: 'fixed', capital: 100000 },
@@ -2167,15 +2170,14 @@ const TUNE_NUMBERS = [
   ['test', 'Test sessions', 5],
   ['min_trades', 'Min trades', 30],
   ['margin', 'Switch margin', 0.15],
-  ['cost_bps', 'Cost (bps/side)', 3],
+  ['slippage_bps', 'Slippage (bps)', SLIPPAGE],
 ] as const
 // A 1D session is one bar: a 60-bar train window can't hold 30 trades, so a daily walk starts from a
-// year of train, a month of test, all the history there is, and delivery costs.
+// year of train, a month of test, and all the history there is.
 const DAILY_TUNE: Partial<Record<(typeof TUNE_NUMBERS)[number][0], number>> = {
   train: 250,
   test: 20,
   min_trades: 10,
-  cost_bps: defaultCost('1D'),
 }
 const MAX_TUNE_CELLS = 5000 // app/core/autotune.py MAX_CELLS
 
@@ -2338,17 +2340,18 @@ function AutotuneForm({
             </SelectContent>
           </Select>
         </Field>
-        {numberField(TUNE_NUMBERS.find(([k]) => k === 'cost_bps')!, 'h-7 w-24')}
+        {numberField(TUNE_NUMBERS.find(([k]) => k === 'slippage_bps')!, 'h-7 w-24')}
         <SizingFields value={sizing} onChange={setSizing} />
       </div>
       <SymbolChips value={symbols} onChange={setSymbols} />
+      {barInterval !== '1D' && !historyProblem && <MissingDays symbols={symbols} range={history} />}
 
       <FormSection title="Walk" hint="how much history, and how it's cut into windows">
         <Field label="History" help={FIELD_HELP.history}>
           <HistoryPicker value={history} onChange={setHistory} />
         </Field>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {TUNE_NUMBERS.filter(([k]) => k !== 'cost_bps').map((f) => numberField(f))}
+          {TUNE_NUMBERS.filter(([k]) => k !== 'slippage_bps').map((f) => numberField(f))}
         </div>
       </FormSection>
 
@@ -2575,6 +2578,7 @@ export default function Engine() {
             Jobs
             {activeJobs > 0 && <Badge className="ml-1.5">{activeJobs}</Badge>}
           </TabsTab>
+          <TabsTab value="playground">Python playground</TabsTab>
           <TabsIndicator />
         </TabsList>
 
@@ -2708,6 +2712,10 @@ export default function Engine() {
 
         <TabsPanel value="jobs" className="space-y-6 pt-4">
           <JobsPanel />
+        </TabsPanel>
+
+        <TabsPanel value="playground" className="pt-4">
+          <Playground />
         </TabsPanel>
       </Tabs>
     </div>

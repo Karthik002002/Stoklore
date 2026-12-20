@@ -79,7 +79,12 @@ near(x.maxProfit!, 3500)
 near(x.maxLoss!, -1500)
 
 // iron condor: four legs, bounded both ways
-legs = [leg('sell', 'CE', 1050, 15), leg('buy', 'CE', 1100, 5), leg('sell', 'PE', 950, 15), leg('buy', 'PE', 900, 5)]
+legs = [
+  leg('sell', 'CE', 1050, 15),
+  leg('buy', 'CE', 1100, 5),
+  leg('sell', 'PE', 950, 15),
+  leg('buy', 'PE', 900, 5),
+]
 x = extremes(legs, m)
 near(x.maxProfit!, 20 * 50)
 near(x.maxLoss!, -(50 - 20) * 50)
@@ -89,7 +94,10 @@ near(x.maxLoss!, -(50 - 20) * 50)
   const mc: Market = { ...m, basis: (e) => (e === E ? 1 : 0.995) }
   const cal = [leg('sell', 'CE', 1000, 20), leg('buy', 'CE', 1000, 35, 1, '2026-03-31')]
   const xc = extremes(cal, mc)
-  assert.ok(xc.maxProfit != null && xc.maxLoss != null && xc.maxLoss < 0 && xc.maxProfit > 0, JSON.stringify(xc))
+  assert.ok(
+    xc.maxProfit != null && xc.maxLoss != null && xc.maxLoss < 0 && xc.maxProfit > 0,
+    JSON.stringify(xc),
+  )
 }
 
 // a long future: delta = quantity, P&L linear, unlimited profit up
@@ -129,7 +137,9 @@ assert.deepEqual(
 
 // URL round trip; junk is dropped
 const enc = encodeLegs([leg('sell', 'PE', 950, 12.5, 2)])
-assert.deepEqual(decodeLegs(enc), [{ side: 'sell', kind: 'PE', strike: 950, expiry: E, lots: 2, entry: 12.5, iv: 20 }])
+assert.deepEqual(decodeLegs(enc), [
+  { side: 'sell', kind: 'PE', strike: 950, expiry: E, lots: 2, entry: 12.5, iv: 20 },
+])
 assert.deepEqual(decodeLegs('x_CE_1_2026-01-01_1_1_,b_XX_1_2026-01-01_1_1_,b_CE_1_bad_1_1_'), [])
 
 console.log('optionsMath: all checks passed')

@@ -108,8 +108,8 @@ export default function OptionsSources() {
           <p className="text-down">{sources.error.message}</p>
         ) : !sources.data.length && !adding ? (
           <p className="text-muted-foreground">
-            None yet. Paste a dataset link: its files are listed, you pick some, check the columns on a preview, and
-            they're downloaded and converted for the backtester.
+            None yet. Paste a dataset link: its files are listed, you pick some, check the columns on a
+            preview, and they're downloaded and converted for the backtester.
           </p>
         ) : (
           sources.data.map((s) => <SourceRow key={s.id} s={s} refresh={refresh} />)
@@ -188,7 +188,9 @@ function AddSource({ onDone }: { onDone: () => void }) {
             {r.gated && <Badge variant="outline">gated: request access on the page first</Badge>}
             <span className="text-muted-foreground">
               {r.files.length} data file{r.files.length === 1 ? '' : 's'}
-              {r.skipped ? ` · ${r.skipped} other files hidden (only .parquet / .csv / .csv.gz; no zip yet)` : ''}
+              {r.skipped
+                ? ` · ${r.skipped} other files hidden (only .parquet / .csv / .csv.gz; no zip yet)`
+                : ''}
             </span>
           </div>
           {r.files.length > 0 && (
@@ -234,7 +236,9 @@ function AddSource({ onDone }: { onDone: () => void }) {
                   </label>
                 ))}
                 {shown.length > 500 && (
-                  <p className="px-2 py-1 text-muted-foreground">{shown.length - 500} more - narrow the filter</p>
+                  <p className="px-2 py-1 text-muted-foreground">
+                    {shown.length - 500} more - narrow the filter
+                  </p>
                 )}
               </div>
               <div className="flex items-center gap-2">
@@ -273,7 +277,9 @@ function AddSource({ onDone }: { onDone: () => void }) {
                   Add and download {sel.length} file{sel.length === 1 ? '' : 's'}
                 </Button>
                 {missing.length > 0 && (
-                  <span className="text-down">map {missing.map((f) => f.label.toLowerCase()).join(', ')}</span>
+                  <span className="text-down">
+                    map {missing.map((f) => f.label.toLowerCase()).join(', ')}
+                  </span>
                 )}
                 {create.error && <span className="text-down">{create.error.message}</span>}
               </div>
@@ -344,8 +350,9 @@ function MappingForm({
   return (
     <div className="space-y-1">
       <p className="text-2xs text-muted-foreground">
-        Columns, guessed from the header names - fix any that are wrong. Minute data is rolled up to one row per
-        contract per day; rows with no date, expiry, strike or type, or a price of 0, are dropped and counted.
+        Columns, guessed from the header names - fix any that are wrong. Minute data is rolled up to one row
+        per contract per day; rows with no date, expiry, strike or type, or a price of 0, are dropped and
+        counted.
       </p>
       <div className="flex flex-wrap gap-2">
         {FIELDS.map((f) => (
@@ -397,7 +404,8 @@ function SourceRow({ s, refresh }: { s: CustomSource; refresh: () => void }) {
       if (kind === 'sync') return syncSource(s.id)
       if (kind === 'toggle') return patchSource(s.id, { enabled: !s.enabled })
       if (kind === 'delete') return deleteSource(s.id)
-      if (kind === 'mapping') return patchSource(s.id, { mapping, underlying: mapping.underlying ? null : underlying })
+      if (kind === 'mapping')
+        return patchSource(s.id, { mapping, underlying: mapping.underlying ? null : underlying })
       const name = prompt('Name', s.name)?.trim()
       if (name) return patchSource(s.id, { name })
     },
@@ -457,8 +465,9 @@ function SourceRow({ s, refresh }: { s: CustomSource; refresh: () => void }) {
         ))}
         {s.synced && (
           <span>
-            {kept.toLocaleString()} contract-days{dropped ? `, ${dropped.toLocaleString()} bad rows dropped` : ''} ·
-            synced {formatDate(s.synced.slice(0, 10))}
+            {kept.toLocaleString()} contract-days
+            {dropped ? `, ${dropped.toLocaleString()} bad rows dropped` : ''} · synced{' '}
+            {formatDate(s.synced.slice(0, 10))}
           </span>
         )}
         {s.update && (

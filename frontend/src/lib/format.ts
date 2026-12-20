@@ -37,6 +37,14 @@ export const formatDuration = (totalSeconds: number) => {
   return `${sec}s`
 }
 
+// Minutes -> "15m" / "1h" / "1h 30m" - a goal or limit, where seconds would be noise.
+export const formatMinutes = (minutes: number) => {
+  const m = Math.max(0, Math.round(minutes))
+  const h = Math.floor(m / 60)
+  if (!h) return `${m}m`
+  return m % 60 ? `${h}h ${String(m % 60).padStart(2, '0')}m` : `${h}h`
+}
+
 // "45m" / "5h" / "2d" - compact form for dense feed rows, unlike timeAgo's "2 days ago".
 export const timeAgoShort = (dateStr: string) => {
   const mins = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000)

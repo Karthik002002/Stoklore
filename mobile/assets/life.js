@@ -18,7 +18,7 @@ function renderLife() {
   view.innerHTML = withMask('nw', () => ({ calendar: calendarHtml, subs: subsHtml, family: familyHtml })[lf.at]())
   window.scrollTo(0, top)
 }
-const lifeSave = (patch, msg) => { if (!savePortfolio({ ...portfolio(), ...patch })) return false; closeSheet(); if (msg) toast(msg); renderLife(); return true }
+const lifeSave = (patch, msg) => { if (!savePortfolio({ ...portfolio(), ...patch })) return false; closeSheet(); if (msg) toast(msg); renderLife(); renderSettings(); renderMoney(); return true }
 const newId = (p) => `${p}${Date.now().toString(36)}`
 const inDays = (d) => Math.round((Date.parse(d) - Date.parse(todayIST())) / 864e5)
 const inDaysText = (d) => { const n = inDays(d); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : n > 0 ? `in ${n} days` : `${-n} day${n === -1 ? '' : 's'} late` }
@@ -32,12 +32,12 @@ const noSecretToast = (...xs) => xs.some((x) => hasSecret(x)) ? (toast('No passw
 
 // ---- money calendar ----
 function calendarHtml() {
-  const pf = portfolio(), today = todayIST(), all = calendarItems(pf, today), soon = all.filter((x) => x.d >= today && inDays(x.d) <= 30), late = all.filter((x) => x.d < today), out = [...late, ...soon].filter((x) => x.kind !== 'fd')
+  const pf = portfolio(), today = todayIST(), all = calendarItems(pf, today), soon = all.filter((x) => x.d >= today && inDays(x.d) <= 30), late = all.filter((x) => x.d < today), out = [...late, ...soon].filter((x) => x.kind !== 'fd' && x.kind !== 'lent')
   const linked = new Set(pf.dates.map((x) => x.a)), hints = [...pf.assets.filter((a) => ((a.kind === 'loan' && a.emi) || a.kind === 'card') && a.value > 0 && !linked.has(a.id)).map((a) => [`hint:${esc(a.id)}`, 'data-lf', a.name, a.kind === 'card' ? 'Add its bill date' : 'Add its EMI date']),
     ...pf.assets.filter((a) => a.kind === 'fd' && !a.maturity).map((a) => [`nwedit:${esc(a.id)}`, 'data-r', a.name, 'Add its maturity date'])]
   const row = (x) => { const [, m, d] = x.d.split('-'), past = x.d < today
     return `<div class="li"><div class="cal-d${past ? ' down' : ''}"><b>${+d}</b>${new Date(Date.UTC(2000, m - 1, 1)).toLocaleDateString('en-IN', { month: 'short' })}</div>
-      <button class="grow lf-b" ${x.src === 'fd' ? `data-r="nwedit:${esc(x.id)}"` : x.src === 'sub' ? `data-lf="sub:${esc(x.id)}"` : x.src === 'ins' ? `data-lf="policy:${esc(x.id)}"` : x.src === 'date' ? `data-lf="date:${esc(x.id)}"` : 'disabled'}><div class="t1">${esc(x.name)}</div><div class="t2" style="white-space:normal"><span class="${past ? 'down' : ''}">${x.kind === 'fd' ? (past ? `Matured ${-inDays(x.d)} days ago: is it still earning?` : `Matures ${inDaysText(x.d)}`) : x.src === 'sub' ? `${x.cancel ? 'Cancel before it renews' : 'Renews'} ${inDaysText(x.d)}` : past ? inDaysText(x.d) : `Due ${inDaysText(x.d)}`}</span>${x.auto && x.src === 'date' ? ' · paid automatically' : ''}</div></button>
+      <button class="grow lf-b" ${x.src === 'fd' ? `data-r="nwedit:${esc(x.id)}"` : x.src === 'sub' ? `data-lf="sub:${esc(x.id)}"` : x.src === 'ins' ? `data-lf="policy:${esc(x.id)}"` : x.src === 'date' ? `data-lf="date:${esc(x.id)}"` : x.src === 'lent' ? 'data-push="money/lent"' : 'disabled'}><div class="t1">${esc(x.name)}</div><div class="t2" style="white-space:normal"><span class="${past ? 'down' : ''}">${x.kind === 'fd' ? (past ? `Matured ${-inDays(x.d)} days ago: is it still earning?` : `Matures ${inDaysText(x.d)}`) : x.src === 'sub' ? `${x.cancel ? 'Cancel before it renews' : 'Renews'} ${inDaysText(x.d)}` : past ? inDaysText(x.d) : `Due ${inDaysText(x.d)}`}</span>${x.auto && x.src === 'date' ? ' · paid automatically' : ''}</div></button>
       <div class="r">${x.amt ? `<div class="b">${inr(x.amt)}</div>` : ''}${!x.auto && (x.kind !== 'fd' || past) && (past || inDays(x.d) <= 30) ? `<button class="pill" data-lf="done:${esc(x.key)}">done</button>` : ''}</div></div>` }
   const sec = (l, xs) => xs.length ? `<div class="sec">${l}</div><div class="panel">${xs.map(row).join('')}</div>` : ''
   const total = out.reduce((t, x) => t + (x.amt || 0), 0)

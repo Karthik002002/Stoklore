@@ -1,8 +1,13 @@
 import { createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router'
 import type { SearchSchemaInput } from '@tanstack/react-router'
+import { PageError } from './components/ErrorBoundary'
 import AgentPage from './agent/AgentPage'
 import DashboardList from './dashboards/DashboardList'
 import DashboardPage from './dashboards/DashboardPage'
+import { AUTOPILOT_TABS, AutopilotDetail, AutopilotList } from './autopilot/Autopilot'
+import type { AutopilotTab } from './autopilot/Autopilot'
+import { AutopilotSetup, SETUP_SECTIONS } from './autopilot/AutopilotSetup'
+import type { SetupSection } from './autopilot/AutopilotSetup'
 import WorkflowData from './workflows/WorkflowData'
 import WorkflowEditor from './workflows/WorkflowEditor'
 import WorkflowLayout, { WorkflowsShell } from './workflows/WorkflowLayout'
@@ -18,6 +23,7 @@ import Backtesting from './Backtesting'
 import Engine from './Engine'
 import EngineAutotunePage from './EngineAutotunePage'
 import EngineRunPage from './EngineRunPage'
+import Simulator from './Simulator'
 import { ScanReview, ScansList } from './Scans'
 import BarReplay from './features/bar-replay'
 import EventsFeed from './EventsFeed'
@@ -464,7 +470,7 @@ const livePositionRoute = createRoute({
 // batch the heatmap shows, `sweep` the open parameter sweep and `autotune` the open walk-forward
 // report and `tunebatch` the open multi-stock run, so all survive a reload. Either of those with no
 // tab opens on the Auto-tune tab. `jobs` is the background queue.
-export type EngineTab = 'backtest' | 'autotune' | 'jobs'
+export type EngineTab = 'backtest' | 'autotune' | 'jobs' | 'playground'
 const engineRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/engine',
@@ -479,7 +485,10 @@ const engineRoute = createRoute({
     tunebatch?: string
   } => ({
     tab:
-      search.tab === 'autotune' || search.tab === 'backtest' || search.tab === 'jobs'
+      search.tab === 'autotune' ||
+      search.tab === 'backtest' ||
+      search.tab === 'jobs' ||
+      search.tab === 'playground'
         ? search.tab
         : search.autotune || search.tunebatch
           ? 'autotune'
@@ -505,6 +514,14 @@ const engineAutotuneRoute = createRoute({
     stocks: typeof search.stocks === 'string' && search.stocks ? search.stocks : undefined,
   }),
   component: EngineAutotunePage,
+})
+
+// Strategies against a pretend Dhan on made-up or past prices (Simulator.tsx). The run lives on the
+// server, so there is nothing to keep in the URL.
+const simulatorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/simulator',
+  component: Simulator,
 })
 
 const engineRunRoute = createRoute({
@@ -538,8 +555,12 @@ const optionsRoute = createRoute({
     search: { u?: string; expiry?: string; date?: string; tab?: string; legs?: string } & SearchSchemaInput,
   ): { u: OptionUnderlying; expiry?: string; date?: string; tab: OptionsTab; legs?: string } => ({
     u: search.u === 'BANKNIFTY' || search.u === 'FINNIFTY' ? search.u : 'NIFTY',
-    expiry: typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry) ? search.expiry : undefined,
-    date: typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
+    expiry:
+      typeof search.expiry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.expiry)
+        ? search.expiry
+        : undefined,
+    date:
+      typeof search.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.date) ? search.date : undefined,
     tab: (['oi', 'vol', 'builder', 'backtest'] as const).find((t) => t === search.tab) ?? 'chain',
     // the strategy builder's legs (lib/optionsMath.ts encodeLegs) - decoded and validated there
     legs: typeof search.legs === 'string' && search.legs.length < 2000 ? search.legs : undefined,
@@ -675,6 +696,63 @@ const dashboardRoute = createRoute({
   component: DashboardPage,
 })
 
+// Autopilot: a screener.in screen -> an engine strategy -> a daily summary (autopilot/Autopilot.tsx).
+const autopilotRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot',
+  component: AutopilotList,
+})
+const autopilotNewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/new',
+  component: () => <AutopilotSetup />,
+})
+const autopilotDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/$autopilotId',
+  validateSearch: (search): { tab?: AutopilotTab; day?: string; run?: string } => ({
+    tab: AUTOPILOT_TABS.includes(search.tab as AutopilotTab) ? (search.tab as AutopilotTab) : undefined,
+    day: typeof search.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(search.day) ? search.day : undefined,
+    // Tune tab: a tuning run's id, or "new" for the form
+    run: typeof search.run === 'string' && search.run ? search.run : undefined,
+  }),
+  component: function AutopilotDetailPage() {
+    const { autopilotId } = autopilotDetailRoute.useParams()
+    const { tab, day, run } = autopilotDetailRoute.useSearch()
+    return (
+      <AutopilotDetail
+        key={autopilotId}
+        autopilotId={Number(autopilotId)}
+        tab={tab ?? 'today'}
+        day={day}
+        tuneRun={run}
+      />
+    )
+  },
+})
+const autopilotEditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/autopilot/$autopilotId/edit',
+  validateSearch: (search): { section?: SetupSection; json?: boolean } => ({
+    section: SETUP_SECTIONS.some((s) => s.id === search.section)
+      ? (search.section as SetupSection)
+      : undefined,
+    json: search.json === true || undefined,
+  }),
+  component: function AutopilotEditPage() {
+    const { autopilotId } = autopilotEditRoute.useParams()
+    const { section, json } = autopilotEditRoute.useSearch()
+    return (
+      <AutopilotSetup
+        key={autopilotId}
+        autopilotId={Number(autopilotId)}
+        section={section}
+        startJson={json}
+      />
+    )
+  },
+})
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   chartRoute,
@@ -717,15 +795,20 @@ const routeTree = rootRoute.addChildren([
   simulationRoute,
   financeRoute,
   engineRoute,
+  simulatorRoute,
   engineRunRoute,
   engineAutotuneRoute,
+  autopilotRoute,
+  autopilotNewRoute,
+  autopilotDetailRoute,
+  autopilotEditRoute,
   autoBacktestDetailRoute,
   barReplayRoute,
   dashboardsRoute,
   dashboardRoute,
 ])
 
-export const router = createRouter({ routeTree })
+export const router = createRouter({ routeTree, defaultErrorComponent: PageError })
 
 // Registers this router's shape with the library's own types, which is what makes `<Link to>`,
 // `useSearch({ from })` and `navigate({ search })` check against the real route tree instead of

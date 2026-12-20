@@ -34,6 +34,7 @@ import {
   istTime,
   paramsLabel,
   pickedSets,
+  costText,
   pinnedRange,
   portfolioCurve,
   runAnalytics,
@@ -250,7 +251,7 @@ function WalkForward({ r }: { r: EngineAutotuneReport }) {
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
           <span>
             {r.sessions[0]} → {r.sessions[1]} · train {r.train} / test {r.test} sessions · min {r.min_trades}{' '}
-            trades · switch margin {fmt(r.margin * 100, 0)}% · cost {r.cost_bps} bps
+            trades · switch margin {fmt(r.margin * 100, 0)}% · after {costText(r)}
           </span>
           <span>
             Tuned:{' '}
@@ -641,6 +642,7 @@ function rewalkRequest(r: EngineAutotuneReport): EngineAutotuneRequest {
     min_trades: r.min_trades,
     margin: r.margin,
     cost_bps: r.cost_bps,
+    slippage_bps: r.slippage_bps,
     range: pinnedRange(
       typeof r.history === 'number' ? null : r.history,
       r.coverage && { [r.symbol]: r.coverage },
@@ -1069,7 +1071,7 @@ function StockReport({ r, onDeleted }: { r: EngineAutotuneReport; onDeleted: () 
             <dt className="text-muted-foreground">Walk</dt>
             <dd>
               train {r.train} / test {r.test} sessions · min {r.min_trades} trades · switch margin{' '}
-              {fmt(r.margin * 100, 0)}% · cost {r.cost_bps} bps
+              {fmt(r.margin * 100, 0)}% · after {costText(r)}
             </dd>
             <dt className="text-muted-foreground">Params as typed</dt>
             <dd className="font-mono text-xs">
@@ -1324,7 +1326,7 @@ export default function EngineAutotuneRunPage() {
               )}
               <span>
                 train {first.train} / test {first.test} sessions · min {first.min_trades} trades · switch
-                margin {fmt(first.margin * 100, 0)}% · cost {first.cost_bps} bps · tuned{' '}
+                margin {fmt(first.margin * 100, 0)}% · after {costText(first)} · tuned{' '}
                 <span className="font-mono text-foreground">
                   {Object.entries(first.axes)
                     .map(([k, v]) => `${k} ${v[0]}…${v.at(-1)}`)

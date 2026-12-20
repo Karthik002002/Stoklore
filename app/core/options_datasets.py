@@ -121,7 +121,7 @@ def coverage(u):
     files = sorted((ROOT / u).glob("*.parquet")) if (ROOT / u).exists() else []
     if not files:
         return None
-    lo, hi = duckdb.sql(f"select min(date)::date, max(date)::date from read_parquet({[str(p) for p in files]!r})").fetchone()
+    lo, hi = duckdb.cursor().execute(f"select min(date)::date, max(date)::date from read_parquet({[str(p) for p in files]!r})").fetchone()
     return {"first": lo.isoformat(), "last": hi.isoformat()}
 
 
@@ -153,7 +153,7 @@ def days(source, u, start, end, max_dte):
         args = [start, end, max_dte]
     if not files:
         return []
-    rows = duckdb.execute(
+    rows = duckdb.cursor().execute(  # own cursor: the default one is shared by every request thread
         f"""select date::date d, expiry::date e, strike, option_type, close, settle_price, volume, {spot}
             from read_parquet({files!r})
             where {where} date::date between ? and ?

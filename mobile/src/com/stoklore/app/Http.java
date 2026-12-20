@@ -16,6 +16,7 @@ final class Http {
         "etmarketsapis.indiatimes.com", "etsearch.indiatimes.com", "priceapi.moneycontrol.com",
         "economictimes.indiatimes.com", // the Feed's headline RSS
         "www.screener.in", // the stock screen's fundamentals and filings; holdings' filing alerts
+        "www.amfiindia.com", "staticassets.zerodha.com", // Portfolio X-ray: fund fees, what a fund holds
         "portal.amfiindia.com", "api.mfapi.in", // mutual fund NAVs (ISIN -> scheme, today's and yesterday's NAV)
         "api.github.com", // the app's own releases: is there a newer version?
         "api.dhan.co"); // broker sync: the user's own Dhan holdings, with their own access token (MainActivity.brokerHoldings)

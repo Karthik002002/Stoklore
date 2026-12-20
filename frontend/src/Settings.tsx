@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { NAV_STYLES, setNavStyle, useNavStyle } from './nav/navStyle'
+import { cn } from '@/lib/utils'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate, useSearch } from '@tanstack/react-router'
@@ -1692,6 +1694,35 @@ function StocksMasterTab() {
   )
 }
 
+/** Navigation layout: the icon rail, the radial menu or the trading-day rail. Per browser. */
+function NavStylePicker() {
+  const style = useNavStyle()
+  return (
+    <div className="rounded-md border border-border bg-card px-3 py-2">
+      <div className="font-medium">Navigation</div>
+      <div className="text-xs text-muted-foreground">How pages are reached. Saved in this browser.</div>
+      <div role="radiogroup" aria-label="Navigation style" className="mt-2 grid gap-1.5 sm:grid-cols-3">
+        {NAV_STYLES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={style === s.id}
+            onClick={() => setNavStyle(s.id)}
+            className={cn(
+              'rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,transform] duration-150 active:scale-[0.98]',
+              style === s.id ? 'border-accent bg-accent/10' : 'border-border hover:bg-muted',
+            )}
+          >
+            <div className="text-sm font-medium">{s.label}</div>
+            <div className="text-xs text-muted-foreground">{s.hint}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /** Theme preset + live color editor (design system). Edits save in this browser; "Copy as preset"
  *  gives a block for src/design-system/tokens/themes.ts so a fork can ship its own theme. */
 function AppearanceTab() {
@@ -1705,6 +1736,7 @@ function AppearanceTab() {
           </div>
           <ThemeSelector />
         </div>
+        <NavStylePicker />
         <p className="text-xs text-muted-foreground">
           Change any color, the corner radius or the density on the right - every page updates as you edit. To
           make it the default for everyone running this repo, use <b>Copy as preset</b> and paste it into{' '}

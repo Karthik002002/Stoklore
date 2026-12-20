@@ -4,7 +4,7 @@ Kept together rather than per-router because several are genuinely shared - Trad
 is used by both the journal and paper-trading routers, and splitting them would have one router
 importing another's schemas.
 """
-from typing import Literal
+from typing import Annotated, Literal
 
 from datetime import date
 
@@ -519,9 +519,14 @@ class EngineBacktestRequest(BaseModel):
     # every value list is one axis of the sweep; the run count is the product of their lengths
     params: dict[str, list[float]] = {}
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
     label: str | None = None
     range: BarRange = BarRange()
+    # the engine's --trade-from (IST-shifted epoch seconds): earlier bars only warm the indicators.
+    # Autopilot's shadow backtest uses it to trade one day on bars that start a week earlier.
+    trade_from: int | None = None
 
 
 class EngineSweepRequest(BaseModel):
@@ -535,6 +540,8 @@ class EngineSweepRequest(BaseModel):
     # oat only: base value for a swept param (default: the strategy's default)
     base: dict[str, float] = {}
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
     label: str | None = None
     range: BarRange = BarRange()
@@ -553,7 +560,49 @@ class EngineAutotuneRequest(BaseModel):
     min_trades: int = Field(30, ge=1, le=10000)  # a cell with fewer train trades is never picked
     margin: float = Field(0.15, ge=0, le=5)  # how much better a new pick must score to replace the current one
     cost_bps: float = Field(3, ge=0, le=100)
+    # set: Dhan's real charges plus this much slippage a side, in place of cost_bps (core/trade_costs.py)
+    slippage_bps: float | None = Field(None, ge=0, le=100)
     sizing: Sizing = Sizing()
+
+
+class EngineCoverageRequest(BaseModel):
+    """Which trading days a run would really have bars for, asked before running it."""
+    symbols: list[str] = Field(min_length=1, max_length=200)
+    range: BarRange = BarRange()
+    days: int | None = Field(None, ge=1, le=1000)  # the newest N trading days, instead of a range
+
+
+class PlaygroundScript(BaseModel):
+    """A playground script as saved: its .py files, requirements.txt and {{NAME}} values."""
+    files: dict[str, str]
+    requirements: str = ""
+    vars: dict[str, str] = {}
+
+
+class PlaygroundBundleSetup(BaseModel):
+    source: Literal["autopilot", "watchlist", "scan", "symbols"]
+    autopilot_id: int | None = None
+    watchlists: list[str] = []
+    scan_id: int | None = None
+    marks: list[Literal["A", "B", "C"]] = []
+    symbols: list[str] = Field(default=[], max_length=200)
+    at: str = "08:50"
+
+
+class PlaygroundCopyRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class PlaygroundRunRequest(BaseModel):
+    """Runs the script as saved, on the newest `days` trading days of these stocks."""
+    script: str
+    symbols: list[str] = Field(min_length=1, max_length=50)
+    days: int = Field(20, ge=1, le=120)
+    slippage_bps: float = Field(2.0, ge=0, le=100)
+    params: dict[str, float] = Field({}, max_length=30)  # set in the script's PARAMS for this run only
+    label: str | None = Field(None, max_length=60)
+    batch: str | None = Field(None, pattern=r"^[\w-]{1,40}$")  # the import this run came in
+    collection: str | None = Field(None, max_length=60)  # that import's name
 
 
 class EngineRunNotesRequest(BaseModel):
@@ -664,3 +713,35 @@ class FinSettingsRequest(BaseModel):
     target_equity_pct: float = Field(default=60, ge=0, le=100)
     target_debt_pct: float = Field(default=30, ge=0, le=100)
     target_gold_pct: float = Field(default=10, ge=0, le=100)
+
+
+class SimulatorTune(BaseModel):
+    """Multipliers on the simulator's usual market (simulator/feeds/simulated.py); 1 = as usual."""
+    move: float = Field(default=1, ge=0.25, le=4)
+    trend: float = Field(default=1, ge=0, le=4)
+    volume: float = Field(default=1, ge=0.1, le=5)
+    gap: float = Field(default=1, ge=0, le=5)
+    together: float = Field(default=1, ge=0, le=3)
+    length: float = Field(default=1, ge=0.25, le=4)
+    up: float = Field(default=0.5, ge=0, le=1)
+    chances: dict[str, Annotated[float, Field(ge=0, le=100)]] | None = None
+
+
+class SimulatorStartRequest(BaseModel):
+    strategies: list[str] = Field(min_length=1, max_length=4)
+    source: Literal["sim", "past"] = "sim"
+    days: int = Field(default=1, ge=1, le=60)
+    seed: int = Field(default=1, ge=0, le=2**31)
+    mood: str | None = None
+    tune: SimulatorTune = SimulatorTune()
+    start: date | None = None
+    end: date | None = None
+    capital: float = Field(default=100_000, ge=1_000, le=100_000_000)
+    trouble: Literal["none", "some", "lots"] = "none"
+    speed: float = Field(default=60, ge=0, le=10_000)
+
+
+class SimulatorControlRequest(BaseModel):
+    speed: float | None = Field(default=None, ge=0, le=10_000)
+    paused: bool | None = None
+    stop: bool = False

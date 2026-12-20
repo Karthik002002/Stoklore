@@ -46,7 +46,8 @@ export function parseSymbolJson(text: string): { entries: SymbolEntry[]; errors:
     const bad = errors.length
     if (!/^[A-Z0-9_&-][A-Z0-9_.&-]*$/.test(sym)) errors.push(`${at}: "symbol" must be a ticker like "INFY"`)
     else if (entries.some((e) => e.symbol === sym)) errors.push(`${at}: ${sym} is listed twice`)
-    if (idx !== 'NSE' && idx !== 'BSE') errors.push(`${at}${sym ? ` ${sym}` : ''}: "index" must be "NSE" or "BSE"`)
+    if (idx !== 'NSE' && idx !== 'BSE')
+      errors.push(`${at}${sym ? ` ${sym}` : ''}: "index" must be "NSE" or "BSE"`)
     if (errors.length === bad) entries.push({ symbol: sym, index: idx as SymbolEntry['index'] })
   })
   return { entries, errors }
@@ -54,10 +55,12 @@ export function parseSymbolJson(text: string): { entries: SymbolEntry[]; errors:
 
 /** Whether a stocks-master row trades on `index`: NSE rows are NSE-listed, and a BSE scrip code
  *  (an NSE row's `bse_code`, or a BSE-only row) means BSE-listed too. */
-export const listedOn = (row: { exchange: string | null; bse_code: string | null }, index: SymbolEntry['index']) =>
-  index === 'NSE' ? (row.exchange ?? 'NSE') === 'NSE' : row.exchange === 'BSE' || !!row.bse_code
+export const listedOn = (
+  row: { exchange: string | null; bse_code: string | null },
+  index: SymbolEntry['index'],
+) => (index === 'NSE' ? (row.exchange ?? 'NSE') === 'NSE' : row.exchange === 'BSE' || !!row.bse_code)
 
-export const comboCount =(lists: number[][]) => lists.reduce((n, l) => n * Math.max(l.length, 1), 1)
+export const comboCount = (lists: number[][]) => lists.reduce((n, l) => n * Math.max(l.length, 1), 1)
 
 /** Runs of a sweep bucketed by two param values (col is optional for a one-param sweep).
  *  With more than two varied params a cell holds several runs; the page shows the best. */
@@ -92,8 +95,13 @@ export const istTime = (t: number) => new Date(t * 1000).toISOString().slice(0, 
 // A run's trades, as lightweight-charts markers. Kept here (pure) rather than inside the chart
 // effect so the arithmetic that decides where an arrow lands is checkable without a DOM.
 
-/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl] - api.ts EngineTrade. */
-export type RunTrade = [string, number, number, number, number, number, number]
+/** [symbol, entry time, exit time, signed qty, entry px, exit px, gross pnl, its cost] - api.ts
+ *  EngineTrade. */
+export type RunTrade = [string, number, number, number, number, number, number, number?]
+
+/** How a run was charged, in words. */
+export const costText = (r: { cost_bps?: number; slippage_bps?: number | null }) =>
+  r.slippage_bps != null ? `Dhan charges and ${r.slippage_bps} bps slippage` : `${r.cost_bps} bps costs`
 
 export type TradeMarker = {
   time: number
@@ -140,11 +148,12 @@ export function tradeMarkers(
 
 /** Where to look when the chart opens: the marked trades, plus a margin so the arrows aren't on the
  *  edge. Null when there is nothing to frame, which means "leave the chart where it is". */
-export function markerRange(markers: TradeMarker[], marginRatio = 0.05) {
+export function markerRange(markers: TradeMarker[], marginRatio = 0.05, minSpan = 0) {
   if (!markers.length) return null
   const from = markers[0].time
   const to = markers[markers.length - 1].time
-  const margin = Math.max(Math.round((to - from) * marginRatio), 60)
+  // at least `minSpan` seconds wide: one 15-minute trade would otherwise fill the chart with 5 bars
+  const margin = Math.max(Math.round((to - from) * marginRatio), 60, Math.ceil((minSpan - (to - from)) / 2))
   return { from: from - margin, to: to + margin }
 }
 
@@ -321,8 +330,11 @@ export function runSheets(
         'Exit px',
         'Gross P&L',
         'Held (min)',
+        'Move %',
+        'Costs',
+        'Net P&L',
       ],
-      rows: run.trades.map(([sym, tin, tout, qty, pin, pout, pnl]) => [
+      rows: run.trades.map(([sym, tin, tout, qty, pin, pout, pnl, cost]) => [
         sym,
         qty > 0 ? 'Long' : 'Short',
         Math.abs(qty),
@@ -332,6 +344,11 @@ export function runSheets(
         pout,
         pnl,
         Math.round((tout - tin) / 60),
+        // the trade's own direction: a short that fell is a positive move
+        Math.round((pout / pin - 1) * Math.sign(qty) * 10000) / 100,
+        // runs saved before costs were charged per trade have none
+        cost ?? null,
+        cost == null ? null : Math.round((pnl - cost) * 100) / 100,
       ]),
     },
     {
@@ -392,6 +409,7 @@ type SweepLike = {
   symbols: string[]
   interval: string
   cost_bps: number
+  slippage_bps?: number | null
   base: Record<string, number>
   axes: Record<string, number[]>
   created: string
@@ -423,7 +441,7 @@ export function sweepSheets(sweep: SweepLike): Sheet[] {
         ['Label', sweep.label],
         ['Symbols', sweep.symbols.join(', ')],
         ['Bars', sweep.interval],
-        ['Cost (bps/side)', sweep.cost_bps],
+        ['Costs', costText(sweep)],
         ['Runs', sweep.runs.length],
         ['Created', sweep.created],
         ...params.map((k): Cell[] => [
@@ -472,6 +490,7 @@ type AutotuneLike = {
   min_trades: number
   margin: number
   cost_bps: number
+  slippage_bps?: number | null
   axes: Record<string, number[]>
   defaults: Record<string, number>
   stats: Record<string, number | boolean | null>
@@ -530,7 +549,7 @@ export function autotuneSheets(r: AutotuneLike): Sheet[] {
         ['Test sessions', r.test],
         ['Min trades', r.min_trades],
         ['Switch margin', r.margin],
-        ['Cost (bps/side)', r.cost_bps],
+        ['Costs', costText(r)],
         ...swept.map((k): Cell[] => [`tuned: ${k}`, r.axes[k].join(', ')]),
         ...Object.entries(r.defaults).map(([k, v]): Cell[] => [`fixed defaults: ${k}`, v]),
         ['Windows', stat('windows')],
@@ -862,8 +881,9 @@ export function windowOfTrade(trade: RunTrade, windows: WindowLike[]) {
 
 // --- run detail page (EngineRunPage.tsx): everything derived from one run's own report -----------
 
-/** A trade's cost the way the engine charged it: `cost_bps` a side on each fill's notional. */
-export const tradeCost = (t: RunTrade, costBps: number) => (Math.abs(t[3]) * (t[4] + t[5]) * costBps) / 1e4
+/** A trade's own cost when the run has it (Dhan's charges), else a flat `cost_bps` a side. */
+export const tradeCost = (t: RunTrade, costBps: number) =>
+  t[7] ?? (Math.abs(t[3]) * (t[4] + t[5]) * costBps) / 1e4
 
 export type RunDrawdown = {
   start: number // the peak it fell from
@@ -897,7 +917,12 @@ const sd = (xs: number[]) => {
   return Math.sqrt(mean(xs.map((x) => (x - m) ** 2)))
 }
 
-function buckets(trades: RunTrade[], nets: number[], keyOf: (t: RunTrade) => number, label: (k: number) => string) {
+function buckets(
+  trades: RunTrade[],
+  nets: number[],
+  keyOf: (t: RunTrade) => number,
+  label: (k: number) => string,
+) {
   const by = new Map<number, { n: number; net: number; wins: number }>()
   trades.forEach((t, i) => {
     const b = by.get(keyOf(t)) ?? { n: 0, net: 0, wins: 0 }
@@ -908,7 +933,15 @@ function buckets(trades: RunTrade[], nets: number[], keyOf: (t: RunTrade) => num
   })
   return [...by.entries()]
     .sort(([a], [b]) => a - b)
-    .map(([key, b]): RunBucket => ({ key, label: label(key), trades: b.n, net: b.net, winRate: (100 * b.wins) / b.n }))
+    .map(
+      ([key, b]): RunBucket => ({
+        key,
+        label: label(key),
+        trades: b.n,
+        net: b.net,
+        winRate: (100 * b.wins) / b.n,
+      }),
+    )
 }
 
 /** The biggest peak-to-recovery drawdowns of a daily P&L series on an account of `capital`. */
@@ -1041,7 +1074,8 @@ export function runAnalytics(run: {
   const payoff = wins.length && losses.length && avgLoss < 0 ? avgWin / -avgLoss : null
   const winP = nets.length ? wins.length / nets.length : 0
   const kelly = payoff ? (winP - (1 - winP) / payoff) * 100 : null
-  const sqn = nets.length > 1 && sd(nets) > 0 ? (Math.sqrt(Math.min(nets.length, 100)) * mean(nets)) / sd(nets) : null
+  const sqn =
+    nets.length > 1 && sd(nets) > 0 ? (Math.sqrt(Math.min(nets.length, 100)) * mean(nets)) / sd(nets) : null
 
   let streak = 0
   let winStreak = 0
@@ -1124,11 +1158,25 @@ export function runAnalytics(run: {
       const [y, m] = k.split('-').map(Number)
       return { year: y, month: m, pnl, pct: capital > 0 ? (100 * pnl) / capital : null }
     }),
-    yearly: [...yearly.entries()].map(([year, pnl]) => ({ year, pnl, pct: capital > 0 ? (100 * pnl) / capital : null })),
+    yearly: [...yearly.entries()].map(([year, pnl]) => ({
+      year,
+      pnl,
+      pct: capital > 0 ? (100 * pnl) / capital : null,
+    })),
     bySymbol,
     byHour: buckets(trades, nets, hourOf, (h) => `${String(h).padStart(2, '0')}:00`),
-    byWeekday: buckets(trades, nets, (t) => new Date(t[1] * 1000).getUTCDay(), (d) => WEEKDAYS[d]),
-    byMonth: buckets(trades, nets, (t) => new Date(t[1] * 1000).getUTCMonth(), (m) => MONTHS[m]),
+    byWeekday: buckets(
+      trades,
+      nets,
+      (t) => new Date(t[1] * 1000).getUTCDay(),
+      (d) => WEEKDAYS[d],
+    ),
+    byMonth: buckets(
+      trades,
+      nets,
+      (t) => new Date(t[1] * 1000).getUTCMonth(),
+      (m) => MONTHS[m],
+    ),
     sizes: trades.map((t): [number, number] => [t[1], Math.abs(t[3])]),
     trades,
     nets,
@@ -1176,7 +1224,9 @@ export function autotuneRunSheets(rows: TuneRowLike[], reports: RunReportLike[])
   const daily: Cell[][] = []
   for (const r of reports) {
     const kv = Object.fromEntries((r.sizing ?? []).map((a) => a.split('=')))
-    const sizing = kv.sizing ? { mode: kv.sizing === '2' ? 'all_in' : 'scale', capital: Number(kv.capital) } : null
+    const sizing = kv.sizing
+      ? { mode: kv.sizing === '2' ? 'all_in' : 'scale', capital: Number(kv.capital) }
+      : null
     for (const [label, key] of bySide) {
       const s = r[key]
       const a = runAnalytics({
@@ -1228,16 +1278,37 @@ export function autotuneRunSheets(rows: TuneRowLike[], reports: RunReportLike[])
       ])
       for (const m of a.monthly) monthly.push([r.symbol, label, m.year, m.month + 1, m.pnl, m.pct])
       for (const d of a.drawdowns)
-        dds.push([r.symbol, label, ymd(d.start), ymd(d.trough), d.end ? ymd(d.end) : null, -d.depth, d.pct, d.days, d.recovery])
+        dds.push([
+          r.symbol,
+          label,
+          ymd(d.start),
+          ymd(d.trough),
+          d.end ? ymd(d.end) : null,
+          -d.depth,
+          d.pct,
+          d.days,
+          d.recovery,
+        ])
       if (key === 'baseline')
         a.trades.forEach((t, i) =>
-          fixedTrades.push([r.symbol, t[3] > 0 ? 'Long' : 'Short', Math.abs(t[3]), istTime(t[1]), t[4], istTime(t[2]), t[5], t[6], a.nets[i]]),
+          fixedTrades.push([
+            r.symbol,
+            t[3] > 0 ? 'Long' : 'Short',
+            Math.abs(t[3]),
+            istTime(t[1]),
+            t[4],
+            istTime(t[2]),
+            t[5],
+            t[6],
+            a.nets[i],
+          ]),
         )
     }
     const fixedByDay = new Map(r.baseline.daily ?? [])
     const days = new Set([...(r.oos.daily ?? []).map(([t]) => t), ...fixedByDay.keys()])
     const tunedByDay = new Map(r.oos.daily ?? [])
-    for (const t of [...days].sort((x, y) => x - y)) daily.push([r.symbol, ymd(t), tunedByDay.get(t) ?? 0, fixedByDay.get(t) ?? 0])
+    for (const t of [...days].sort((x, y) => x - y))
+      daily.push([r.symbol, ymd(t), tunedByDay.get(t) ?? 0, fixedByDay.get(t) ?? 0])
   }
   // the run as one book, both sides on the union of their days (a day only one side traded still counts)
   const sumBy = (key: 'oos' | 'baseline') => {
@@ -1256,17 +1327,53 @@ export function autotuneRunSheets(rows: TuneRowLike[], reports: RunReportLike[])
     {
       sheet: 'Metrics',
       headers: [
-        'Symbol', 'Side', 'Net', 'Return %', 'CAGR %', 'Max drawdown', 'Max drawdown %', 'Sharpe', 'Sortino',
-        'Calmar', 'Ulcer index', 'Profit factor', 'Win rate %', 'Expectancy (gross)', 'Payoff ratio', 'SQN',
-        'Kelly %', 'Trades', 'Trades / month', 'Exposure %', 'Median hold (min)', 'Avg win (net)',
-        'Avg loss (net)', 'Largest win', 'Largest loss', 'Longest win streak', 'Longest loss streak', 'Costs',
-        'Cost drag %', 'Capital for %', 'Capital basis',
+        'Symbol',
+        'Side',
+        'Net',
+        'Return %',
+        'CAGR %',
+        'Max drawdown',
+        'Max drawdown %',
+        'Sharpe',
+        'Sortino',
+        'Calmar',
+        'Ulcer index',
+        'Profit factor',
+        'Win rate %',
+        'Expectancy (gross)',
+        'Payoff ratio',
+        'SQN',
+        'Kelly %',
+        'Trades',
+        'Trades / month',
+        'Exposure %',
+        'Median hold (min)',
+        'Avg win (net)',
+        'Avg loss (net)',
+        'Largest win',
+        'Largest loss',
+        'Longest win streak',
+        'Longest loss streak',
+        'Costs',
+        'Cost drag %',
+        'Capital for %',
+        'Capital basis',
       ],
       rows: metricRows,
     },
     {
       sheet: 'Fixed trades',
-      headers: ['Symbol', 'Side', 'Qty', 'Entry (IST)', 'Entry px', 'Exit (IST)', 'Exit px', 'Gross P&L', 'Net P&L'],
+      headers: [
+        'Symbol',
+        'Side',
+        'Qty',
+        'Entry (IST)',
+        'Entry px',
+        'Exit (IST)',
+        'Exit px',
+        'Gross P&L',
+        'Net P&L',
+      ],
       rows: fixedTrades,
     },
     { sheet: 'Daily', headers: ['Symbol', 'Day', 'Tuned P&L', 'Fixed defaults P&L'], rows: daily },
@@ -1278,7 +1385,17 @@ export function autotuneRunSheets(rows: TuneRowLike[], reports: RunReportLike[])
     { sheet: 'Monthly', headers: ['Symbol', 'Side', 'Year', 'Month', 'P&L', '% of capital'], rows: monthly },
     {
       sheet: 'Drawdowns',
-      headers: ['Symbol', 'Side', 'Peak', 'Trough', 'Recovered', 'Depth', 'Depth %', 'Length (days)', 'Recovery (days)'],
+      headers: [
+        'Symbol',
+        'Side',
+        'Peak',
+        'Trough',
+        'Recovered',
+        'Depth',
+        'Depth %',
+        'Length (days)',
+        'Recovery (days)',
+      ],
       rows: dds,
     },
   )

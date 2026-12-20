@@ -32,10 +32,7 @@ export function StockBadges({
         </Badge>
       )}
       {sme && (
-        <Badge
-          variant="outline"
-          className="border-warning/60 px-1 py-0 text-[11px] text-warning"
-        >
+        <Badge variant="outline" className="border-warning/60 px-1 py-0 text-[11px] text-warning">
           SME
         </Badge>
       )}

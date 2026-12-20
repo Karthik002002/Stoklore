@@ -39,7 +39,13 @@ import { decodeLegs, encodeLegs } from '@/lib/optionsMath'
 import { usePageTitle } from '@/lib/usePageTitle'
 import { cn } from '@/lib/utils'
 import type { OptionChain, OptionHistoryPoint, OptionSide, OptionUnderlying } from '@/services/api'
-import { getOptionChain, getOptionHistory, getOptionTerm, getOptionUnderlyings, getOptionsStatus } from '@/services/api'
+import {
+  getOptionChain,
+  getOptionHistory,
+  getOptionTerm,
+  getOptionUnderlyings,
+  getOptionsStatus,
+} from '@/services/api'
 
 const OPTION_UNDERLYINGS: { id: OptionUnderlying; label: string }[] = [
   { id: 'NIFTY', label: 'Nifty' },
@@ -84,7 +90,8 @@ export default function OptionsPage() {
   const search = useSearch({ from: '/options' })
   const navigate = useNavigate({ from: '/options' })
   const u = search.u
-  const set = (patch: Partial<typeof search>) => navigate({ search: (p) => ({ ...p, ...patch }), replace: true })
+  const set = (patch: Partial<typeof search>) =>
+    navigate({ search: (p) => ({ ...p, ...patch }), replace: true })
 
   const status = useQuery({
     queryKey: ['options', 'status'],
@@ -99,7 +106,8 @@ export default function OptionsPage() {
     enabled: !!status.data?.latest,
   })
   const expiries = unders.data?.underlyings.find((x) => x.underlying === u)?.expiries ?? []
-  const expiry = search.expiry && expiries.some((e) => e.expiry === search.expiry) ? search.expiry : expiries[0]?.expiry
+  const expiry =
+    search.expiry && expiries.some((e) => e.expiry === search.expiry) ? search.expiry : expiries[0]?.expiry
   const chain = useQuery({
     queryKey: ['options', 'chain', u, expiry, date],
     queryFn: () => getOptionChain(u, expiry, date),
@@ -274,7 +282,11 @@ function Summary({ c }: { c: OptionChain }) {
         }
       />
       <Stat label="Expiry" value={formatDate(c.expiry)} hint={`${c.dte} days · lot ${c.lot ?? '—'}`} />
-      <Stat label="ATM IV" value={c.atm_iv == null ? '—' : `${fmt(c.atm_iv)}%`} hint={`strike ${fmt(c.atm, 0)}`} />
+      <Stat
+        label="ATM IV"
+        value={c.atm_iv == null ? '—' : `${fmt(c.atm_iv)}%`}
+        hint={`strike ${fmt(c.atm, 0)}`}
+      />
       <Stat
         label="ATM straddle"
         value={fmt(c.straddle)}
@@ -289,9 +301,15 @@ function Summary({ c }: { c: OptionChain }) {
       <Stat
         label="Max pain"
         value={fmt(c.max_pain, 0)}
-        hint={c.max_pain && c.spot ? signed(((c.max_pain - c.spot) / c.spot) * 100) + '% from spot' : undefined}
+        hint={
+          c.max_pain && c.spot ? signed(((c.max_pain - c.spot) / c.spot) * 100) + '% from spot' : undefined
+        }
       />
-      <Stat label="Call / put OI" value={`${compact(c.ce_oi)} / ${compact(c.pe_oi)}`} hint="contracts × lot (shares)" />
+      <Stat
+        label="Call / put OI"
+        value={`${compact(c.ce_oi)} / ${compact(c.pe_oi)}`}
+        hint="contracts × lot (shares)"
+      />
     </StatStrip>
   )
 }
@@ -329,7 +347,9 @@ function ChainTable({ c }: { c: OptionChain }) {
   return (
     <Panel className="mt-3">
       <PanelHeader>
-        <PanelTitle hint="calls left · puts right · ATM highlighted · faded = not traded that day">Chain</PanelTitle>
+        <PanelTitle hint="calls left · puts right · ATM highlighted · faded = not traded that day">
+          Chain
+        </PanelTitle>
         <span className="flex-1" />
         <label className="flex items-center gap-1 text-xs text-muted-foreground">
           Strikes
@@ -387,7 +407,10 @@ function ChainTable({ c }: { c: OptionChain }) {
               const atm = r.strike === c.atm
               const fwd = c.forward ?? c.spot ?? 0
               return (
-                <tr key={r.strike} className={cn('border-t border-border/60', atm && 'bg-primary/10 font-medium')}>
+                <tr
+                  key={r.strike}
+                  className={cn('border-t border-border/60', atm && 'bg-primary/10 font-medium')}
+                >
                   {ceCols.map((k) => (
                     <Cell key={`c${k}`} k={k} s={r.ce} itm={r.strike < fwd} maxOi={maxOi} side="ce" />
                   ))}
@@ -419,7 +442,12 @@ function Cell({
   side: 'ce' | 'pe'
 }) {
   const align = side === 'ce' ? 'text-right' : 'text-left'
-  const base = cn('px-1.5 py-1 whitespace-nowrap', align, itm && 'bg-warning/5', s && !s.traded && 'opacity-45')
+  const base = cn(
+    'px-1.5 py-1 whitespace-nowrap',
+    align,
+    itm && 'bg-warning/5',
+    s && !s.traded && 'opacity-45',
+  )
   if (!s) return <td className={base} />
   if (k === 'bu') {
     const b = s.buildup ? BUILDUP[s.buildup] : null
@@ -531,11 +559,24 @@ export function LineChart({
           </g>
         ))}
         {marker != null && marker >= 0 && (
-          <line x1={x(marker)} x2={x(marker)} y1={T} y2={H - B} stroke="var(--primary)" strokeDasharray="3 3" />
+          <line
+            x1={x(marker)}
+            x2={x(marker)}
+            y1={T}
+            y2={H - B}
+            stroke="var(--primary)"
+            strokeDasharray="3 3"
+          />
         )}
         {labels.map((l, i) =>
           i % every === 0 || i === labels.length - 1 ? (
-            <text key={i} x={x(i)} y={H - 6} textAnchor="middle" className="fill-muted-foreground text-[10px]">
+            <text
+              key={i}
+              x={x(i)}
+              y={H - 6}
+              textAnchor="middle"
+              className="fill-muted-foreground text-[10px]"
+            >
               {l}
             </text>
           ) : null,
@@ -609,7 +650,13 @@ function StrikeBars({
         {[hi, lo]
           .filter((v) => v !== 0)
           .map((v) => (
-            <text key={v} x={L - 4} y={y(v) + 3} textAnchor="end" className="fill-muted-foreground text-[10px]">
+            <text
+              key={v}
+              x={L - 4}
+              y={y(v) + 3}
+              textAnchor="end"
+              className="fill-muted-foreground text-[10px]"
+            >
               {compact(v)}
             </text>
           ))}
@@ -628,7 +675,14 @@ function StrikeBars({
           return (
             <g key={k}>
               {k === atm && (
-                <rect x={L + i * slot} y={T} width={slot} height={H - T - B} fill="var(--primary)" opacity={0.08} />
+                <rect
+                  x={L + i * slot}
+                  y={T}
+                  width={slot}
+                  height={H - T - B}
+                  fill="var(--primary)"
+                  opacity={0.08}
+                />
               )}
               {bar(ce[i], -bw, 'var(--down)')}
               {bar(pe[i], 0, 'var(--up)')}
@@ -793,7 +847,10 @@ function OiTab({ c }: { c: OptionChain }) {
               {buildup.map((b) => {
                 const info = BUILDUP[b.s.buildup!]
                 return (
-                  <tr key={`${b.strike}${b.side}`} className="border-t border-border/60 [&>td]:px-2 [&>td]:py-1">
+                  <tr
+                    key={`${b.strike}${b.side}`}
+                    className="border-t border-border/60 [&>td]:px-2 [&>td]:py-1"
+                  >
                     <td>{fmt(b.strike, 0)}</td>
                     <td>{b.side}</td>
                     <td className={info.tone}>{info.label.split(' - ')[0]}</td>
@@ -896,8 +953,9 @@ function VolTab({ c, date }: { c: OptionChain; date?: string }) {
       </Panel>
       <p className="text-2xs text-muted-foreground lg:col-span-2">
         <SettingsIcon className="mr-1 inline size-3" />
-        IV is solved from each contract's close (or NSE's settlement price when it didn't trade) with Black-76 on the
-        forward implied by put-call parity, at a {c.rate}% risk-free rate. Expect small differences from broker apps.
+        IV is solved from each contract's close (or NSE's settlement price when it didn't trade) with Black-76
+        on the forward implied by put-call parity, at a {c.rate}% risk-free rate. Expect small differences
+        from broker apps.
       </p>
     </div>
   )

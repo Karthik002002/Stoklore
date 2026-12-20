@@ -34,6 +34,12 @@ const I = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
   wallet: svg('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M3 13h18"/>'),
+  palette: svg('<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2-1 2-2s-.6-1.4-.6-2.3c0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><path d="M7.5 12h.01M9.5 7.8h.01M14.5 7.8h.01"/>'),
+  type: svg('<path d="M4 7V5h16v2"/><path d="M12 5v14"/><path d="M9 19h6"/>'),
+  bell: svg('<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  lock: svg('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  widgets: svg('<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/>'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   filter: svg('<path d="M3 5h18l-7 8v6l-4 2v-8z"/>'),
   feed: svg('<rect x="5" y="3" width="14" height="13" rx="2"/><path d="M8 20h8"/><path d="M10 23h4"/>'),
 }
@@ -236,7 +242,7 @@ function route() {
   const arg = decodeURIComponent(rest.join('/'))
   const dir = navDir || 'pop'; navDir = null
   nav++; chart = null; closeSheet(); closeZoom()
-  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection', 'statement', 'fund', 'games', 'life'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
+  current = { name: TAB_IDS.includes(name) || ['stock', 'index', 'search', 'reports', 'projection', 'statement', 'fund', 'games', 'life', 'money'].includes(name) ? name : 'feed', refresh: null, at: Date.now() }
   document.body.classList.toggle('feed-on', current.name === 'feed')
   if (TAB_IDS.includes(current.name)) lastTab = current.name
   store.set('nav.last', location.hash || '#/feed'); store.set('nav.tab', lastTab)
@@ -252,8 +258,9 @@ function route() {
   else if (current.name === 'statement') statementScreen(arg)
   else if (current.name === 'games') gamesScreen(arg)
   else if (current.name === 'life') lifeScreen(arg)
+  else if (current.name === 'money') moneyScreen(arg)
   else if (current.name === 'holdings') { if (['pf', 'nw', 'goals'].includes(arg)) { hd.view = arg; store.set('holdings.view', arg) } holdingsScreen() }
-  else if (current.name === 'settings') settingsScreen()
+  else if (current.name === 'settings') settingsScreen(arg)
   else if (current.name === 'markets') marketsScreen()
   else feedScreen()
   window.scrollTo(0, dir === 'pop' ? scrollMem[location.hash || '#/feed'] || 0 : 0)
@@ -272,7 +279,7 @@ window.onBack = () => {
   if (sheetOn()) { closeSheet(); return true }
   if (zoomOn()) { closeZoom(); return true }
   if (current.name === 'holdings' && hd.review) { hd.review = null; renderHoldings(); return true }
-  if (!TAB_IDS.includes(current.name)) { history.back(); return true }
+  if (!TAB_IDS.includes(current.name) || (current.name === 'settings' && st.at)) { history.back(); return true }
   if (current.name === 'sectors' && sx.open.size) { sx.open.clear(); renderSectors(); return true }
   if (current.name === 'feed' && fd.idx > 0) { $('feed')?.scrollTo({ top: 0, behavior: 'smooth' }); return true }
   if (current.name !== 'feed') { goTab('feed'); return true }
@@ -1463,6 +1470,7 @@ function mergeTaps() {
   else if (current.name === 'statement') renderStatement()
   else if (current.name === 'games') renderGames()
   else if (current.name === 'life') renderLife()
+  else if (current.name === 'money') renderMoney()
   // gold is worth what it was bought at: note the price, as confirming it in the app does
   const gold = list.filter((t) => t.k === 'sip' && portfolio().assets.some((a) => a.id === t.a && a.kind === 'gold'))
   if (gold.length) goldPrice(false).then((ref) => ref && savePortfolio({ ...portfolio(), assets: portfolio().assets.map((a) => gold.some((t) => t.a === a.id)
@@ -2184,7 +2192,7 @@ window.onBackupFolder = (name, text) => {
   }
   toast(`Auto-backup on: ${name}`)
   autoBackup()
-  if (current.name === 'settings') route()
+  renderSettings()
 }
 /** First launch with nothing on the phone (a new install or a reinstall): offer the backup folder once. */
 function offerRestore() {
@@ -2230,7 +2238,7 @@ function setPass() {
   setTimeout(() => { // PBKDF2 takes a moment; let the toast paint first
     const err = Native.setBackupPass(a)
     if (err) return toast(`Could not set it: ${err}`)
-    closeSheet(); toast('Backups are encrypted from now on'); autoBackup(); if (current.name === 'settings') route()
+    closeSheet(); toast('Backups are encrypted from now on'); autoBackup(); renderSettings()
   }, 50)
 }
 window.onExported = (ok) => { toast(ok ? 'File saved' : 'File not saved'); familyExported(ok) }
@@ -2317,31 +2325,8 @@ function alertsSheet() {
     <div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
   $('sheet').classList.add('on', 'big')
 }
-/** Settings → Notifications: holdings summaries, filings, check-ins (moved off the Wealth tab). */
-function notifySettingsHtml() {
-  const pf = portfolio(), notify = pf.notify, perm = window.Native ? Native.notifyState() : 'off'
-  return `<div class="sec" id="set-notify">Notifications</div>
-    <div class="fxh setpad">Holdings updates</div>
-    <div class="btnrow" style="padding-top:6px"><div class="seg full">${NOTIFY.map(([k, l]) => `<button data-h="notify:${k}" class="${notify === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="panel"><div class="li"><div class="grow"><div class="t1">${perm === 'on' ? 'Notifications are on' : 'Notifications are off for Stoklore'}</div>
-      <div class="t2">${notify === 'off' ? 'Only alerts will notify you' : 'Open (09:20), ' + (notify === 'hourly' ? 'every hour, ' : notify === '2h' ? 'every 2 hours, ' : '') + 'close (15:35), trading days'}</div></div>
-      ${perm === 'on' ? '' : '<button class="pill" data-h="perm">allow</button>'}</div>
-      <div class="li"><div class="grow"><div class="t1">Filings &amp; results alerts</div><div class="t2" style="white-space:normal">Results, board meetings, dividends, splits… for stocks you hold or watch, checked every 2 hours</div></div>
-      <button class="pill" data-h="filings">${pf.filings ? 'on' : 'off'}</button></div></div>
-    ${goalRemindersHtml()}
-    <div class="fxh setpad">Check-ins<span class="mute"> · 1 a day, 3 a week at most</span></div>
-    <div class="panel">${NUDGES.map(([k, l, d]) => `<div class="li"><div class="grow"><div class="t1">${l}</div><div class="t2" style="white-space:normal">${d}</div></div>
-      <button class="pill" data-h="nudge:${k}">${pf.nudges[k] ? 'on' : 'off'}</button></div>`).join('')}</div>
-    <div class="btnrow" style="padding-top:8px"><button class="btn" data-h="now">Send one now</button><button class="btn" data-h="battery">Run on time</button></div>
-    <div class="note">Android checks every 15 minutes at best and can run late when the phone is idle; "Run on time" opens battery settings - set Stoklore to Unrestricted. Alerts are a nudge to look, not a stop-loss. Price alerts themselves: the 🔔 button on Wealth → Portfolio.</div>`
-}
-/** Settings → Data: importing holdings and deleting them (moved off the Wealth tab). */
-const holdingsDataHtml = () => `<div class="fxh setpad">Holdings</div>
-    <div class="btnrow" style="padding-top:6px"><button class="btn" data-h="upload">Upload CSV / Excel</button><button class="btn" data-h="paste">Paste rows</button></div>
-    <div class="btnrow"><button class="btn" data-h="cas">Import CAS PDF</button><button class="btn" data-r="broker">Sync from Dhan</button></div>
-    ${portfolio().holdings.length ? `<div class="btnrow"><button class="btn" data-h="clear" style="color:var(--down)">${hd.del === 'all' ? 'Tap again: delete all holdings' : 'Delete all holdings'}</button></div>` : ''}`
 /** Re-draw after a data-h tap on whichever screen shows it (Wealth, or Settings for notifications / data). */
-const reHold = () => current.name === 'settings' ? renderSettings() : current.name === 'life' ? renderLife() : current.name === 'games' ? renderGames() : renderHoldings()
+const reHold = () => current.name === 'settings' ? renderSettings() : current.name === 'life' ? renderLife() : current.name === 'money' ? renderMoney() : current.name === 'games' ? renderGames() : renderHoldings()
 
 /** Every data-h tap (Holdings screen and its cards). */
 function holdTap(el) {
@@ -2448,7 +2433,7 @@ function holdTap(el) {
       if (v === 'nw') {
         const on = !pf.hideNw
         savePortfolio({ ...pf, hideNw: on }); toast(on ? 'Net worth amounts hidden' : 'Net worth amounts shown')
-        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : current.name === 'statement' ? renderStatement() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : undefined
+        return current.name === 'holdings' ? renderHoldings() : current.name === 'reports' ? renderReports() : current.name === 'settings' ? renderSettings() : current.name === 'projection' ? renderProjection() : current.name === 'statement' ? renderStatement() : current.name === 'games' ? renderGames() : current.name === 'life' ? renderLife() : current.name === 'money' ? renderMoney() : undefined
       }
       const on = !pf.hide
       savePortfolio({ ...pf, hide: on }); toast(on ? 'Portfolio amounts hidden - percentages only, also in widgets and notifications' : 'Portfolio amounts shown')
@@ -2458,128 +2443,7 @@ function holdTap(el) {
   }
 }
 
-// ---- Settings: appearance, fonts, chart, feed, data, about -------------------------------------------------
-let selTok = 'up'
-const SET_SECTIONS = [['appearance', 'Appearance'], ['fonts', 'Fonts'], ['chart', 'Chart'], ['feed', 'Feed'], ['privacy', 'Privacy'], ['data', 'Data & backup'], ['about', 'About']]
-function settingsScreen() {
-  setTop({ title: 'Settings', small: 'Theme, fonts, chart, feed',
-    sub: `<div class="chips setnav">${SET_SECTIONS.map(([id, l]) => `<button data-act="set-jump" data-v="${id}">${l}</button>`).join('')}</div>` })
-  renderSettings(); endIntro()
-  // the About credit's name is always Inter Tight (light + semibold), whatever font the app uses
-  if (!document.getElementById('font-inter-tight')) {
-    const l = document.createElement('link'); l.id = 'font-inter-tight'; l.rel = 'stylesheet'
-    l.href = 'https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&display=swap'; document.head.appendChild(l)
-  }
-  for (const [f] of FONTS) loadFont(f) // so each font chip shows in its own face
-  for (const f of customFonts()) loadFont(f)
-}
-function renderSettings() {
-  if (current.name !== 'settings') return
-  const id = themeId(), custom = customTheme(), cur = resolveTheme(id, custom)
-  const pv = (t) => `<div class="pv" style="background:${t.colors.background}"><i style="background:${t.colors.card};width:80%"></i><i style="background:${t.colors.accent};width:45%"></i>
-    <div class="sw"><i style="background:${t.colors.up}"></i><i style="background:${t.colors.down}"></i><i style="background:${t.colors.foreground}"></i></div></div>`
-  const list = [...THEMES, ...(custom ? [resolveTheme('custom', custom)] : [])]
-  const tokLabel = THEME_TOKENS.find(([k]) => k === selTok)?.[1]
-  let lock = 'unavailable'
-  try { lock = window.Native?.lockState?.() || 'unavailable' } catch {}
-  const zoom = +store.get('font.zoom', '100'), fonts = [...FONTS.map(([f]) => f), ...customFonts()]
-  const fontRow = (slot, label) => `<div class="fxh setpad">${label}</div><div class="fchips setpad">${fonts.map((n) =>
-    `<button data-font="${slot}:${esc(n)}" class="${fontPick(slot) === n ? 'on' : ''}" style="font-family:${esc(fontStack(n))}">${esc(fontLabel(n))}</button>`).join('')}</div>`
-  const top = window.scrollY
-  view.innerHTML = `<div class="sec" id="set-appearance">Appearance · templates</div>
-    <div class="themes">${list.map((t) => `<button class="theme${t.id === cur.id ? ' on' : ''}" data-theme="${t.id}">${pv(t)}<div class="nm">${esc(t.label)}</div></button>`).join('')}</div>
-    <div class="sec">Preview</div>
-    <div class="panel"><div class="tiles" style="padding:8px">${[-4, -2, -0.5, 0, 0.5, 2, 4].map((p) => `<div class="tile" style="flex:1;min-width:0;${tileStyle(p)}"><p>${pctText(p, 1)}</p></div>`).join('')}</div></div>
-    <div class="sec">Custom colours<span class="act mute">${cur.id === 'custom' ? 'your theme' : `starts from ${esc(cur.label)}`}</span></div>
-    <div class="panel">${THEME_TOKENS.map(([k, l]) => `<div class="tok${k === selTok ? ' on' : ''}" data-tok="${k}"><i class="cur" style="display:inline-block;background:${cur.colors[k]}"></i><span class="lbl">${l}</span>
-      <input class="in hex" data-hex="${k}" value="${cur.colors[k]}" maxlength="7" autocomplete="off" spellcheck="false"><input type="color" data-color="${k}" value="${cur.colors[k]}"></div>`).join('')}</div>
-    <div class="sec">Quick colours<span class="act mute" id="toklbl">for ${esc(tokLabel)}</span></div>
-    <div class="swatches">${SWATCHES.map((c) => `<button data-swatch="${c}" style="background:${c}" aria-label="${c}"></button>`).join('')}</div>
-    ${custom ? '<div class="btnrow"><button class="btn" data-act="custom-reset">Delete custom theme</button></div>' : ''}
-
-    <div class="sec" id="set-fonts">Fonts</div>
-    <div class="panel fontprev"><div class="fph">NIFTY 50 · Reliance Industries</div><div>25,884.50 <span class="up">+65.25 (+0.25%)</span> · ₹1,412.30 <span class="down">−1.08%</span></div></div>
-    ${fontRow('body', 'Body text & numbers')}${fontRow('head', 'Headings & big numbers')}
-    <div class="sec">Any Google Font</div>
-    <div class="sub"><input class="in" id="fontname" placeholder="e.g. Ubuntu Mono, Lexend, Playfair Display" autocomplete="off" autocapitalize="words" spellcheck="false"></div>
-    <div class="btnrow"><button class="btn" data-act="font-add" data-v="body">Use for body</button><button class="btn" data-act="font-add" data-v="head">Use for headings</button></div>
-    ${customFonts().length ? '<div class="btnrow"><button class="btn" data-act="font-forget">Forget my added fonts</button></div>' : ''}
-    <div class="note">Type the family name as it appears on fonts.google.com. Fonts download once and are cached; offline, the app falls back to a system font of the same kind.</div>
-    <div class="sec">Text size</div>
-    <div class="btnrow"><div class="seg full">${[90, 100, 110, 120].map((z) => `<button data-act="font-zoom" data-v="${z}" class="${zoom === z ? 'on' : ''}">${z}%</button>`).join('')}</div></div>
-
-    <div class="sec" id="set-chart">Chart</div>
-    <div class="fxh setpad">Default type</div><div class="btnrow" style="padding-top:6px">${typeSeg().replace('class="seg"', 'class="seg full"')}</div>
-    <div class="fxh setpad">Default range</div><div class="chips" id="ranges">${Object.keys(RANGES).map((r) => `<button data-range="${r}" class="${r === chartRange() ? 'on' : ''}">${r}</button>`).join('')}</div>
-
-    <div class="sec" id="set-feed">Feed</div>
-    <div class="panel"><div class="li"><div class="grow"><div class="t1">Filter</div><div class="t2">${esc(filterLabel(fd.filter))}</div></div></div></div>
-    <div class="btnrow"><button class="btn" data-act="feed-filter">Edit filter</button>${filterOn(fd.filter) ? '<button class="btn" data-act="feed-clear">Clear filter</button>' : ''}</div>
-    <div class="btnrow"><button class="btn" data-act="feed-unsee">Show today's seen cards again</button></div>
-    <div class="fxh setpad">Filter templates</div>
-    <div class="panel" style="margin-top:6px">${allTemplates().map((t) => `<div class="li"><div class="grow"><div class="t1">${t.builtin ? '' : '★ '}${esc(t.name)}${fd.filter && sameFilter(fd.filter, t.filter) ? ' <span class="pill" style="color:var(--accent);border-color:var(--accent)">in use</span>' : ''}</div><div class="t2">${esc(filterLabel(t.filter))}</div></div>
-      <button class="pill" data-act="tpl-use" data-v="${esc(t.id)}">use</button>${t.builtin ? '' : `<button class="pill" data-act="tpl-del" data-v="${esc(t.id)}">remove</button>`}</div>`).join('')}</div>
-    <div class="note" style="padding-top:6px">Save your own from the Feed's filter (funnel) - "Save these choices as a template". ★ = yours.</div>
-
-    ${notifySettingsHtml()}
-    <div class="sec" id="set-privacy">Privacy &amp; widgets</div>
-    <div class="panel"><button class="li" data-act="pv-leaves"><div class="grow"><div class="t1">What leaves this phone</div>
-      <div class="t2" style="white-space:normal">Every site Stoklore can talk to, why, and exactly what it sends. No account, no tracking, open source.</div></div><span class="chev">›</span></button>
-      <button class="li" data-act="pv-log"><div class="grow"><div class="t1">Network activity</div><div class="t2" style="white-space:normal">Every request the app actually made today - by the screens and the background check.</div></div><span class="chev">›</span></button></div>
-    <div class="panel" style="margin-top:8px"><div class="li"><div class="grow"><div class="t1">Hide portfolio amounts ${hidden() ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
-      <div class="t2" style="white-space:normal">Percentages only: your holdings value, P&amp;L, quantities and buy prices show as ₹ •••• in the app, the widgets and notifications. Also the "Hide amounts" button on Holdings → Portfolio.</div></div>
-      <button class="pill" data-h="hide:pf">${hidden() ? 'show' : 'hide'}</button></div>
-      <div class="li"><div class="grow"><div class="t1">Hide net worth amounts ${withMask('nw', hidden) ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
-      <div class="t2" style="white-space:normal">Its own switch: the net worth total, items and loans show as ₹ ••••, whatever the portfolio one is set to. Also on Holdings → Net worth.</div></div>
-      <button class="pill" data-h="hide:nw">${withMask('nw', hidden) ? 'show' : 'hide'}</button></div>
-      <div class="li"><div class="grow"><div class="t1">App lock ${lock === 'on' ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
-      <div class="t2" style="white-space:normal">${lock === 'unavailable' ? 'Set a screen lock (PIN, pattern or fingerprint) on the phone first' : 'Fingerprint, face or your screen lock when Stoklore opens, and after 30 seconds away. Hides the app in the recent-apps preview.'}</div></div>
-      ${lock === 'unavailable' ? '' : `<button class="pill" data-act="lock" data-v="${lock === 'on' ? '0' : '1'}">${lock === 'on' ? 'turn off' : 'turn on'}</button>`}</div></div>
-    <div class="note">Home-screen widgets: long-press an empty spot on your home screen → Widgets → Stoklore. <b>Holdings</b> (value, today, P&amp;L), <b>Today</b> (a small 1×1: today's % and ₹), <b>Movers</b> (your five holdings that moved most today), <b>Watchlist</b> (five watched stocks, price and today's %), <b>Indices</b> (NIFTY 50, SENSEX, BANK NIFTY, INDIA VIX), <b>Sectors</b> (today's best three and worst two), <b>Portfolios</b> (each one's value and today's %), <b>Recent alerts</b>, <b>Goal</b> (your nearest goal: how far along, and what to save today), <b>Quick spend</b> (today's spending against your daily limit; tap +50, +100, +500 or Other to add, Undo to take back) and <b>Savings checklist</b> (this month's contributions; tap ☐ when the money has gone in). They refresh with the background check (about every 15 minutes in market hours); tap a stock row to open it, anywhere else for Holdings.</div>
-
-    <div class="sec" id="set-data">Data</div>
-    ${holdingsDataHtml()}
-    <div class="fxh setpad">Backup</div>
-    <div class="btnrow"><button class="btn" data-h="export">Export backup</button><button class="btn" data-h="restore">Restore backup</button></div>
-    <div class="note" style="padding-bottom:8px">One .json file with your holdings, alerts and every setting here - keep it in Drive or send it to yourself, and restore it on a new phone.</div>
-    ${window.Native?.pickBackupFolder ? (() => {
-      const f = backupFolder(), at = f ? +Native.backupAt() : 0
-      return `<div class="panel"><div class="li"><div class="grow"><div class="t1">Auto-backup ${f ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
-        <div class="t2" style="white-space:normal">${f ? `${esc(f)} · ${at ? `last backup ${ago(at)}` : 'nothing written yet'} · after every change, the last 7 days kept` : 'Keeps the backup in a folder you pick (e.g. Documents/Stoklore) after every change. Uninstalling the app doesn\'t delete it; after a reinstall, pick the folder to restore.'}</div></div>
-        <button class="pill" data-act="bk-pick">${f ? 'change' : 'choose folder'}</button>${f ? '<button class="pill" data-act="bk-off">off</button>' : ''}</div>
-        ${window.Native.setBackupPass ? `<div class="li"><div class="grow"><div class="t1">Encrypt backups ${sealOn() ? '<span class="pill" style="color:var(--accent);border-color:var(--accent)">on</span>' : ''}</div>
-          <div class="t2" style="white-space:normal">${sealOn() ? 'Exported and auto-backup files are locked with your passphrase (AES-256). Restoring asks for it.' : 'Lock exported and auto-backup files with a passphrase, so a shared folder or Drive copy shows nothing.'}</div></div>
-          <button class="pill" data-act="bk-pass">${sealOn() ? 'change' : 'turn on'}</button>${sealOn() ? `<button class="pill" data-act="bk-passoff">${hd.del === 'seal' ? 'tap again' : 'off'}</button>` : ''}</div>` : ''}</div>`
-    })() : ''}
-    <div class="fxh setpad">Auto-refresh</div>
-    <div class="btnrow" style="padding-top:6px"><div class="seg full">${REFRESH.map(([sec, l]) => `<button data-act="refresh-every" data-v="${sec}" class="${refreshEvery() === sec ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-    <div class="note" style="padding-bottom:8px">Feed, Holdings, Markets, Sectors and the stock / index screens reload on this beat. 15s-1m run only while NSE is open (Mon-Fri 09:15-15:30 IST) - the data doesn't move otherwise; nothing reloads while a card is open or the app is in the background.</div>
-    <div class="btnrow"><button class="btn" data-act="clear-recent">Clear recent searches</button><button class="btn" data-act="clear-cache">Reload all data</button></div>
-    ${window.Native?.eraseAll ? `<div class="btnrow"><button class="btn" data-act="pv-erase" style="color:var(--down)">${Date.now() - eraseArmed < 8000 ? 'Tap again: erase everything' : 'Erase everything on this phone'}</button></div>
-      <div class="note" style="padding-bottom:8px">Holdings, net worth, history, alerts, settings, the network log, the backup passphrase and a broker token - all gone, no undo. Files in your backup folder stay (export one first if you want a copy).</div>` : ''}
-    <div class="note">Feeds refresh every 5 minutes on screen. Holdings and settings stay on this phone; only stock symbols go to ET and Moneycontrol for prices.</div>
-
-    <div class="sec" id="set-about">About</div>
-    <div class="panel"><div class="sigstage" id="sigstage"><div class="sigglass" id="sigglass"><div class="nm"><span>Made by</span> Karthik</div><div class="rule"></div><div class="brand">STOKLORE</div></div></div>
-      <div class="links fl" style="margin:0 12px 12px">
-        <button class="go primary" style="grid-column:span 2" data-ext="${CREDIT.repo}" data-pkg="">GitHub · Karthik002002/Stoklore<span>the source, issues, releases</span></button>
-      </div>
-    </div>
-    ${playBuild() ? `<div class="note">Updates come from ${storeLabel()}.</div>` : `    <div class="panel"><div class="li"><div class="grow"><div class="t1">Updates</div><div class="t2" style="white-space:normal">${portfolio().updates ? 'Checks GitHub for a new release daily and tells you (in the app and as a notification)' : 'Automatic checks are off'}</div></div>
-      <button class="pill" data-act="upd-auto">${portfolio().updates ? 'on' : 'off'}</button></div></div>
-    <div class="btnrow"><button class="btn" data-act="upd-check">Check for updates</button></div>`}
-    <div class="note">Stoklore ${esc(appVersion())} · public market screens: index quotes and charts from Moneycontrol; sectors, movers, indices, search and headlines from ET Markets. Screens that need a login or Stoklore's own server (journal, watchlists, earnings, events, scans, shareholding) stay on the web app; NSE's and BSE's own feeds refuse apps outside a browser.</div>`
-  window.scrollTo(0, top)
-}
-// the glass credit card tilts a little toward a finger dragged over it
-document.addEventListener('pointermove', (e) => {
-  const st = e.target.closest?.('#sigstage'), g = st && st.querySelector('#sigglass')
-  if (!g) return
-  const r = st.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5
-  g.style.setProperty('--ry', `${x * 10}deg`); g.style.setProperty('--rx', `${-y * 10}deg`)
-})
-document.addEventListener('pointerout', (e) => { const g = e.target.closest?.('#sigstage')?.querySelector('#sigglass'); if (g && !e.relatedTarget?.closest?.('#sigstage')) { g.style.setProperty('--ry', '0deg'); g.style.setProperty('--rx', '0deg') } })
-// the author's credit on Settings → About: the GitHub repo only, no personal details
+// the public repo: Settings → About, What leaves this phone
 const CREDIT = { repo: 'https://github.com/Karthik002002/Stoklore' }
 // ---- app updates: GitHub's newest published release of this app (lib.js latestRelease / newerVersion) ----
 const installedVersion = () => { try { return window.Native?.version?.() || '' } catch { return '' } }
@@ -2656,9 +2520,9 @@ document.addEventListener('click', (e) => {
     if (hd.del !== 'seal') { hd.del = 'seal'; return renderSettings() }
     hd.del = null; Native.setBackupPass(''); toast('Backups are no longer encrypted'); autoBackup(); return renderSettings()
   }
-  if (q('[data-act="bk-off"]')) { window.Native?.forgetBackupFolder?.(); toast('Auto-backup off - the files stay in the folder'); return route() }
+  if (q('[data-act="bk-off"]')) { window.Native?.forgetBackupFolder?.(); toast('Auto-backup off - the files stay in the folder'); return renderSettings() }
   if (q('[data-act="bk-restore"]')) { const t = hd.found; hd.found = null; closeSheet(); return t && importBackup(t) }
-  if (q('[data-act="bk-keep"]')) { hd.found = null; closeSheet(); autoBackup(); toast(`Auto-backup on: ${backupFolder()}`); return current.name === 'settings' && route() }
+  if (q('[data-act="bk-keep"]')) { hd.found = null; closeSheet(); autoBackup(); toast(`Auto-backup on: ${backupFolder()}`); return renderSettings() }
   if (q('[data-act="upd-stay"]')) return closeSheet()
   if ((el = q('[data-act="upd-dl"]'))) { // inside the card; the browser if the download manager refuses
     const err = Native.downloadUpdate(el.dataset.url, `stoklore-v${el.dataset.v}.apk`)
@@ -2671,6 +2535,7 @@ document.addEventListener('click', (e) => {
   if ((el = q('[data-p]')) && !el.disabled) return projTap(el)
   if ((el = q('[data-gm]')) && !el.disabled) return gmTap(el)
   if ((el = q('[data-lf]')) && !el.disabled) return lfTap(el)
+  if ((el = q('[data-mn]')) && !el.disabled) return mnTap(el)
   if ((el = q('[data-w]')) && !el.disabled) return watchTap(el)
   if ((el = q('[data-r]')) && !el.disabled) return repTap(el)
   if ((el = q('[data-h]')) && !el.disabled) return holdTap(el)
@@ -2744,7 +2609,7 @@ document.addEventListener('click', (e) => {
       case 'tpl-use': { const tp = allTemplates().find((x) => x.id === v); if (tp) { applyFeedFilter(tp.filter); toast(`Feed: ${tp.name}`) } return }
       case 'tpl-del': store.set('feed.templates', JSON.stringify(userTemplates().filter((x) => x.id !== v))); return renderSettings()
       case 'refresh-every': store.set('refresh.every', v); startAutoRefresh(); updateBeat(); toast(+v ? `Refreshing every ${REFRESH.find(([x]) => x === +v)[1]}` : 'Auto-refresh off'); return renderSettings()
-      case 'set-jump': return document.getElementById(`set-${v}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      case 'font-slot': st.slot = v; return renderSettings()
       case 'font-zoom': store.set('font.zoom', v); applyFonts(); return renderSettings()
       case 'font-forget':
         for (const slot of ['body', 'head']) if (customFonts().includes(fontPick(slot))) store.del(`font.${slot}`)
@@ -2826,7 +2691,7 @@ applyFonts()
 if (!location.hash) {
   const last = store.get('nav.last', ''), tab = store.get('nav.tab', 'feed')
   try {
-    if (/^#\/(stock|index|search|fund)(\/|$)/.test(last)) { history.replaceState(null, '', `#/${TAB_IDS.includes(tab) ? tab : 'feed'}`); history.pushState(null, '', last) }
+    if (/^#\/((stock|index|search|fund)(\/|$)|settings\/)/.test(last)) { history.replaceState(null, '', `#/${TAB_IDS.includes(tab) ? tab : 'feed'}`); history.pushState(null, '', last) }
     else if (/^#\/[a-z]+$/.test(last) && TAB_IDS.includes(last.slice(2))) history.replaceState(null, '', last)
   } catch {}
   lastTab = TAB_IDS.includes(tab) ? tab : 'feed'

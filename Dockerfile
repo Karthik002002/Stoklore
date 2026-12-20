@@ -27,6 +27,7 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
  && pip install --no-cache-dir -r requirements.txt
 
 COPY app/ app/
+COPY simulator/ simulator/
 COPY --from=frontend /frontend/dist frontend/dist
 
 # Everything the app writes, under one owner, so the volumes in docker-compose.yml can mount there.

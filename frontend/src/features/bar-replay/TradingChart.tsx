@@ -8,6 +8,7 @@
 // Streaming (the Live toggle): with `loadOlder`, scrolling or zooming out to the left edge fetches the
 // bars before the oldest one and prepends them; with `loadNewer`, the newest bars are polled and
 // merged in. Both go through setData on the live chart - no rebuild, the view stays put.
+import { focusManager } from '@tanstack/react-query'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { RadioIcon } from 'lucide-react'
@@ -214,6 +215,8 @@ const TradingChart = forwardRef<ReplayChartHandle, Props>(function TradingChart(
   useEffect(() => {
     if (!stream || !loadNewer) return
     const id = setInterval(async () => {
+      // asleep (IdleSleep) or in a hidden tab: the next poll fetches everything since `last`
+      if (!focusManager.isFocused()) return
       const last = barsRef.current.at(-1)
       if (!last) return
       const gen = generation.current

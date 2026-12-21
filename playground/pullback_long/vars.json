@@ -1,0 +1,8 @@
+{
+  "PAPER": "1",
+  "PARAMS": "risk_rs=500",
+  "MAX_LOSS": "2000",
+  "MAX_QTY": "50",
+  "MAX_ORDERS": "40",
+  "SQUARE_OFF": "1515"
+}

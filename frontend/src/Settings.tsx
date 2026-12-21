@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { isPhone } from '@/lib/phone'
 import { NAV_STYLES, setNavStyle, useNavStyle } from './nav/navStyle'
+import { IDLE_DEFAULT, IDLE_MAX, setIdleMinutes, useIdleMinutes } from '@/lib/idle'
 import { cn } from '@/lib/utils'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -8,6 +11,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BookmarkIcon,
   CheckCircle2Icon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   DatabaseIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -1723,6 +1728,58 @@ function NavStylePicker() {
   )
 }
 
+/** Minutes without input before the app stops updating (IdleSleep). Per browser. */
+function IdlePicker() {
+  const minutes = useIdleMinutes()
+  // what is being typed: an empty box on the way to another number must not count as a choice
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <div className="rounded-md border border-border bg-card px-3 py-2">
+      <div className="font-medium">Sleep when idle</div>
+      <div className="text-xs text-muted-foreground">
+        With nothing touched for this long, the app stops updating until you come back, which saves battery.
+        Algos, Live, Paper, Alerts and Risk stay awake in market hours, and alerts and scheduled jobs always
+        run.
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {[0, 5, 10, 15, 30].map((m) => (
+          <Button
+            key={m}
+            size="sm"
+            variant="outline"
+            aria-pressed={minutes === m}
+            className={cn(minutes === m && 'border-accent bg-accent/10')}
+            onClick={() => {
+              setIdleMinutes(m)
+              setText(null)
+            }}
+          >
+            {m ? `${m} min` : 'Never'}
+          </Button>
+        ))}
+        <label className="ml-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+          or
+          <Input
+            type="number"
+            min={1}
+            max={IDLE_MAX}
+            className="h-7 w-18 text-right tabular-nums"
+            aria-label="Minutes before sleeping"
+            value={text ?? (minutes || '')}
+            placeholder={String(IDLE_DEFAULT)}
+            onChange={(e) => {
+              setText(e.target.value)
+              if (Number(e.target.value) >= 1) setIdleMinutes(Number(e.target.value))
+            }}
+            onBlur={() => setText(null)}
+          />
+          minutes
+        </label>
+      </div>
+    </div>
+  )
+}
+
 /** Theme preset + live color editor (design system). Edits save in this browser; "Copy as preset"
  *  gives a block for src/design-system/tokens/themes.ts so a fork can ship its own theme. */
 function AppearanceTab() {
@@ -1737,6 +1794,7 @@ function AppearanceTab() {
           <ThemeSelector />
         </div>
         <NavStylePicker />
+        <IdlePicker />
         <p className="text-xs text-muted-foreground">
           Change any color, the corner radius or the density on the right - every page updates as you edit. To
           make it the default for everyone running this repo, use <b>Copy as preset</b> and paste it into{' '}
@@ -1748,6 +1806,30 @@ function AppearanceTab() {
   )
 }
 
+const SECTIONS: [string, string, () => ReactNode][] = [
+  ['appearance', 'Appearance', () => <AppearanceTab />],
+  ['account', 'Account', () => <AccountTab />],
+  ['model', 'Model', () => <ModelTab />],
+  ['litellm', 'LiteLLM', () => <LiteLLMTab />],
+  ['omniroute', 'OmniRoute', () => <OmniRouteTab />],
+  ['cogencis', 'Cogencis', () => <CogencisTab />],
+  ['telegram', 'Telegram', () => <TelegramTab />],
+  ['screener', 'Screener', () => <ScreenerTab />],
+  ['classifier', 'Classifier', () => <ClassifierTab />],
+  ['broker', 'Broker', () => <BrokerTab />],
+  ['rules', 'Watch rules', () => <WatchRulesTab />],
+  ['data', 'Collect data', () => <DataCollectionTab />],
+  ['stocks', 'Manage stocks', () => <StocksMasterTab />],
+  ['activity', 'Activity', () => <ActivityTab />],
+  ['shortcuts', 'Shortcuts', () => <ShortcutsTab />],
+  ['backtesting', 'Backtesting', () => <ManualBacktestTab />],
+  ['accounts', 'Trade accounts', () => <TradeAccountsTab kind="journal" />],
+  ['paper-accounts', 'Paper accounts', () => <TradeAccountsTab kind="paper" />],
+  ['engine', 'Algo engine', () => <EngineSettingsTab />],
+  ['chart-templates', 'Chart templates', () => <ChartTemplatesTab />],
+  ['options', 'Options', () => <OptionsSettingsTab />],
+]
+
 export default function Settings() {
   const { tab } = useSearch({ from: '/settings' })
   const navigate = useNavigate({ from: '/settings' })
@@ -1755,6 +1837,45 @@ export default function Settings() {
 
   const setTab = (next: string) =>
     navigate({ search: (prev) => ({ ...prev, tab: next as typeof tab }), replace: true })
+
+  // A phone: the list first, then one section at the whole width (Back returns to the list)
+  if (isPhone()) {
+    const picked = new URLSearchParams(location.search).has('tab')
+    const section = SECTIONS.find(([v]) => v === tab)
+    if (!picked || !section)
+      return (
+        <div>
+          <h1 className="px-1 pb-3 text-2xl font-bold tracking-tight">Settings</h1>
+          <ul className="overflow-hidden rounded-2xl border border-border bg-card">
+            {SECTIONS.map(([v, label], i) => (
+              <li key={v} className={i ? 'border-t border-border' : ''}>
+                <button
+                  type="button"
+                  onClick={() => navigate({ search: (prev) => ({ ...prev, tab: v as typeof tab }) })}
+                  className="flex h-13 w-full items-center justify-between px-4 text-left text-[15px] transition-transform duration-150 active:scale-[0.99]"
+                >
+                  {label}
+                  <ChevronRightIcon className="size-4 text-muted-foreground" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    return (
+      <div>
+        <button
+          type="button"
+          onClick={() => (history.length > 1 ? history.back() : navigate({ to: '/settings', search: {} as never }))}
+          className="mb-2 flex h-10 items-center gap-1 text-sm text-accent"
+        >
+          <ChevronLeftIcon className="size-4" /> Settings
+        </button>
+        <h1 className="px-1 pb-3 text-2xl font-bold tracking-tight">{section[1]}</h1>
+        <div className="min-w-0">{section[2]()}</div>
+      </div>
+    )
+  }
 
   return (
     <div className="rounded-md border border-border bg-card flex h-[calc(100vh-1.5rem)] flex-col gap-3 overflow-hidden p-3">
@@ -1773,92 +1894,18 @@ export default function Settings() {
       >
         <TabsList className="w-44 shrink-0 self-start !h-full">
           <TabsIndicator />
-          <TabsTab value="appearance">Appearance</TabsTab>
-          <TabsTab value="account">Account</TabsTab>
-          <TabsTab value="model">Model</TabsTab>
-          <TabsTab value="litellm">LiteLLM</TabsTab>
-          <TabsTab value="omniroute">OmniRoute</TabsTab>
-          <TabsTab value="cogencis">Cogencis</TabsTab>
-          <TabsTab value="telegram">Telegram</TabsTab>
-          <TabsTab value="screener">Screener</TabsTab>
-          <TabsTab value="classifier">Classifier</TabsTab>
-          <TabsTab value="broker">Broker</TabsTab>
-          <TabsTab value="rules">Watch rules</TabsTab>
-          <TabsTab value="data">Collect data</TabsTab>
-          <TabsTab value="stocks">Manage stocks</TabsTab>
-          <TabsTab value="activity">Activity</TabsTab>
-          <TabsTab value="shortcuts">Shortcuts</TabsTab>
-          <TabsTab value="backtesting">Backtesting</TabsTab>
-          <TabsTab value="accounts">Trade accounts</TabsTab>
-          <TabsTab value="paper-accounts">Paper accounts</TabsTab>
-          <TabsTab value="engine">Algo engine</TabsTab>
-          <TabsTab value="chart-templates">Chart templates</TabsTab>
-          <TabsTab value="options">Options</TabsTab>
+          {SECTIONS.map(([v, label]) => (
+            <TabsTab key={v} value={v}>
+              {label}
+            </TabsTab>
+          ))}
         </TabsList>
         <div className="min-w-0 flex-1 overflow-y-auto pr-1">
-          <TabsPanel value="appearance">
-            <AppearanceTab />
-          </TabsPanel>
-          <TabsPanel value="account">
-            <AccountTab />
-          </TabsPanel>
-          <TabsPanel value="model">
-            <ModelTab />
-          </TabsPanel>
-          <TabsPanel value="omniroute">
-            <OmniRouteTab />
-          </TabsPanel>
-          <TabsPanel value="litellm">
-            <LiteLLMTab />
-          </TabsPanel>
-          <TabsPanel value="cogencis">
-            <CogencisTab />
-          </TabsPanel>
-          <TabsPanel value="telegram">
-            <TelegramTab />
-          </TabsPanel>
-          <TabsPanel value="screener">
-            <ScreenerTab />
-          </TabsPanel>
-          <TabsPanel value="classifier">
-            <ClassifierTab />
-          </TabsPanel>
-          <TabsPanel value="broker">
-            <BrokerTab />
-          </TabsPanel>
-          <TabsPanel value="rules">
-            <WatchRulesTab />
-          </TabsPanel>
-          <TabsPanel value="data">
-            <DataCollectionTab />
-          </TabsPanel>
-          <TabsPanel value="stocks">
-            <StocksMasterTab />
-          </TabsPanel>
-          <TabsPanel value="activity">
-            <ActivityTab />
-          </TabsPanel>
-          <TabsPanel value="shortcuts">
-            <ShortcutsTab />
-          </TabsPanel>
-          <TabsPanel value="backtesting">
-            <ManualBacktestTab />
-          </TabsPanel>
-          <TabsPanel value="accounts">
-            <TradeAccountsTab kind="journal" />
-          </TabsPanel>
-          <TabsPanel value="engine">
-            <EngineSettingsTab />
-          </TabsPanel>
-          <TabsPanel value="paper-accounts">
-            <TradeAccountsTab kind="paper" />
-          </TabsPanel>
-          <TabsPanel value="chart-templates">
-            <ChartTemplatesTab />
-          </TabsPanel>
-          <TabsPanel value="options">
-            <OptionsSettingsTab />
-          </TabsPanel>
+          {SECTIONS.map(([v, , render]) => (
+            <TabsPanel key={v} value={v}>
+              {render()}
+            </TabsPanel>
+          ))}
         </div>
       </Tabs>
     </div>

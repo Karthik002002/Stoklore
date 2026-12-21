@@ -1,0 +1,56 @@
+/* The phone app (/m): what Tailwind classes can't say neatly. Motion follows design/mobile/algos-app.html:
+   tabs change at once, content rises 6px, sheets slide on a drawer curve and close faster than they open. */
+.m-app {
+  --m-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --m-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+.m-press {
+  transition: transform 160ms var(--m-ease-out);
+}
+.m-press:active {
+  transform: scale(0.97);
+}
+.m-screen > * {
+  animation: m-rise 320ms var(--m-ease-out) both;
+}
+.m-screen > *:nth-child(2) { animation-delay: 30ms; }
+.m-screen > *:nth-child(3) { animation-delay: 70ms; }
+.m-screen > *:nth-child(n + 4) { animation-delay: 100ms; }
+@keyframes m-rise {
+  from { opacity: 0; transform: translateY(6px); }
+}
+.m-tabbar {
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+}
+.m-scrim {
+  transition: opacity 300ms ease;
+}
+.m-scrim[data-open='false'] { opacity: 0; pointer-events: none; }
+.m-sheet {
+  transition: transform 420ms var(--m-ease-drawer);
+}
+.m-sheet[data-open='false'] {
+  transform: translateY(100%);
+  transition-duration: 260ms;
+}
+.m-hero {
+  background:
+    radial-gradient(280px 120px at 85% -10%, color-mix(in oklab, var(--foreground) 10%, transparent), transparent 70%),
+    linear-gradient(160deg, color-mix(in oklab, var(--accent) 22%, transparent), color-mix(in oklab, var(--accent) 4%, transparent) 50%),
+    var(--card);
+}
+.m-live {
+  animation: m-pulse 2s var(--m-ease-out) infinite;
+}
+@keyframes m-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--success) 50%, transparent); }
+  70%, 100% { box-shadow: 0 0 0 6px transparent; }
+}
+.m-drag { cursor: ns-resize; touch-action: none; }
+@media (prefers-reduced-motion: reduce) {
+  .m-screen > * { animation: m-fade 200ms ease both; }
+  .m-sheet, .m-sheet[data-open='false'] { transition: none; }
+  .m-live { animation: none; }
+}
+@keyframes m-fade { from { opacity: 0; } }

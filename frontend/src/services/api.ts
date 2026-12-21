@@ -2613,6 +2613,86 @@ export const startSim = (req: SimRequest) => pgSend<SimState>('/api/simulator/st
 export const controlSim = (c: { speed?: number; paused?: boolean; stop?: boolean }) =>
   pgSend<{ ok: true }>('/api/simulator/control', 'POST', c)
 
+// --- Algos (app/routers/algos.py): the engine's strategies on this machine, pretend money only ---
+
+export type AlgoStart = {
+  symbols: string[]
+  interval: '1m' | '5m' | '15m' | '1H'
+  params: Record<string, number>
+  max_loss: number
+  max_qty: number
+  max_orders: number
+}
+/** The engine's own status file, rewritten every second. Times are IST-shifted seconds. */
+export type AlgoLive = {
+  t: number
+  done: boolean
+  halted: boolean
+  why: string
+  paused: boolean
+  /** when the last price came, 0 before the first */
+  quoted: number
+  pnl: number
+  costs: number
+  orders: number
+  /** [symbol, signed qty, average price, last price, since (0 = not known), stop, target (0 = none; newer engines)] */
+  positions: [string, number, number, number, number, number?, number?][]
+  /** [symbol, in, out, signed qty, price in, price out, gross P&L] */
+  trades: [string, number, number, number, number, number, number][]
+}
+export type Algo = {
+  strategy: string
+  defaults: Record<string, number>
+  status: 'off' | 'preparing' | 'running' | 'stopping' | 'done' | 'crashed'
+  step: string | null
+  error: string | null
+  settings: (AlgoStart & { day: string }) | null
+  live: AlgoLive | null
+  log: string[]
+  pausing: boolean
+  /** starts by itself every trading day at 09:05 with its last settings */
+  auto: boolean
+  /** crash restarts today, and whether it gave up after the third */
+  restarts: number
+  gave_up: boolean
+  free: boolean // on the free quotes, a few seconds behind (no valid Dhan login when it started)
+  /** stop and target set from the phone, per held symbol */
+  levels: Record<string, { stop: number | null; target: number | null }>
+}
+export type AlgosState = {
+  now: number
+  open: boolean
+  /** why nothing can be started right now */
+  closed: string | null
+  token: { set: boolean; until: string | null }
+  battery: { percent: number; plugged: boolean } | null
+  /** why the next auto start would fail (an expiring Dhan login), or null */
+  auto_warning: string | null
+  /** the day's caffeinate is keeping the laptop awake */
+  awake: boolean
+  /** today's own actions and the scheduler's, for Activity. t is IST-shifted seconds */
+  actions: { t: number; who: 'you' | 'auto'; what: string }[]
+  algos: Algo[]
+}
+export const getAlgos = () => fetch('/api/algos').then(json<AlgosState>)
+const algoPost = (strategy: string, what: string, body?: unknown) =>
+  pgSend<AlgosState>(`/api/algos/${encodeURIComponent(strategy)}/${what}`, 'POST', body)
+export const startAlgo = (strategy: string, req: AlgoStart) => algoPost(strategy, 'start', req)
+export const pauseAlgo = (strategy: string, paused: boolean) => algoPost(strategy, 'pause', { paused })
+export const stopAlgo = (strategy: string) => algoPost(strategy, 'stop')
+export const autoAlgo = (strategy: string, on: boolean) => algoPost(strategy, 'auto', { on })
+export const setAlgoLevels = (strategy: string, symbol: string, stop: number | null, target: number | null) =>
+  algoPost(strategy, 'levels', { symbol, stop, target })
+export type AlgoBar = { t: number; o: number; h: number; l: number; c: number; v: number }
+export const getAlgoBars = (symbol: string, interval: string) =>
+  fetch(`/api/algos/bars?symbol=${encodeURIComponent(symbol)}&interval=${interval}`).then(json<{ bars: AlgoBar[] }>)
+export type PastTrade = { algo: string; day: string; sym: string; at: number; out: number; qty: number; pin: number; pout: number; pnl: number }
+export const getAlgoHistory = (days: number) => fetch(`/api/algos/history?days=${days}`).then(json<{ trades: PastTrade[] }>)
+// every running one at once, and the laptop itself (Phone.tsx)
+export const pauseAlgos = (paused: boolean) => pgSend<AlgosState>('/api/algos/pause', 'POST', { paused })
+export const stopAlgos = () => pgSend<AlgosState>('/api/algos/stop', 'POST')
+export const sleepLaptop = () => pgSend<AlgosState>('/api/algos/sleep', 'POST')
+
 export const runEngineBacktest = (req: EngineBacktestRequest) =>
   fetch('/api/engine/backtest', {
     method: 'POST',

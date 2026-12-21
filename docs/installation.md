@@ -185,7 +185,7 @@ yourself instead, in two terminals:
 
 ```bash
 # terminal 1 - API
-.venv/bin/uvicorn app.main:app --port 8010 --reload
+.venv/bin/uvicorn app.main:app --port 8010 --reload --reload-dir app --reload-dir simulator --reload-delay 2
 
 # terminal 2 - frontend
 cd frontend && npm run dev -- --port 5180

@@ -30,6 +30,7 @@ To show market data, the app contacts these services directly from your phone ov
 | AMFI (www.amfiindia.com), when you open Portfolio X-ray | funds' yearly fees | pages of its public list, never a fund's name |
 | Zerodha (staticassets.zerodha.com), when you open Portfolio X-ray | what a fund holds | the ISINs of funds you hold |
 | Dhan (api.dhan.co), **only if you turn on broker sync** | fetching your own holdings | your own access token, sent only to Dhan |
+| Your own Stoklore, **only if you enter its address** in Settings | showing its Algos page | your sign-in to it and what you tap there, sent only to your own computer. That page can't read anything the app keeps on the phone |
 | Google Fonts (fonts.googleapis.com, fonts.gstatic.com) | a font you choose in Settings | the font's name |
 
 These requests **never** include your quantities, prices, values, P&L, net worth, loans, tax figures, backups or anything that identifies you. Each service receives the request like any website visit, including your device's IP address. Their own privacy policies apply to what they log.

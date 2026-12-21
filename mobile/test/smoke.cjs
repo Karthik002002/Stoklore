@@ -63,6 +63,9 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
           cachedGet(url, { headers: { Accept: 'application/json, text/javascript, */*; q=0.01', Origin: site, Referer: site + '/', 'User-Agent': UA } })
             .then(({ status, body }) => w.onNative(id, status, body), (e) => w.onNative(id, 0, String(e))).finally(() => w.__req(-1))
         },
+        // the laptop, for the Algos tab: ONLY=algos sets w.__laptop; without it, no address is saved
+        laptopApi(id, m, p, b) { setTimeout(() => { const r = w.__laptop ? w.__laptop(m, p, b) : { status: -1, body: '' }; w.onNative(id, r.status, r.body) }, 5) },
+        openLaptop() {}, laptop: () => '',
         open() {}, openDhan() {}, setBars() {}, setTextZoom() {}, version: () => '2.0',
         readFile: (n) => files[n] || '{}',
         savePortfolio: (j) => { JSON.parse(j); files['portfolio.json'] = j; return '' },
@@ -442,6 +445,43 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
     }
     console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
   }
+  if (process.env.ONLY === 'algos') { // the Algos tab against a fake laptop: pause, stop, edit after stopping
+    const now = Math.floor(Date.now() / 1000) + 19800, day = new Date(now * 1000).toISOString().slice(0, 10)
+    const set = { symbols: ['SBIN'], interval: '5m', params: { qty: 1 }, max_loss: 2000, max_qty: 100, max_orders: 40, day }
+    const algo = { strategy: 'toy', defaults: { qty: 1, cost_bps: 3 }, status: 'running', pausing: false, auto: false, free: true, settings: set, log: ['started'],
+      live: { t: now, pnl: 0, costs: 0, orders: 0, positions: [['SBIN', 10, 800, 805, now - 60, 790, 0]], trades: [], halted: false, why: '' } }
+    const S = { now, closed: null, algos: [algo], battery: { plugged: true, percent: 90 }, awake: false, auto_warning: null, actions: [] }
+    const calls = []
+    w.__laptop = (m, p, b) => {
+      calls.push(`${m} ${p}`); S.now = Math.floor(Date.now() / 1000) + 19800; algo.live.t = S.now
+      if (p === '/api/algos/toy/pause') algo.pausing = JSON.parse(b).paused
+      if (p === '/api/algos/toy/stop') { algo.status = 'stopping'; setTimeout(() => { algo.status = 'done'; Object.assign(algo.live, { halted: true, why: 'stop signal', positions: [] }) }, 300) }
+      if (p === '/api/algos/toy/settings') { if (algo.status !== 'done') return { status: 409, body: '{"detail":"running"}' }; const q = JSON.parse(b); Object.assign(algo.settings, q) }
+      return { status: 200, body: JSON.stringify(S) }
+    }
+    await go('#/algos', 400)
+    step('algos: refreshes under another screen\'s card without drawing over it', (w.eval("$('sheet').innerHTML = '<h3>other</h3>'; $('sheet').classList.add('on'); renderAlgos(); $('sheet').textContent") === 'other'))
+    w.eval('closeSheet()')
+    step('algos: tab, a row with its pause button, free prices tag', /toy/.test($('#view').textContent) && !!$('[data-al="pause"][data-v="toy"]') && /FREE PRICES/.test($('#view').textContent))
+    click('[data-al="open"][data-v="toy"]'); await sleep(50)
+    click('#sheet [data-al="pause"]'); await sleep(100)
+    step('algos: Pause new in the sheet reaches the laptop', calls.includes('POST /api/algos/toy/pause') && algo.pausing === true, calls.join(' | '))
+    click('[data-al="open"][data-v="toy"]'); await sleep(50)
+    click('#sheet [data-al="stop-ask"]'); await sleep(50)
+    click('#sheet [data-al="stop"]'); await sleep(100)
+    step('algos: Close & stop asks, then reaches the laptop', calls.includes('POST /api/algos/toy/stop'))
+    await new Promise((r) => setTimeout(r, 2600)) // real time: the tab's 2 s refresh while it closes
+    step('algos: shows it finished within seconds, not stuck on closing', /Finished for today/.test($('#view').textContent), $('#view').textContent.slice(0, 200))
+    click('[data-al="open"][data-v="toy"]'); await sleep(50)
+    step('algos: Change settings offered after a stop', !!$('#sheet [data-al="edit"]'))
+    click('#sheet [data-al="edit"]'); await sleep(50)
+    step('algos: the settings form scrolls when taller than the screen', $('#sheet').classList.contains('big'))
+    $('#sheet [data-f="symbols"]').value = 'infy, tcs'; click('#sheet [data-al="iv"][data-v="15m"]'); $('#sheet [data-f="max_loss"]').value = '900'
+    step('algos: only Save after a stop (no start today)', !!$('#sheet [data-al="save"]') && !$('#sheet [data-al="save-start"]'))
+    click('#sheet [data-al="save"]'); await sleep(100)
+    step('algos: saved settings reach the laptop', algo.settings.symbols.join() === 'INFY,TCS' && algo.settings.interval === '15m' && algo.settings.max_loss === 900 && algo.settings.params.qty === 1, JSON.stringify(algo.settings))
+    console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0)
+  }
   if (process.env.ONLY === 'tax') { // ITR export: grandfathering fetched live, bonus at zero cost, the buys editor
     files['portfolio.json'] = JSON.stringify({ holdings: [{ sym: 'TCS', name: 'Tata Consultancy Services', isin: 'INE467B01029', et: '8345', qty: 30, avg: 1000,
       lots: [{ d: '2017-05-02', q: 20, p: 1200 }, { d: '2024-06-03', q: 10, p: 3800 }] }],
@@ -573,7 +613,7 @@ const UA = 'Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/120 Mobile Sa
   w.eval('hd.review = null'); await go('#/feed', 300)
   if (process.env.ONLY === 'dhan') { console.log(errors.length ? errors.join('\n') : 'no script errors'); w.close(); process.exit(0) }
   step('boot: Feed built from live ET data', $('#feed')?.children.length > 40, `${$('#feed')?.children.length} card slots, first: ${$('#feed .fk')?.textContent}`)
-  step('tabs', [...d.querySelectorAll('#tabs button')].map((b) => b.textContent).join(',') === 'Feed,Wealth,Markets,Sectors,Settings')
+  step('tabs', [...d.querySelectorAll('#tabs button')].map((b) => b.textContent).join(',') === 'Feed,Wealth,Markets,Sectors,Algos,Settings')
 
   await go('#/holdings', 800)
   step('holdings: empty state', /Your holdings, live/.test($('#view').textContent))

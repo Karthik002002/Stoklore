@@ -745,3 +745,27 @@ class SimulatorControlRequest(BaseModel):
     speed: float | None = Field(default=None, ge=0, le=10_000)
     paused: bool | None = None
     stop: bool = False
+
+
+class AlgoStartRequest(BaseModel):
+    """One strategy on live prices with pretend money. There is no field for real money on purpose."""
+    symbols: list[str] = Field(min_length=1, max_length=50)
+    interval: Literal["1m", "5m", "15m", "1H"] = "5m"
+    params: dict[Annotated[str, Field(pattern=r"^[a-z_][a-z0-9_]*$")], Annotated[float, Field(allow_inf_nan=False)]] = {}
+    max_loss: float = Field(default=2000, gt=0, le=1_000_000)
+    max_qty: int = Field(default=100, ge=1, le=100_000)
+    max_orders: int = Field(default=40, ge=1, le=1000)
+
+
+class AlgoPauseRequest(BaseModel):
+    paused: bool
+
+
+class AlgoAutoRequest(BaseModel):
+    on: bool
+
+
+class AlgoLevelsRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=30)
+    stop: float | None = None
+    target: float | None = None

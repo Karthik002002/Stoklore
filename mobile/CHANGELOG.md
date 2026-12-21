@@ -4,6 +4,7 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.7
+- **Algos tab:** the algos your own Stoklore runs at home, over your private Tailscale network, drawn by the app itself: today's P&L, each algo with one-tap start or pause, positions with their stop and target, finished trades and activity. Close & stop asks first. Paper money only.
 - **Money check-up** (Wealth → Goals → More): a score out of 100 and one thing to fix this month.
 - **Insurance check:** your life and health cover against your loans and expenses.
 - **Lent and borrowed:** who owes whom, with a reminder. It counts in net worth only if you choose.

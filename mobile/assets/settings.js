@@ -50,6 +50,8 @@ function setHub() {
       + go('chart', I.markets, '', { value: `${chartType() === 'candle' ? 'Candles' : 'Line'} · ${chartRange()}` }) + go('feed', I.feed, '', { value: filterOn(fd.filter) ? esc(filterName(fd.filter)) : 'Everything' }))
     + setSec('Alerts', go('notify', I.bell, '', { value: on ? 'On' : 'Off', warn: !on }) + go('widgets', I.widgets, ''))
     + setSec('Your data', go('privacy', I.lock, '', { value: lock === 'on' ? 'Locked' : lock === 'off' ? 'No lock' : '' }) + go('data', I.save, '', folder === null ? {} : { value: folder ? (at ? `Backed up ${ago(at)}` : 'Backup on') : 'No backup', warn: !folder && !emptyPortfolio(pf) }))
+    + (window.Native?.openLaptop ? setSec('Your laptop', setRow('data-act="laptop" data-v=""', 'Algos on your laptop', Native.laptop() ? '' : 'Watch, pause and stop them from here', { icon: I.trend, value: Native.laptop() ? 'Open' : 'Set up' })
+      + (Native.laptop() ? setRow('data-act="laptop" data-v="change"', 'Change address', esc(Native.laptop())) : '')) : '')
     + setSec('', go('about', I.info, ''))
 }
 function setTheme() {

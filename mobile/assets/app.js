@@ -194,7 +194,7 @@ function applyFonts() {
 }
 
 // ---- shell: top bar, tabs, routing -----------------------------------------------------------------
-const TABS = [['feed', 'Feed', I.feed], ['holdings', 'Wealth', I.wallet], ['markets', 'Markets', I.markets], ['sectors', 'Sectors', I.sectors], ['settings', 'Settings', I.gear]]
+const TABS = [['feed', 'Feed', I.feed], ['holdings', 'Wealth', I.wallet], ['markets', 'Markets', I.markets], ['sectors', 'Sectors', I.sectors], ['algos', 'Algos', I.trend], ['settings', 'Settings', I.gear]]
 const searchBtn = `<button class="icon" data-push="search" aria-label="Search">${I.search}</button>`
 const TAB_IDS = TABS.map((t) => t[0])
 $('tabs').innerHTML = TABS.map(([id, label, ic]) => `<button data-tab="${id}">${ic}<span>${label}</span></button>`).join('')
@@ -251,6 +251,7 @@ function route() {
   if (current.name === 'stock' && arg) stockScreen(arg.toUpperCase())
   else if (current.name === 'index' && arg) indexScreen(arg)
   else if (current.name === 'sectors') sectorsScreen()
+  else if (current.name === 'algos') algosScreen()
   else if (current.name === 'search') searchScreen(dir === 'push')
   else if (current.name === 'fund') fundScreen(arg)
   else if (current.name === 'reports') reportsScreen(arg)
@@ -2173,7 +2174,7 @@ function autoBackup(delay = 0) {
     else store.set('backup.day', todayIST())
   }, delay)
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) autoBackup() }) // settings changed meanwhile
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoBackup(); else if (current.name === 'settings' && !st.at) renderSettings() }) // settings changed meanwhile
 /** The folder picker answered: name '' = nothing picked; text = a backup already in that folder. */
 window.onBackupFolder = (name, text) => {
   if (!name) return toast('No folder picked')
@@ -2263,7 +2264,8 @@ function leavesSheet() {
   $('sheet').innerHTML = `<h3>What leaves this phone</h3><div class="mute" style="font-size:11px">Stoklore has no server and no account. These are the only places it talks to - the app refuses any other address (and "Network activity" shows what really happened).</div>
     <div class="fxh">Never sent anywhere</div><div class="note" style="padding:2px 0 6px">${NEVER_SENT.map((x) => `✓ ${esc(x)}`).join('<br>')}</div>
     <div class="panel" style="margin:6px 0">${NETWORK.filter(([host]) => !(playBuild() && /github\.com$/.test(host))).map(([host, who, why, carries, kind]) => `<div class="li" style="display:block"><div class="t1">${esc(who)} <span class="mute" style="font-weight:400">${esc(host)}</span></div>
-      <div class="t2" style="white-space:normal">For: ${esc(why)}<br>Carries: ${esc(carries)} · ${how[kind]}</div></div>`).join('')}</div>
+      <div class="t2" style="white-space:normal">For: ${esc(why)}<br>Carries: ${esc(carries)} · ${how[kind]}</div></div>`).join('')}${window.Native?.laptop?.() ? `<div class="li" style="display:block"><div class="t1">Your laptop <span class="mute" style="font-weight:400">${esc(Native.laptop())}</span></div>
+      <div class="t2" style="white-space:normal">For: the Algos page of your own Stoklore<br>Carries: your sign-in to it, and what you tap there. It can't see your holdings on this phone · only when you open it</div></div>` : ''}</div>
     <div class="note" style="padding:0 0 8px">Every one is HTTPS. The code is public: <button class="pill" data-ext="${esc(CREDIT.repo)}" data-pkg="">github.com/Karthik002002/Stoklore</button></div>
     <div class="btnrow fxbtns"><button class="btn primary" data-h="close">Done</button></div>`
   $('sheet').classList.add('on', 'big')
@@ -2539,6 +2541,7 @@ document.addEventListener('click', (e) => {
   if ((el = q('[data-w]')) && !el.disabled) return watchTap(el)
   if ((el = q('[data-r]')) && !el.disabled) return repTap(el)
   if ((el = q('[data-h]')) && !el.disabled) return holdTap(el)
+  if ((el = q('[data-al]'))) return algosTap(el) // the Algos tab, its sheet included
   if (q('#sheet')) return // taps inside the card keep it open
   if (sheetOn()) { closeSheet(); if (!q('[data-m]')) return }
   if ((el = q('[data-member]'))) return openMember(el.dataset.member, el)
@@ -2580,6 +2583,7 @@ document.addEventListener('click', (e) => {
       case 'schart': sx.chart = v; store.set('sectors.chart', v); return renderSectors()
       case 'tsize': sx.tsize = v; store.set('sectors.tsize', v); return renderSectors()
       case 'watch': return /^MF\d+$/.test(v) ? watchSheet(v, current.fund?.name) : watchSheet(v, sv.sym === v ? sv.meta?.name : null, sv.sym === v ? sv.meta?.id : null) // which lists (any number)
+      case 'laptop': return window.Native?.openLaptop(v === 'change')
       case 'lock': return window.Native?.setLock(v === '1')
       case 'upd-check': toast('Checking for updates…'); return checkUpdate(true)
       case 'upd-auto': { const pf = portfolio(); savePortfolio({ ...pf, updates: !pf.updates }); return renderSettings() }

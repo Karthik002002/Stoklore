@@ -20,12 +20,30 @@ pg_isready >/dev/null 2>&1 || { echo "Postgres didn't come up after 30s" >&2; ex
 
 # curl -s -o /dev/null http://localhost:11434 || { echo "ollama is not running - start it with 'ollama serve'" >&2; exit 1; }
 
+# ./scripts/run.sh --phone: one port, :8010, with the built pages on it, for opening from a phone over
+# Tailscale (docs/algos.md). No reload and no Vite, so editing code can't interrupt an algo, and the Mac
+# stays awake while this runs and is plugged in.
+PHONE=
+[ "${1:-}" = "--phone" ] && PHONE=1
+if [ -n "$PHONE" ]; then
+  (cd frontend && npm run build)
+  if command -v caffeinate >/dev/null; then caffeinate -s -w $$ & fi
+fi
+
 # app/main.py runs the movers scan itself in a background thread on startup (see _startup()
 # there) so the server and frontend come up immediately instead of blocking here.
 
 trap 'kill $(jobs -p) 2>/dev/null' EXIT
-.venv/bin/uvicorn app.main:app --port 8010 --reload &
-(cd frontend && npm run dev -- --port 5180) &
+if [ -n "$PHONE" ]; then
+  .venv/bin/uvicorn app.main:app --port 8010 &
+else
+  # Watch only the API's own code. Plain --reload re-checks every .py under the repo, .venv included
+  # (20,000+), four times a second: that alone held a core at ~80% all day. Like this it is under 1%.
+  .venv/bin/uvicorn app.main:app --port 8010 --reload --reload-dir app --reload-dir simulator --reload-delay 2 &
+  (cd frontend && npm run dev -- --port 5180) &
+  # :8010 serves frontend/dist (the phone over Tailscale opens it), so rebuild it on every change too.
+  (cd frontend && npx vite build --watch --logLevel warn) &
+fi
 
 # Always the same fixed port - litellm.config.example.yaml documents Proxy URL as
 # http://localhost:4000, and a stale process from a previous run silently squatting on a

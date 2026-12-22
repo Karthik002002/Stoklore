@@ -94,6 +94,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
   const [pin, setPin] = useState('')
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
+  const [otp, setOtp] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [showRecovery, setShowRecovery] = useState<string | null>(null)
   const [forced, setForced] = useState<Mode | null>(null)
@@ -112,6 +113,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
     setPassword('')
     setPin('')
     setCode('')
+    setOtp('')
   }
 
   const onSignedIn = (recoveryCode?: string) => {
@@ -129,7 +131,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
       if (mode === 'setup') return setupAccount({ username: name, password, pin })
       if (mode === 'unlock') return unlockRequest(pin)
       if (mode === 'recover') return recoverAccount(code, password, pin)
-      return loginRequest(password, pin)
+      return loginRequest(password, pin, otp)
     },
     onSuccess: (res) => onSignedIn((res as { recovery_code?: string }).recovery_code),
     onError: (e) => {
@@ -165,7 +167,7 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
         ? code.trim().length > 0 && password.length >= 8 && pin.length >= pinLength
         : mode === 'setup'
           ? name.trim().length > 0 && password.length >= 8 && pin.length >= pinLength
-          : password.length > 0 && pin.length >= pinLength
+          : password.length > 0 && pin.length >= pinLength && (!status?.totp || otp.length === 6)
 
   const title = {
     setup: 'Create your login',
@@ -248,6 +250,19 @@ export default function LoginGate({ children }: { children: React.ReactNode }) {
           className="font-mono tracking-[0.3em]"
           hint={mode === 'login' || mode === 'unlock' ? undefined : `${pinLength}-12 digits`}
         />
+
+        {mode === 'login' && status?.totp && (
+          <Field
+            label="Authenticator code"
+            value={otp}
+            onChange={(v) => setOtp(v.replace(/\D/g, '').slice(0, 6))}
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            maxLength={6}
+            className="font-mono tracking-[0.3em]"
+            hint="The 6 digits in your authenticator app. Lost it? Use the recovery code."
+          />
+        )}
 
         {error && (
           <p className="rounded-md bg-destructive/10 px-2 py-1.5 text-xs text-destructive">{error}</p>

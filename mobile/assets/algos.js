@@ -1,9 +1,9 @@
 // The Algos tab: the algos Stoklore runs on the user's laptop (docs/algos.md), drawn by this app. Data comes from
 // the laptop's /api/algos through MainActivity.laptopApi (its address and sign-in are LaptopActivity's), and is
 // the laptop's: every string from it is escaped. Paper money only; nothing here can place a real order.
-const al = { s: null, err: null, code: 0, view: 'now', busy: '', timer: 0 }
+const al = { s: null, h: null, err: null, code: 0, view: 'now', busy: '', timer: 0 }
 const AL_AWAKE = ['preparing', 'running', 'stopping']
-const AL_VIEWS = [['now', 'Now'], ['positions', 'Positions'], ['trades', 'Trades'], ['activity', 'Activity']]
+const AL_VIEWS = [['now', 'Now'], ['positions', 'Positions'], ['trades', 'Trades'], ['activity', 'Activity'], ['server', 'Server']]
 
 const lapi = (method, path, body) => new Promise((resolve) => {
   if (!window.Native?.laptopApi) return resolve({ status: 0, body: 'Open this inside the app.' })
@@ -32,6 +32,7 @@ async function alLoad() {
   al.code = r.status
   if (r.status === 200) { try { al.s = JSON.parse(r.body); al.err = null } catch { al.err = 'The laptop sent something unreadable' } }
   else al.err = r.status === -1 ? 'setup' : r.status === 401 ? 'signin' : r.status >= 502 ? 'Stoklore isn’t running on the laptop. On it, run ./scripts/run.sh --phone' : r.status ? `The laptop answered with error ${r.status}` : 'offline'
+  if (al.view === 'server') { const h = await lapi('GET', '/api/algos/health'); if (h.status === 200) try { al.h = JSON.parse(h.body) } catch { /* next poll */ } }
   if (current.name === 'algos') renderAlgos()
 }
 
@@ -75,7 +76,7 @@ function renderAlgos() {
   if (!s) { view.innerHTML = '<div class="state">Asking your laptop…</div>'; return }
   const pills = `<div class="al-pills">${AL_VIEWS.map(([k, l]) => `<button data-al="view" data-v="${k}" class="${al.view === k ? 'on' : ''}">${l}</button>`).join('')}</div>`
   const stale = al.err ? `<div class="err">Can’t reach the laptop right now: this may be old.</div>` : ''
-  view.innerHTML = pills + stale + ({ now: alNow, positions: alPositions, trades: alTrades, activity: alActivity })[al.view](s)
+  view.innerHTML = pills + stale + ({ now: alNow, positions: alPositions, trades: alTrades, activity: alActivity, server: alServer })[al.view](s)
   const open = alSheetIs('[data-alsheet]')
   if (open) alSheet(open.dataset.alsheet)
 }
@@ -155,6 +156,15 @@ function alTrades(s) {
       <div class="r"><div class="t1 ${alTone(r.pnl)}">${alMoney(r.pnl)}</div></div></div>`).join('')}</div>`
 }
 
+// GET /api/algos/health (app/services/health.py): ok true = fine, false = a problem, null = just so you know
+function alServer() {
+  const h = al.h
+  if (!h) return '<div class="state">Checking the server…</div>'
+  const dot = (ok) => `<span class="al-dot ${ok === false ? 'down' : ok ? 'up' : 'mute'}"></span>`
+  return `<div class="panel"><div class="li">${dot(h.ok)}<div class="grow"><div class="t1">${h.ok ? 'All good' : 'Something needs a look'}</div><div class="mute">${esc(h.host)}${h.uptime ? ` · up ${esc(h.uptime)}` : ''} · checked ${new Date(h.checked * 1000).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</div></div></div></div>
+  <div class="panel">${h.checks.map((c) => `<div class="li">${dot(c.ok)}<div class="grow" style="white-space:normal"><div class="t1">${esc(c.name)}</div><div class="mute">${esc(c.detail)}</div></div></div>`).join('')}</div>`
+}
+
 function alActivity(s) {
   const rows = [
     ...(s.actions ?? []).map((x) => ({ t: x.t, text: `${x.who === 'auto' ? 'Auto' : 'You'}: ${x.what}` })),
@@ -230,7 +240,7 @@ function alConfirm(title, text, yes, act, v) {
 function algosTap(el) {
   const v = el.dataset.v, s = al.s, a = s?.algos.find((x) => x.strategy === v), p = `/api/algos/${encodeURIComponent(v || '')}`
   switch (el.dataset.al) {
-    case 'view': al.view = v; return renderAlgos()
+    case 'view': al.view = v; renderAlgos(); return v === 'server' ? alLoad() : undefined
     case 'retry': al.err = null; renderAlgos(); return alLoad()
     case 'address': return Native.openLaptop(true)
     case 'signin': return Native.openLaptop(false)

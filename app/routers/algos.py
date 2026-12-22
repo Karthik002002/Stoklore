@@ -3,7 +3,7 @@ or here. Pretend money only - see app/services/algos.py."""
 from fastapi import APIRouter, HTTPException
 
 from app.schemas import AlgoAutoRequest, AlgoLevelsRequest, AlgoPauseRequest, AlgoStartRequest
-from app.services import algos
+from app.services import algos, health
 
 router = APIRouter(tags=["algos"])
 
@@ -21,6 +21,11 @@ def _do(fn, *args):
 @router.get("/api/algos")
 def algos_state():
     return algos.state()
+
+
+@router.get("/api/algos/health")
+def algos_health():
+    return health.report()
 
 
 @router.get("/api/algos/bars")

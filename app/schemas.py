@@ -294,12 +294,15 @@ class SetupRequest(BaseModel):
     pin: str
     current_password: str | None = None
     current_pin: str | None = None
+    current_code: str | None = None
 
 
 class LoginRequest(BaseModel):
-    """The full login - and the re-proof before handing out a new recovery code."""
+    """The full login - and the re-proof before handing out a new recovery code. `code` is the
+    authenticator app's 6 digits, required once it is turned on."""
     password: str
     pin: str
+    code: str | None = None
 
 
 class UnlockRequest(BaseModel):

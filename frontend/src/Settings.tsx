@@ -53,6 +53,9 @@ import {
   TabsList,
   TabsPanel,
   TabsTab,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
 } from '@/design-system'
 import { BrokerLogo } from '@/BrokerLogo'
 import ChartTemplatesTab from '@/ChartTemplatesTab'
@@ -104,6 +107,9 @@ import {
   changeCredentials,
   getAuthStatus,
   newRecoveryCode,
+  totpConfirm,
+  totpOff,
+  totpStart,
   getClassifierConfig,
   setClassifierConfig,
   setScreenerConfig,
@@ -509,6 +515,19 @@ function ScreenerTab() {
 
 /** The one account. Password + PIN, a 48-hour trusted-device window, and the recovery code.
  *  See docs/authentication.md. */
+/** A disabled button fires no hover, so the tooltip hangs off a wrapping span instead. */
+function Why({ why, children }: { why?: string; children: ReactNode }) {
+  if (!why) return <>{children}</>
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="inline-block cursor-not-allowed" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{why}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function AccountTab() {
   const queryClient = useQueryClient()
   const { data: status } = useQuery({ queryKey: ['authStatus'], queryFn: getAuthStatus })
@@ -518,20 +537,62 @@ function AccountTab() {
   const [password, setPassword] = useState('')
   const [pin, setPin] = useState('')
   const [code, setCode] = useState<string | null>(null)
+  const [currentOtp, setCurrentOtp] = useState('')
+  const [setupKey, setSetupKey] = useState<{ secret: string; uri: string; qr: string } | null>(null)
+  const [firstOtp, setFirstOtp] = useState('')
 
   useEffect(() => {
     if (status?.username) setUsername((u) => u || status.username || '')
   }, [status?.username])
 
   const minPin = status?.pin_length ?? 6
-  const proven = currentPassword.length > 0 && currentPin.length >= minPin
+  const proven =
+    currentPassword.length > 0 && currentPin.length >= minPin && (!status?.totp || currentOtp.length === 6)
+  const why = proven
+    ? undefined
+    : `Enter your current password and PIN${status?.totp ? ' and authenticator code' : ''} in "Confirm it's you" first`
+  const forget = () => {
+    setCurrentPassword('')
+    setCurrentPin('')
+    setCurrentOtp('')
+  }
+
+  const totpBegin = useMutation({
+    mutationFn: () => totpStart(currentPassword, currentPin),
+    onSuccess: (r) => {
+      setSetupKey(r)
+      forget()
+    },
+    onError: (e) => toast.error(e.message),
+  })
+  const totpOn = useMutation({
+    mutationFn: () => totpConfirm(firstOtp),
+    onSuccess: () => {
+      setSetupKey(null)
+      setFirstOtp('')
+      queryClient.invalidateQueries({ queryKey: ['authStatus'] })
+      toast.success('Authenticator on — every other browser was signed out')
+    },
+    onError: (e) => toast.error(e.message),
+  })
+  const totpStop = useMutation({
+    mutationFn: () => totpOff(currentPassword, currentPin, currentOtp),
+    onSuccess: () => {
+      forget()
+      queryClient.invalidateQueries({ queryKey: ['authStatus'] })
+      toast.success('Authenticator off')
+    },
+    onError: (e) => toast.error(e.message),
+  })
 
   const save = useMutation({
     mutationFn: () =>
-      changeCredentials({ username, password, pin }, { password: currentPassword, pin: currentPin }),
+      changeCredentials(
+        { username, password, pin },
+        { password: currentPassword, pin: currentPin, code: currentOtp },
+      ),
     onSuccess: () => {
-      setCurrentPassword('')
-      setCurrentPin('')
+      forget()
       setPassword('')
       setPin('')
       queryClient.invalidateQueries({ queryKey: ['authStatus'] })
@@ -541,19 +602,18 @@ function AccountTab() {
   })
 
   const regenerate = useMutation({
-    mutationFn: () => newRecoveryCode(currentPassword, currentPin),
+    mutationFn: () => newRecoveryCode(currentPassword, currentPin, currentOtp),
     onSuccess: (r) => {
       setCode(r.recovery_code)
-      setCurrentPassword('')
-      setCurrentPin('')
+      forget()
       toast.success('New code issued — the previous one no longer works')
     },
     onError: (e) => toast.error(e.message),
   })
 
   return (
-    <div className="max-w-md space-y-4">
-      <div>
+    <div className="grid max-w-5xl gap-4 lg:grid-cols-2">
+      <div className="lg:col-span-2">
         <p className="text-sm font-medium">Signed in as {status?.username ?? '—'}</p>
         <p className="text-xs text-muted-foreground">
           One account, on this machine only. Sign in with the password and PIN; for the next 48 hours this
@@ -562,26 +622,37 @@ function AccountTab() {
         </p>
       </div>
 
-      <div className="space-y-2 rounded-md border border-border p-3">
+      <div className="space-y-2 rounded-md border border-border p-3 lg:col-span-2">
         <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           Confirm it's you
         </p>
-        <Input
-          type="password"
-          placeholder="Current password"
-          autoComplete="current-password"
-          value={currentPassword}
-          onChange={(e) => setCurrentPassword(e.target.value)}
-        />
-        <Input
-          type="password"
-          inputMode="numeric"
-          placeholder="Current PIN"
-          autoComplete="off"
-          value={currentPin}
-          onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ''))}
-        />
-        <p className="text-xs text-muted-foreground">Needed for both actions below.</p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Input
+            type="password"
+            placeholder="Current password"
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => setCurrentPassword(e.target.value)}
+          />
+          <Input
+            type="password"
+            inputMode="numeric"
+            placeholder="Current PIN"
+            autoComplete="off"
+            value={currentPin}
+            onChange={(e) => setCurrentPin(e.target.value.replace(/\D/g, ''))}
+          />
+          {status?.totp && (
+            <Input
+              inputMode="numeric"
+              placeholder="Authenticator code"
+              autoComplete="one-time-code"
+              value={currentOtp}
+              onChange={(e) => setCurrentOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">Needed for every action below.</p>
       </div>
 
       <div className="space-y-2 rounded-md border border-border p-3">
@@ -602,16 +673,18 @@ function AccountTab() {
           value={pin}
           onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
         />
-        <Button
-          size="sm"
-          disabled={
-            !proven || !username.trim() || password.length < 8 || pin.length < minPin || save.isPending
-          }
-          onClick={() => save.mutate()}
-        >
-          {save.isPending && <Spinner className="size-4" />}
-          Change credentials
-        </Button>
+        <Why why={why}>
+          <Button
+            size="sm"
+            disabled={
+              !proven || !username.trim() || password.length < 8 || pin.length < minPin || save.isPending
+            }
+            onClick={() => save.mutate()}
+          >
+            {save.isPending && <Spinner className="size-4" />}
+            Change credentials
+          </Button>
+        </Why>
         <p className="text-xs text-muted-foreground">
           Saving ends every session except this one, and untrusts every other browser — which is how you cut
           off a device you no longer have.
@@ -630,18 +703,98 @@ function AccountTab() {
             {code}
           </p>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!proven || regenerate.isPending}
-          onClick={() => regenerate.mutate()}
-        >
-          {regenerate.isPending && <Spinner className="size-4" />}
-          Issue a new recovery code
-        </Button>
+        <Why why={why}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={!proven || regenerate.isPending}
+            onClick={() => regenerate.mutate()}
+          >
+            {regenerate.isPending && <Spinner className="size-4" />}
+            Issue a new recovery code
+          </Button>
+        </Why>
         <p className="text-xs text-muted-foreground">
           Copy it now — it is stored hashed and cannot be shown again. Anyone holding it can reset the login
           from anywhere, so keep it where you keep the password.
+        </p>
+      </div>
+
+      <div className="space-y-2 rounded-md border border-border p-3">
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          Authenticator app
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {status?.totp
+            ? 'On. Every full sign-in, on any browser or the phone app, also asks for the 6-digit code. The PIN-only unlock inside 48 hours does not.'
+            : 'Off. Turn it on and every full sign-in also needs a 6-digit code from an authenticator app on your phone.'}
+        </p>
+        {setupKey ? (
+          <div className="space-y-2">
+            <img
+              src={setupKey.qr}
+              alt="QR code to scan with the authenticator app"
+              className="mx-auto size-44 rounded-md bg-white p-2"
+            />
+            <p className="text-xs">
+              Scan it with the authenticator app, or add an account with this setup key (time-based), or{' '}
+              <a className="underline" href={setupKey.uri}>
+                open it in the app
+              </a>{' '}
+              on this phone:
+            </p>
+            <p className="rounded-md border bg-muted/40 p-2 text-center font-mono text-sm tracking-wider break-all select-all">
+              {setupKey.secret.match(/.{1,4}/g)?.join(' ')}
+            </p>
+            <Input
+              inputMode="numeric"
+              placeholder="First 6-digit code from the app"
+              autoComplete="one-time-code"
+              value={firstOtp}
+              onChange={(e) => setFirstOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+            />
+            <Button
+              size="sm"
+              disabled={firstOtp.length !== 6 || totpOn.isPending}
+              onClick={() => totpOn.mutate()}
+            >
+              {totpOn.isPending && <Spinner className="size-4" />}
+              Turn on
+            </Button>
+          </div>
+        ) : status?.totp ? (
+          <Why why={why}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!proven || totpStop.isPending}
+              onClick={() => totpStop.mutate()}
+            >
+              {totpStop.isPending && <Spinner className="size-4" />}
+              Turn off
+            </Button>
+          </Why>
+        ) : (
+          <Why why={why}>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!proven || totpBegin.isPending}
+              onClick={() => totpBegin.mutate()}
+            >
+              {totpBegin.isPending && <Spinner className="size-4" />}
+              Set up
+            </Button>
+          </Why>
+        )}
+        {!setupKey && !proven && (
+          <p className="text-xs text-amber-500">
+            Enter your current password and PIN{status?.totp ? ' and a code' : ''} in “Confirm it's you” above
+            first.
+          </p>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Lost the phone with the app? The recovery code resets the login and turns the authenticator off.
         </p>
       </div>
     </div>
@@ -1866,7 +2019,9 @@ export default function Settings() {
       <div>
         <button
           type="button"
-          onClick={() => (history.length > 1 ? history.back() : navigate({ to: '/settings', search: {} as never }))}
+          onClick={() =>
+            history.length > 1 ? history.back() : navigate({ to: '/settings', search: {} as never })
+          }
           className="mb-2 flex h-10 items-center gap-1 text-sm text-accent"
         >
           <ChevronLeftIcon className="size-4" /> Settings

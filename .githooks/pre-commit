@@ -25,7 +25,10 @@ fi
 # --- Python: pip-audit takes about a minute, so only when requirements.txt changes.
 if grep -qx 'requirements.txt' <<<"$staged"; then
   if [ -x .venv/bin/pip-audit ]; then
+    # Ignored: orjson 3.13.0 (via scrapling) has no fixed release yet. Drop these once one ships.
     .venv/bin/pip-audit --progress-spinner off \
+      --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+      --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 \
       || fail "pip-audit found vulnerable Python packages (fix versions are listed above)"
   else
     echo "pre-commit: pip-audit not installed, Python check skipped (.venv/bin/pip install pip-audit)" >&2

@@ -225,6 +225,7 @@ function beatTap(el) {
 const spin = (on) => $('refresh')?.classList.toggle('spin', on)
 function setTop({ title, small = '', back = false, right = '', sub = '' }) {
   if (current.name !== 'search' && !right.includes('data-push="search"')) right = searchBtn + right // search is on every screen
+  right = `<button class="trade-go" data-act="trade" aria-label="Trade">Trade</button>` + right // Trade mode (trade.js), from every screen
   $('top').innerHTML = `<div class="bar">${back ? `<button class="back" data-back aria-label="Back">${I.back}</button>` : '<div class="logo"><img src="logo.svg" alt=""></div>'}
     <h1>${esc(title)}<small id="top-small">${small}</small></h1>${right}</div>${sub ? `<div class="sub">${sub}</div>` : ''}`
 }
@@ -277,6 +278,7 @@ window.addEventListener('hashchange', (e) => {
   route()
 })
 window.onBack = () => {
+  if (tradeBack()) return true
   if (sheetOn()) { closeSheet(); return true }
   if (zoomOn()) { closeZoom(); return true }
   if (current.name === 'holdings' && hd.review) { hd.review = null; renderHoldings(); return true }
@@ -2500,6 +2502,7 @@ document.addEventListener('click', (e) => {
   if (t.closest('select, input')) return
   const q = (sel) => t.closest(sel)
   let el
+  if (q('[data-act="trade"]')) return tradeOpen()
   if ((el = q('[data-ext]'))) return extOpen(el.dataset.pkg, el.dataset.ext)
   if ((el = q('[data-app="dhan"]'))) return window.Native ? Native.openDhan(el.dataset.sym, el.dataset.url) : window.open(el.dataset.url)
   if ((el = q('[data-push]'))) return push(el.dataset.push)

@@ -6,6 +6,8 @@ why it exists, see the main [README](../README.md) — these docs are the
 
 - [Login](authentication.md) — the account, the session, and what the gate covers
 - [Installation](installation.md) — prerequisites, setup and per-OS commands
+- [Running on a server](server.md) — Stoklore and the algos on a small Tailscale-only server, deployed from the laptop with scripts/deploy.sh
+- [Trade mode](trade-app.md) — the phone app's own five-tab trading screens (paper orders), served by /api/trade
 - [Docker](docker.md) — run with `docker compose`, optional Ollama/LiteLLM/Langfuse, publish the image
 - [Dashboard & Watchlists](dashboard.md)
 - [Chat Agent](chat-agent.md)

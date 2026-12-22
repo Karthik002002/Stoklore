@@ -21,6 +21,15 @@ from app.core import auth  # noqa: E402
 
 # --- hashing (no database) ------------------------------------------------------------------------
 
+# TOTP: RFC 6238 appendix B (SHA1, T=59s -> 94287082, last 6 digits), drift window, and junk refused.
+import base64  # noqa: E402
+_rfc = base64.b32encode(b"12345678901234567890").decode()
+assert auth.totp(_rfc, 59 // 30) == "287082"
+assert auth._totp_match(_rfc, "287082", now=59) == 1
+assert auth._totp_match(_rfc, "287 082", now=59 + 30) == 1, "one step of clock drift is allowed"
+assert auth._totp_match(_rfc, "287082", now=59 + 90) is None, "an old code is refused"
+assert auth._totp_match(_rfc, "28708", now=59) is None and auth._totp_match("", "287082") is None
+
 stored = auth.hash_secret("correct horse battery staple")
 assert stored.startswith("scrypt$")
 assert "correct horse" not in stored, "the secret itself must not be recoverable from the hash"
@@ -276,7 +285,7 @@ assert not auth.configured(), "the script should clear the account"
 assert drive_by.get("/api/manual-trades").status_code == 401, "wiped means closed, not open"
 assert drive_by.get("/api/auth/status").json() == {
     "configured": False, "authenticated": False, "device_trusted": False, "username": None,
-    "pin_length": auth.MIN_PIN, "has_recovery_code": False,
+    "pin_length": auth.MIN_PIN, "has_recovery_code": False, "totp": False,
 }
 
 reset_account()

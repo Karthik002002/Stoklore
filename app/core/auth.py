@@ -75,6 +75,8 @@ USERNAME_KEY = "auth_username"  # a label, not a credential - see check_credenti
 PASSWORD_KEY = "auth_password_hash"
 PIN_KEY = "auth_pin_hash"
 RECOVERY_KEY = "auth_recovery_hash"
+TOTP_KEY = "auth_totp_secret"  # base32; must be readable to compute codes, so not hashed
+TOTP_PENDING_KEY = "auth_totp_pending"  # shown during setup, active only once a code confirms it
 
 
 # --- hashing -------------------------------------------------------------------------------------
@@ -326,6 +328,70 @@ def has_recovery_code() -> bool:
 def clear_credentials() -> None:
     """Back to an unconfigured app: no account, no sessions, no trusted devices, no recovery code.
     The next visitor from the machine itself sets it up again."""
-    for key in (USERNAME_KEY, PASSWORD_KEY, PIN_KEY, RECOVERY_KEY):
+    for key in (USERNAME_KEY, PASSWORD_KEY, PIN_KEY, RECOVERY_KEY, TOTP_KEY, TOTP_PENDING_KEY):
         db.set_setting_value(key, "")
     end_all_sessions()
+
+
+# --- authenticator app (TOTP, RFC 6238) ------------------------------------------------------------
+# Stdlib: HMAC-SHA1, 30-second steps, 6 digits - what every authenticator app speaks by default.
+
+TOTP_STEP = 30
+_last_step = {"n": 0}  # ponytail: in-memory replay guard, one worker; move to the DB if uvicorn runs >1
+
+
+def totp(secret: str, step: int) -> str:
+    import base64
+    import struct
+
+    key = base64.b32decode(secret.upper() + "=" * (-len(secret) % 8))
+    mac = hmac.new(key, struct.pack(">Q", step), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    return f"{(struct.unpack('>I', mac[off:off + 4])[0] & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def _totp_match(secret: str, code: str, now: float | None = None) -> int | None:
+    """The step the code belongs to (one step either side allowed for clock drift), or None."""
+    code = "".join(c for c in (code or "") if c.isdigit())
+    if not secret or len(code) != 6:
+        return None
+    step = int((now or time.time()) // TOTP_STEP)
+    return next((s for s in (step - 1, step, step + 1) if hmac.compare_digest(totp(secret, s), code)), None)
+
+
+def totp_enabled() -> bool:
+    return bool(db.get_setting_value(TOTP_KEY))
+
+
+def check_totp(code: str) -> bool:
+    """True when the authenticator is off, or the code is right and hasn't been used already."""
+    secret = db.get_setting_value(TOTP_KEY)
+    if not secret:
+        return True
+    step = _totp_match(secret, code)
+    if step is None or step <= _last_step["n"]:
+        return False
+    _last_step["n"] = step
+    return True
+
+
+def start_totp() -> str:
+    import base64
+
+    secret = base64.b32encode(secrets.token_bytes(20)).decode().rstrip("=")
+    db.set_setting_value(TOTP_PENDING_KEY, secret)
+    return secret
+
+
+def confirm_totp(code: str) -> bool:
+    pending = db.get_setting_value(TOTP_PENDING_KEY)
+    if not pending or _totp_match(pending, code) is None:
+        return False
+    db.set_setting_value(TOTP_KEY, pending)
+    db.set_setting_value(TOTP_PENDING_KEY, "")
+    return True
+
+
+def disable_totp() -> None:
+    db.set_setting_value(TOTP_KEY, "")
+    db.set_setting_value(TOTP_PENDING_KEY, "")

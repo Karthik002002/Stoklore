@@ -28,6 +28,22 @@ you're handing to someone else.
 **Settings › Account** changes the password/PIN (re-proving the current ones) and issues a fresh
 recovery code. Changing credentials signs every other browser out *and* untrusts them.
 
+## Authenticator app (optional)
+
+Settings › Account › Authenticator app › **Set up**. Confirm with your password and PIN, add the
+QR code (or type the setup key) into any authenticator app, time-based, 6 digits; on the phone, "open it in the app" adds it
+in one tap), then type its first code to turn it on. Turning it on signs every other browser out.
+
+From then on every **full** sign-in needs the code too: every browser, and the phone app, since it
+signs in through the same page. The PIN-only unlock inside 48 hours is unchanged. Changing the
+login, issuing a recovery code and turning the authenticator off also ask for a current code.
+
+- Codes are checked with one 30-second step of clock drift either side, and each code works once.
+- The secret is stored readable in settings (it has to be, to compute codes), unlike the hashed
+  password and PIN.
+- **Lost the phone?** The recovery code resets the login and turns the authenticator off.
+  `python -m app.reset_login` on the server clears it too.
+
 ## If you forget the password or PIN
 
 | Where you are | What to do |

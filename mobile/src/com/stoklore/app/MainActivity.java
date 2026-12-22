@@ -349,7 +349,7 @@ public class MainActivity extends Activity {
     }
 
     /** The Algos tab: one call to the user's own Stoklore (LaptopActivity.address), answered on window.onNative.
-     *  Only /api/algos paths, only that address, with the sign-in cookie LaptopActivity's page got. Status 401 =
+     *  Only /api/algos and /api/trade/ paths (Trade mode, trade.js), only that address, with the sign-in cookie LaptopActivity's page got. Status 401 =
      *  not signed in there yet; -1 = no address set. */
     @JavascriptInterface
     public void laptopApi(final String id, final String method, final String path, final String body) {
@@ -358,7 +358,7 @@ public class MainActivity extends Activity {
             int status = 0;
             String out = "";
             if (base == null) status = -1;
-            else if (!path.startsWith("/api/algos") || path.contains("..") || !("GET".equals(method) || "POST".equals(method))) out = "not allowed";
+            else if (!(path.startsWith("/api/algos") || path.startsWith("/api/trade/")) || path.contains("..") || !("GET".equals(method) || "POST".equals(method))) out = "not allowed";
             else try {
                 java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + path).openConnection();
                 c.setConnectTimeout(8000);

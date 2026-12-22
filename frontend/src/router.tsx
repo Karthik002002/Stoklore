@@ -861,7 +861,8 @@ const routeTree = rootRoute.addChildren([
 
 // A phone opens on the phone app (/m). Only the first page of a visit: from there every page is a tap away,
 // and a link to a particular page (an alert's, say) still opens that page. The Android app opens /algos.
-if (isPhone() && ['/', '/algos', '/phone'].includes(location.pathname)) history.replaceState(null, '', '/m/now')
+if (isPhone() && ['/', '/algos', '/phone'].includes(location.pathname))
+  history.replaceState(null, '', '/m/now')
 
 export const router = createRouter({ routeTree, defaultErrorComponent: PageError })
 

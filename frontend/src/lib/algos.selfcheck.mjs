@@ -108,30 +108,62 @@ assert.deepEqual(
 )
 assert.deepEqual(names(ran('a', null)), [])
 console.log('algos ok')
-{ // the phone's tabs
+{
+  // the phone's tabs
   const { holdingsOf, tradesOf, activityOf, scheduleOf } = await import('./algos.ts')
-  const a = { strategy: 'ema', live: live({ positions: [['TCS', 5, 3000, 3010, at(10, 35)], ['INFY', -2, 1500, 1490, 0]], trades: [['SBIN', at(9, 30), at(10, 0), 10, 800, 810, 100], ['ITC', at(11), at(11, 30), -4, 400, 405, -20]] }) }
+  const a = {
+    strategy: 'ema',
+    live: live({
+      positions: [
+        ['TCS', 5, 3000, 3010, at(10, 35)],
+        ['INFY', -2, 1500, 1490, 0],
+      ],
+      trades: [
+        ['SBIN', at(9, 30), at(10, 0), 10, 800, 810, 100],
+        ['ITC', at(11), at(11, 30), -4, 400, 405, -20],
+      ],
+    }),
+  }
   const b = { strategy: 'pull', live: live({ trades: [['HDFC', 0, at(12), 1, 100, 90, -10]] }) }
   const h = holdingsOf([a, b, { strategy: 'off', live: null }])
-  assert.deepEqual([h.rows.map((r) => r.sym), h.inUse, h.pnl, h.rows[0].algo], [['TCS', 'INFY'], 18000, 70, 'ema'])
+  assert.deepEqual(
+    [h.rows.map((r) => r.sym), h.inUse, h.pnl, h.rows[0].algo],
+    [['TCS', 'INFY'], 18000, 70, 'ema'],
+  )
   const t = tradesOf([a, b])
   assert.deepEqual([t.rows.map((r) => r.sym), t.wins, t.losses, t.pnl], [['HDFC', 'ITC', 'SBIN'], 1, 2, 70])
-  assert.deepEqual(tradesOf([a, b], 'pull').rows.map((r) => r.sym), ['HDFC'])
+  assert.deepEqual(
+    tradesOf([a, b], 'pull').rows.map((r) => r.sym),
+    ['HDFC'],
+  )
   const act = activityOf([a, b])
-  assert.equal(act[0].text, 'pull sold 1 HDFC at 90'); assert.equal(act[0].pnl, -10)
+  assert.equal(act[0].text, 'pull sold 1 HDFC at 90')
+  assert.equal(act[0].pnl, -10)
   assert.ok(act.some((x) => x.text === 'ema bought 5 TCS at 3,000'))
   assert.ok(act.some((x) => x.text === 'ema bought back 4 ITC at 405'))
-  assert.ok(!act.some((x) => /HDFC at 100/.test(x.text)), 'an entry from before a restart has no time: left out')
+  assert.ok(
+    !act.some((x) => /HDFC at 100/.test(x.text)),
+    'an entry from before a restart has no time: left out',
+  )
   assert.equal(act.length, 6)
   const s = scheduleOf(at(9, 10), true, null)
-  assert.deepEqual(s.slice(0, 3).map((x) => [x.time, x.past, x.next]), [['08:50', true, false], ['09:05', true, false], ['09:15', false, true]])
+  assert.deepEqual(
+    s.slice(0, 3).map((x) => [x.time, x.past, x.next]),
+    [
+      ['08:50', true, false],
+      ['09:05', true, false],
+      ['09:15', false, true],
+    ],
+  )
   assert.equal(scheduleOf(at(9, 10), false, null)[0].what, 'Market opens')
   assert.ok(scheduleOf(at(9, 10), true, 'The market is closed today').every((x) => !x.past && !x.next))
   console.log('phone tabs ok')
 }
-{ // levels on a position's chart
+{
+  // levels on a position's chart
   const { levelOk, riskReward, holdingsOf, activityOf } = await import('./algos.ts')
-  const long = { qty: 30, avg: 3350, last: 3362 }, short = { qty: -10, avg: 500, last: 495 }
+  const long = { qty: 30, avg: 3350, last: 3362 },
+    short = { qty: -10, avg: 500, last: 495 }
   assert.ok(levelOk('stop', 3310, long) && !levelOk('stop', 3370, long) && !levelOk('stop', 2500, long))
   assert.ok(levelOk('target', 3430, long) && !levelOk('target', 3360, long))
   assert.ok(levelOk('stop', 510, short) && !levelOk('stop', 490, short) && levelOk('target', 480, short))
@@ -139,10 +171,38 @@ console.log('algos ok')
   assert.deepEqual(riskReward(long, 3310, 3430), { risk: 1200, reward: 2400, r: 2 })
   assert.deepEqual(riskReward(short, 510, 480), { risk: 100, reward: 200, r: 2 })
   assert.equal(riskReward(long, null, 3430).r, null)
-  const a = { strategy: 'x', levels: { TCS: { stop: 3300, target: null } }, live: { positions: [['TCS', 1, 3350, 3360, 0, 3200, 3500], ['INFY', 1, 1500, 1500, 0, 0, 1600]], trades: [] } }
+  const a = {
+    strategy: 'x',
+    levels: { TCS: { stop: 3300, target: null } },
+    live: {
+      positions: [
+        ['TCS', 1, 3350, 3360, 0, 3200, 3500],
+        ['INFY', 1, 1500, 1500, 0, 0, 1600],
+      ],
+      trades: [],
+    },
+  }
   const h = holdingsOf([a]).rows
-  assert.deepEqual(h.map((r) => [r.sym, r.stop, r.target]), [['TCS', 3300, 3500], ['INFY', null, 1600]])
-  const act = activityOf([a], [{ t: 1, who: 'you', what: 'paused x' }, { t: 2, who: 'auto', what: 'Auto start: x' }])
-  assert.deepEqual(act.map((x) => [x.text, x.kind]), [['Auto start: x', 'sys'], ['You paused x', 'sys']])
+  assert.deepEqual(
+    h.map((r) => [r.sym, r.stop, r.target]),
+    [
+      ['TCS', 3300, 3500],
+      ['INFY', null, 1600],
+    ],
+  )
+  const act = activityOf(
+    [a],
+    [
+      { t: 1, who: 'you', what: 'paused x' },
+      { t: 2, who: 'auto', what: 'Auto start: x' },
+    ],
+  )
+  assert.deepEqual(
+    act.map((x) => [x.text, x.kind]),
+    [
+      ['Auto start: x', 'sys'],
+      ['You paused x', 'sys'],
+    ],
+  )
   console.log('levels ok')
 }

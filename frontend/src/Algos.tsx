@@ -260,7 +260,8 @@ export function AlgoCard({
 
       {a.gave_up && (
         <p role="alert" className="mt-2 text-sm text-destructive">
-          It crashed {a.restarts + 1} times today, so it isn't restarted again. Check its log, then start it yourself.
+          It crashed {a.restarts + 1} times today, so it isn't restarted again. Check its log, then start it
+          yourself.
         </p>
       )}
       {a.restarts > 0 && !a.gave_up && (
@@ -323,7 +324,15 @@ function Labelled({ label, children }: { label: string; children: React.ReactNod
   )
 }
 
-export function Setup({ algo: a, closed, onClose }: { algo: Algo; closed: string | null; onClose: () => void }) {
+export function Setup({
+  algo: a,
+  closed,
+  onClose,
+}: {
+  algo: Algo
+  closed: string | null
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState<Draft>(() => draftOf(a))
   const set = (part: Partial<Draft>) => setDraft((d) => ({ ...d, ...part }))
   const start = useAct((q: Parameters<typeof startAlgo>[1]) => startAlgo(a.strategy, q), onClose)

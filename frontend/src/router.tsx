@@ -24,6 +24,11 @@ import Engine from './Engine'
 import EngineAutotunePage from './EngineAutotunePage'
 import EngineRunPage from './EngineRunPage'
 import Simulator from './Simulator'
+import Algos from './Algos'
+import Phone from './Phone'
+import MobileApp, { M_TABS } from './mobile/MobileApp'
+import type { MTab } from './mobile/MobileApp'
+import { isPhone } from '@/lib/phone'
 import { ScanReview, ScansList } from './Scans'
 import BarReplay from './features/bar-replay'
 import EventsFeed from './EventsFeed'
@@ -524,6 +529,48 @@ const simulatorRoute = createRoute({
   component: Simulator,
 })
 
+// The engine's strategies running on this machine, pretend money only; made for a phone (Algos.tsx).
+const algosRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/algos',
+  component: Algos,
+})
+
+// The one screen made for a phone, without the app around it (Phone.tsx, and App.tsx leaves out the rail).
+const phoneRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/phone',
+  component: Phone,
+})
+
+// The phone app (mobile/MobileApp.tsx): its own shell, no rail. ?algo= and ?pos=algo:SYM are its sheets.
+type MobileSearch = { algo?: string; pos?: string }
+const mobileSearch = (s: MobileSearch & SearchSchemaInput): MobileSearch => ({
+  algo: typeof s.algo === 'string' ? s.algo : undefined,
+  pos: typeof s.pos === 'string' ? s.pos : undefined,
+})
+const mobileRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/m',
+  beforeLoad: () => {
+    throw redirect({ to: '/m/$tab', params: { tab: 'now' } })
+  },
+})
+function MobilePage() {
+  const { tab } = mobileTabRoute.useParams()
+  const { algo, pos } = mobileTabRoute.useSearch()
+  return <MobileApp tab={tab as MTab} algo={algo} pos={pos} />
+}
+const mobileTabRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/m/$tab',
+  validateSearch: mobileSearch,
+  beforeLoad: ({ params }) => {
+    if (!oneOf(M_TABS, params.tab)) throw redirect({ to: '/m/$tab', params: { tab: 'now' } })
+  },
+  component: MobilePage,
+})
+
 const engineRunRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/engine/runs/$runId',
@@ -796,6 +843,10 @@ const routeTree = rootRoute.addChildren([
   financeRoute,
   engineRoute,
   simulatorRoute,
+  algosRoute,
+  phoneRoute,
+  mobileRoute,
+  mobileTabRoute,
   engineRunRoute,
   engineAutotuneRoute,
   autopilotRoute,
@@ -807,6 +858,11 @@ const routeTree = rootRoute.addChildren([
   dashboardsRoute,
   dashboardRoute,
 ])
+
+// A phone opens on the phone app (/m). Only the first page of a visit: from there every page is a tap away,
+// and a link to a particular page (an alert's, say) still opens that page. The Android app opens /algos.
+if (isPhone() && ['/', '/algos', '/phone'].includes(location.pathname))
+  history.replaceState(null, '', '/m/now')
 
 export const router = createRouter({ routeTree, defaultErrorComponent: PageError })
 

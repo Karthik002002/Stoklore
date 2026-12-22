@@ -101,6 +101,13 @@ public class PortfolioCheck {
     }
 
     public static void main(String[] args) {
+        // the laptop's address: https only, and only its own pages stay inside the app
+        String lap = "https://my-mac.tail12.ts.net";
+        for (String s : new String[]{"my-mac.tail12.ts.net", " https://My-Mac.tail12.ts.net/ ", "https://my-mac.tail12.ts.net:443/algos?x=1"}) eq(Laptop.clean(s), lap, s);
+        eq(Laptop.clean("mac.ts.net:8443"), "https://mac.ts.net:8443", "port kept");
+        for (String s : new String[]{null, "", "  ", "http://my-mac.ts.net", "localhost", "javascript:alert(1)", "file:///data", "https://a@b.ts.net", "two words.net"}) eq(Laptop.clean(s), null, "refused: " + s);
+        ok(Laptop.inside(lap, lap + "/algos") && Laptop.inside(lap, lap + "/settings?tab=broker"), "own pages");
+        for (String s : new String[]{"https://evil.net/my-mac.tail12.ts.net", lap + ".evil.net/", "https://my-mac.tail12.ts.net@evil.net/", lap + ":8443/", "my-mac.tail12.ts.net", "intent://x"}) ok(!Laptop.inside(lap, s), "outside: " + s);
         // money formatting: Indian grouping, real minus
         eq(Portfolio.inr(120340), "₹1,20,340", "inr lakh");
         eq(Portfolio.inr(12345678.4), "₹1,23,45,678", "inr crore");

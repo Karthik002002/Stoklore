@@ -29,7 +29,7 @@ laya==0.3.5
 
 # LiteLLM proxy CLI - optional, only needed for the litellm/* model backend (see Settings > LiteLLM)
 # 1.100.4: first release past the 1.93.0 advisories that still caps langfuse <3 and mcp <2.
-litellm[proxy]==1.100.4
+litellm[proxy]==1.101.3
 # LiteLLM's Langfuse logging callback (litellm_settings.success_callback in litellm.config.yaml)
 # imports this directly - optional, only needed if that callback is enabled.
 # Pinned <3: litellm 1.100.4's callback reads langfuse.version.__version__, a submodule the SDK
@@ -39,3 +39,4 @@ langfuse==2.60.9
 # Net worth (/finance): parses CAMS / KFintech / NSDL / CDSL Consolidated Account Statement PDFs
 # (app/core/cas.py). MIT; 1.x uses pypdfium2, no GPL pdf backend.
 casparser==1.4.1
+qrcode==8.2  # authenticator setup QR (SVG, no Pillow)

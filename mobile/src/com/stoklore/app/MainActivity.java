@@ -348,6 +348,47 @@ public class MainActivity extends Activity {
         }).start();
     }
 
+    /** The Algos tab: one call to the user's own Stoklore (LaptopActivity.address), answered on window.onNative.
+     *  Only /api/algos and /api/trade/ paths (Trade mode, trade.js), only that address, with the sign-in cookie LaptopActivity's page got. Status 401 =
+     *  not signed in there yet; -1 = no address set. */
+    @JavascriptInterface
+    public void laptopApi(final String id, final String method, final String path, final String body) {
+        final String base = LaptopActivity.address(this);
+        new Thread(() -> {
+            int status = 0;
+            String out = "";
+            if (base == null) status = -1;
+            else if (!(path.startsWith("/api/algos") || path.startsWith("/api/trade/")) || path.contains("..") || !("GET".equals(method) || "POST".equals(method))) out = "not allowed";
+            else try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(base + path).openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(20000);
+                c.setRequestMethod(method);
+                c.setRequestProperty("Accept", "application/json");
+                String cookie = android.webkit.CookieManager.getInstance().getCookie(base);
+                if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                if ("POST".equals(method)) {
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json");
+                    try (java.io.OutputStream o = c.getOutputStream()) { o.write((body == null || body.isEmpty() ? "{}" : body).getBytes("UTF-8")); }
+                }
+                status = c.getResponseCode();
+                try (InputStream in = status < 400 ? c.getInputStream() : c.getErrorStream()) {
+                    ByteArrayOutputStream b = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    for (int n; in != null && (n = in.read(buf)) > 0; ) b.write(buf, 0, n);
+                    out = b.toString("UTF-8");
+                }
+                c.disconnect();
+                Http.note(android.net.Uri.parse(base).getHost(), status, "app");
+            } catch (Exception e) {
+                out = String.valueOf(e.getMessage());
+            }
+            final String js = "window.onNative(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(out) + ")";
+            runOnUiThread(() -> web.evaluateJavascript(js, null));
+        }).start();
+    }
+
     // ---- broker sync: the user's own Dhan access token, kept in app-private storage. It never goes back to the
     // page, into a backup or anywhere but api.dhan.co. ----
     private static final String BROKER_PREFS = "broker";
@@ -377,6 +418,16 @@ public class MainActivity extends Activity {
             final String js = "window.onNative(" + JSONObject.quote(id) + "," + r.status + "," + JSONObject.quote(r.body) + ")";
             runOnUiThread(() -> web.evaluateJavascript(js, null));
         }).start();
+    }
+
+    /** The host of the user's own Stoklore, or "" before one is set (Settings > Algos on your laptop). */
+    @JavascriptInterface
+    public String laptop() { String a = LaptopActivity.address(this); return a == null ? "" : Uri.parse(a).getHost(); }
+
+    /** Opens its Algos page on a screen of its own; `change` asks for the address first. */
+    @JavascriptInterface
+    public void openLaptop(final boolean change) {
+        runOnUiThread(() -> startActivity(new Intent(this, LaptopActivity.class).putExtra("change", change)));
     }
 
     /** Opens `url` in the app `pkg` when it's installed and handles the link, else (or with no pkg) in the browser. */
@@ -705,6 +756,8 @@ public class MainActivity extends Activity {
                 for (String n : new String[]{PortfolioJob.PORTFOLIO, PortfolioJob.STATE, "netlog.tsv"}) new java.io.File(getFilesDir(), n).delete();
                 Taps.erase(this);
             }
+            final String laptop = LaptopActivity.address(this);
+            runOnUiThread(() -> LaptopActivity.forget(laptop));
             for (String p : new String[]{"app", "ask", BACKUP_PREFS, BROKER_PREFS}) getSharedPreferences(p, MODE_PRIVATE).edit().clear().commit();
             getSystemService(android.app.job.JobScheduler.class).cancelAll();
             HoldingsWidget.update(this);

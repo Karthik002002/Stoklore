@@ -4,6 +4,9 @@
 Not every build is released: builds go to the phone; a release is a deliberate `./release.sh`.
 
 ## 3.7
+- **Trade mode:** a separate trading app inside the app: tap Trade in the top bar. Home (today's P&L, money, positions), Watch (your lists, live prices, charts), a Buy/Sell ticket with stop, target and risk/reward, Orders (exit, cancel, exit all), Algos and Server health. Paper orders only for now.
+- **Trade chart:** a full trading chart on every stock: 1m to 1D, candles, line or area, volume, EMA 20/50 and VWAP, an OHLC readout that follows your finger, your entry, stop and target drawn on it, and the day's open, high, low and volume. The phone fetches the prices itself; your server only sends the chart's layout.
+- **Algos tab:** the algos your own Stoklore runs at home, over your private Tailscale network, drawn by the app itself: today's P&L, each algo with one-tap start or pause, positions with their stop and target, finished trades, activity, and Server: a health check of the machine running it (database, prices, engine, backups, memory, disk). Close & stop asks first. Paper money only.
 - **Money check-up** (Wealth → Goals → More): a score out of 100 and one thing to fix this month.
 - **Insurance check:** your life and health cover against your loans and expenses.
 - **Lent and borrowed:** who owes whom, with a reminder. It counts in net worth only if you choose.

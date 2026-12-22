@@ -63,7 +63,7 @@ const PHASES: Phase[] = [
     color: 'var(--up)',
     status: 'Market open · closes 15:30',
     until: 'to close',
-    paths: ['/', '/chart', '/options', '/paper', '/live', '/alerts', '/risk'],
+    paths: ['/', '/chart', '/options', '/algos', '/paper', '/live', '/alerts', '/risk'],
   },
   {
     id: 'post',

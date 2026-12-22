@@ -6,6 +6,8 @@ why it exists, see the main [README](../README.md) — these docs are the
 
 - [Login](authentication.md) — the account, the session, and what the gate covers
 - [Installation](installation.md) — prerequisites, setup and per-OS commands
+- [Running on a server](server.md) — Stoklore and the algos on a small Tailscale-only server, deployed from the laptop with scripts/deploy.sh
+- [Trade mode](trade-app.md) — the phone app's own five-tab trading screens (paper orders), served by /api/trade
 - [Docker](docker.md) — run with `docker compose`, optional Ollama/LiteLLM/Langfuse, publish the image
 - [Dashboard & Watchlists](dashboard.md)
 - [Chat Agent](chat-agent.md)
@@ -29,6 +31,7 @@ why it exists, see the main [README](../README.md) — these docs are the
 - [Paper Trading](paper-trading.md)
 - [Live Trading (Dhan)](live-trading.md)
 - [Engine (C++ algo trading)](engine.md) — backtest sweeps and paper/live runs of an external C++ engine
+- [Algos on this machine](algos.md) — the engine's strategies on live prices with pretend money, run from your phone, with auto start each trading day
 - [Auto-tune blueprint](autotune-blueprint.md) — design for walk-forward self-tuning of engine params per stock (not built)
 - [Agent](agent.md)
 - [Workflows](workflows.md) — triggers, notifications, per-workflow pages

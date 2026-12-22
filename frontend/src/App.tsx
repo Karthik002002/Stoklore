@@ -10,6 +10,7 @@ import {
 } from '@tabler/icons-react'
 import { useEffect, useState } from 'react'
 import ErrorBoundary from '@/components/ErrorBoundary'
+import IdleSleep from './IdleSleep'
 import { useShortcut, useShortcutLabel } from '@/lib/shortcuts'
 import { useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -26,6 +27,7 @@ import {
   Toaster,
 } from '@/design-system'
 import { getEngineSettings } from '@/services/api'
+import { isPhone } from '@/lib/phone'
 import { cn } from '@/lib/utils'
 import ActivityTracker from './ActivityTracker'
 import ChatWidget from './ChatWidget'
@@ -35,6 +37,7 @@ import VoiceCapture from './VoiceCapture'
 import useRunNotifications from './agent/useRunNotifications'
 import WatchlistManager from './WatchlistManager'
 import GuiltBanner from './GuiltBanner'
+import PhoneNav from './nav/PhoneNav'
 import Profile from './Profile'
 import LoginGate from './LoginGate'
 import SignOutButton from './SignOutButton'
@@ -176,7 +179,9 @@ function ReloadButton() {
 const SIDEBAR_KEY = 'sidebar.hidden'
 const readHidden = () => {
   try {
-    return localStorage.getItem(SIDEBAR_KEY) === '1'
+    // on a phone the full rail would take most of the screen
+    const stored = localStorage.getItem(SIDEBAR_KEY)
+    return stored ? stored === '1' : matchMedia('(max-width: 640px)').matches
   } catch {
     return false
   }
@@ -222,6 +227,9 @@ function App() {
   // Full-screen workspaces whose bottom-right corner is taken (Bar Replay's controls, the chart page's
   // watchlist) get no floating chat button. Read from the router, so it follows navigation.
   const pathname = useRouterState({ select: (st) => st.location.pathname })
+  const phone = pathname === '/phone' || pathname === '/m' || pathname.startsWith('/m/')
+  // the full app on a phone: a top bar with ☰ instead of the rail, so pages get the whole width (nav/PhoneNav.tsx)
+  const phoneUi = isPhone()
   const hideChat = pathname.includes('/backtest/replay') || pathname === '/chart'
   const labelFor = (item: NavItem) => (item.to === '/engine' ? (engineName ?? item.label) : item.label)
   // the trading-day rail never hides: "hidden" collapses it to its 64px rail
@@ -263,11 +271,23 @@ function App() {
       </TooltipIcon>
     </>
   )
+  if (phone)
+    return (
+      <TooltipProvider>
+        <LoginGate>
+          <main>
+            <Outlet />
+          </main>
+        </LoginGate>
+        <Toaster position="top-center" closeButton />
+      </TooltipProvider>
+    )
   return (
     <TooltipProvider>
       <LoginGate>
-        <div className="flex min-h-screen ">
-          {sidebarHidden && navStyle !== 'day' && (
+        {phoneUi && <PhoneNav pathname={pathname} />}
+        <div className={phoneUi ? 'min-h-screen' : 'flex min-h-screen'}>
+          {!phoneUi && sidebarHidden && navStyle !== 'day' && (
             // A sliver on the left edge to bring the rail back - visible enough to find, small
             // enough to stay off the charts that now use the whole width.
             <button
@@ -280,10 +300,10 @@ function App() {
               <IconChevronRight className="size-3" />
             </button>
           )}
-          {!sidebarHidden && navStyle === 'radial' && (
+          {!phoneUi && !sidebarHidden && navStyle === 'radial' && (
             <RadialNav pathname={pathname} labelFor={labelFor} footer={footer} />
           )}
-          {navStyle === 'day' && (
+          {!phoneUi && navStyle === 'day' && (
             <DayRail
               pathname={pathname}
               labelFor={labelFor}
@@ -293,7 +313,7 @@ function App() {
             />
           )}
           <aside
-            className={`no-print sticky top-0 h-screen w-14 shrink-0 flex-col items-center gap-1 border-r bg-background py-4 ${sidebarHidden || navStyle !== 'rail' ? 'hidden' : 'flex'}`}
+            className={`no-print sticky top-0 h-screen w-14 shrink-0 flex-col items-center gap-1 border-r bg-background py-4 ${phoneUi || sidebarHidden || navStyle !== 'rail' ? 'hidden' : 'flex'}`}
           >
             <Link
               to="/"
@@ -317,13 +337,19 @@ function App() {
             screen. min-w-0 is what actually lets wide tables scroll inside this flex child
             instead of forcing the whole page to overflow sideways. */}
           <main className={`min-w-0 flex-1 px-2 py-3 `}>
-            <ErrorBoundary what="GuiltBanner" fallback={null}>
-              <GuiltBanner />
-            </ErrorBoundary>
+            {/* on a phone only on the home page: it would push every page's content down */}
+            {(!phoneUi || pathname === '/') && (
+              <ErrorBoundary what="GuiltBanner" fallback={null}>
+                <GuiltBanner />
+              </ErrorBoundary>
+            )}
             <Outlet />
           </main>
         </div>
 
+        <ErrorBoundary what="IdleSleep" fallback={null}>
+          <IdleSleep />
+        </ErrorBoundary>
         <ErrorBoundary what="ActivityTracker" fallback={null}>
           <ActivityTracker />
         </ErrorBoundary>

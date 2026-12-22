@@ -52,6 +52,8 @@ grep -v 'warning: \[options\]' build/android/javac.log || true
 "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --out build/android/stoklore.apk build/android/aligned.apk
 rm build/android/unsigned.apk build/android/aligned.apk build/android/aligned.apk.idsig 2>/dev/null || true
 echo "built $(pwd)/build/android/stoklore.apk  ($VNAME, code $VCODE, $STORE)"
+# the laptop serves the newest build at <tailscale address>/stoklore.apk, for the phone to download
+cp build/android/stoklore.apk ../frontend/public/stoklore.apk; [ -d ../frontend/dist ] && cp build/android/stoklore.apk ../frontend/dist/stoklore.apk
 
 # ---- Google Play: an Android App Bundle (.aab), signed with your upload key ----
 # Play takes bundles, not APKs. The same resources are linked again in Play's "proto" format, laid out as the

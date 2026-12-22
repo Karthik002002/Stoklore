@@ -1,6 +1,7 @@
 import type { LinkProps } from '@tanstack/react-router'
 import {
   ActivityIcon,
+  SmartphoneIcon,
   BellIcon,
   BotIcon,
   CandlestickChartIcon,
@@ -48,6 +49,8 @@ export const PAGES: { icon: typeof LayoutDashboardIcon; label: string; to: LinkP
   { icon: ZapIcon, label: 'Live Trading', to: '/live' },
   { icon: ShieldIcon, label: 'Book risk', to: '/risk' },
   { icon: CpuIcon, label: 'Algo engine', to: '/engine' },
+  { icon: SmartphoneIcon, label: 'Algos', to: '/algos' },
+  { icon: SmartphoneIcon, label: 'Phone app', to: '/m' },
   { icon: ActivityIcon, label: 'Simulator', to: '/simulator' },
   { icon: PlaneIcon, label: 'Autopilot', to: '/autopilot' },
   { icon: ChartNoAxesCombinedIcon, label: 'Trade Simulation', to: '/simulation' },

@@ -20,6 +20,7 @@ Play counts data that leaves the device to a third party as "shared". Stoklore s
 
 Notes for the form:
 - **Broker sync (Dhan access token):** the user starts it, and the token goes only to their own broker to fetch their own data. Play treats a transfer the user initiates to a third party they choose as not "sharing" ("user-initiated action"). If in doubt, also declare *Financial info → Other financial info* as shared for **App functionality**, which is already ticked above.
+- **Algos on your laptop:** the user enters the address of their own computer; the sign-in and taps go only there. User-initiated, nothing reaches the developer.
 - **Is all user data encrypted in transit?** → **Yes** (HTTPS only; `Http.java` refuses anything else).
 - **Can users request that their data is deleted?** → **Yes.** Everything is on the device: *Settings → Data → Erase everything on this phone*, or uninstall. No account means nothing is held anywhere else.
 - **Is data processed ephemerally?** Price requests are, on our side. The third parties' logging is theirs, which is why the types above are declared as shared.

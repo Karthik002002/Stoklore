@@ -12,6 +12,7 @@ import {
   IconChartHistogram,
   IconTarget,
   IconCpu,
+  IconDeviceMobile,
   IconRobot,
   IconShieldHalf,
   IconSitemap,
@@ -96,6 +97,7 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: IconCpu,
     items: [
       { to: '/engine', icon: IconCpu, label: 'Algo engine' },
+      { to: '/algos', icon: IconDeviceMobile, label: 'Algos' },
       { to: '/simulator', icon: IconActivity, label: 'Simulator' },
       { to: '/autopilot', icon: IconSteeringWheel, label: 'Autopilot' },
       { to: '/workflows', icon: IconSitemap, label: 'Workflows' },

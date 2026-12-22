@@ -22,6 +22,7 @@ from app.routers import router
 from app.routers import microcaps as microcaps_router
 from app.routers import options as options_router
 from app.routers import strength as strength_router
+from app.services import algos as algos_service
 from app.services import engine_jobs
 from app.services.jobs import (
     _auto_event_scan_loop,
@@ -64,6 +65,8 @@ def _startup():
     # The algo engine's background queue (queued jobs survive restarts; running ones are marked
     # interrupted) and the bar cache's 2-week sliding TTL - see engine_jobs.py and minute_data.py.
     engine_jobs.start()
+    # Algos that start themselves each trading day, crash restarts, and caffeinate - app/services/algos.py.
+    algos_service.start_scheduler()
     minute_data.start_ttl_sweeper()
     # Pulls each evening's bhavcopy and alerts on stocks newly passing the VCP read - see
     # app/routers/strength.py.
@@ -166,4 +169,6 @@ if os.path.isdir(_DIST):
         candidate = os.path.join(_DIST, full_path)
         if full_path and os.path.isfile(candidate):
             return FileResponse(candidate)
-        return FileResponse(os.path.join(_DIST, "index.html"))
+        # never cached: a phone's web view kept an old index.html, pointing at an old build without new pages.
+        # The assets it names carry a hash in their file names, so those can be cached for good.
+        return FileResponse(os.path.join(_DIST, "index.html"), headers={"Cache-Control": "no-cache"})

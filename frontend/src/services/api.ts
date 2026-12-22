@@ -1564,6 +1564,8 @@ export type AuthStatus = {
   username: string | null
   pin_length: number
   has_recovery_code: boolean
+  /** An authenticator app is on: a full login also needs its 6-digit code. */
+  totp: boolean
 }
 
 /** What every way in answers with. `recovery_code` appears only where a new one was issued. */
@@ -1584,8 +1586,8 @@ const authPost = <T>(path: string, body?: unknown) =>
   }).then(json<T>)
 
 /** The full login. Trusts this browser for 48 hours, after which the password is needed again. */
-export const login = (password: string, pin: string) =>
-  authPost<SignedIn>('/api/auth/login', { password, pin })
+export const login = (password: string, pin: string, code?: string) =>
+  authPost<SignedIn>('/api/auth/login', { password, pin, code })
 
 /** The PIN alone - only works on a browser the backend already trusts. */
 export const unlock = (pin: string) => authPost<SignedIn>('/api/auth/unlock', { pin })
@@ -1602,12 +1604,13 @@ export const logout = (forgetDevice = false) =>
 /** Re-proves the current password and PIN, then signs every other browser out and untrusts them. */
 export const changeCredentials = (
   next: { username: string; password: string; pin: string },
-  current: { password: string; pin: string },
+  current: { password: string; pin: string; code?: string },
 ) =>
   authPost<SignedIn>('/api/auth/change', {
     ...next,
     current_password: current.password,
     current_pin: current.pin,
+    current_code: current.code,
   })
 
 /** The one-time code: works from anywhere, including through a tunnel. Issues a fresh code. */
@@ -1615,8 +1618,16 @@ export const recoverAccount = (code: string, password: string, pin: string) =>
   authPost<SignedIn>('/api/auth/recover', { code, password, pin })
 
 /** A fresh recovery code, shown once. Needs the current password and PIN. */
-export const newRecoveryCode = (password: string, pin: string) =>
-  authPost<{ recovery_code: string }>('/api/auth/recovery-code', { password, pin })
+export const newRecoveryCode = (password: string, pin: string, code?: string) =>
+  authPost<{ recovery_code: string }>('/api/auth/recovery-code', { password, pin, code })
+
+/** Authenticator app: start returns a secret to add, confirm turns it on with the first code
+ *  (and signs every other browser out), off needs the password, PIN and a current code. */
+export const totpStart = (password: string, pin: string) =>
+  authPost<{ secret: string; uri: string; qr: string }>('/api/auth/totp/start', { password, pin })
+export const totpConfirm = (code: string) => authPost<SignedIn>('/api/auth/totp/confirm', { code })
+export const totpOff = (password: string, pin: string, code: string) =>
+  authPost<{ ok: true }>('/api/auth/totp/off', { password, pin, code })
 
 // There is no reset endpoint on purpose: one that needed no credentials would be reachable by any
 // page the browser opens. Wiping a forgotten login is `python -m app.reset_login` on the machine.
@@ -2612,6 +2623,99 @@ export const getSimRuns = () => fetch('/api/simulator/runs').then(json<SimRunRow
 export const startSim = (req: SimRequest) => pgSend<SimState>('/api/simulator/start', 'POST', req)
 export const controlSim = (c: { speed?: number; paused?: boolean; stop?: boolean }) =>
   pgSend<{ ok: true }>('/api/simulator/control', 'POST', c)
+
+// --- Algos (app/routers/algos.py): the engine's strategies on this machine, pretend money only ---
+
+export type AlgoStart = {
+  symbols: string[]
+  interval: '1m' | '5m' | '15m' | '1H'
+  params: Record<string, number>
+  max_loss: number
+  max_qty: number
+  max_orders: number
+}
+/** The engine's own status file, rewritten every second. Times are IST-shifted seconds. */
+export type AlgoLive = {
+  t: number
+  done: boolean
+  halted: boolean
+  why: string
+  paused: boolean
+  /** when the last price came, 0 before the first */
+  quoted: number
+  pnl: number
+  costs: number
+  orders: number
+  /** [symbol, signed qty, average price, last price, since (0 = not known), stop, target (0 = none; newer engines)] */
+  positions: [string, number, number, number, number, number?, number?][]
+  /** [symbol, in, out, signed qty, price in, price out, gross P&L] */
+  trades: [string, number, number, number, number, number, number][]
+}
+export type Algo = {
+  strategy: string
+  defaults: Record<string, number>
+  status: 'off' | 'preparing' | 'running' | 'stopping' | 'done' | 'crashed'
+  step: string | null
+  error: string | null
+  settings: (AlgoStart & { day: string }) | null
+  live: AlgoLive | null
+  log: string[]
+  pausing: boolean
+  /** starts by itself every trading day at 09:05 with its last settings */
+  auto: boolean
+  /** crash restarts today, and whether it gave up after the third */
+  restarts: number
+  gave_up: boolean
+  free: boolean // on the free quotes, a few seconds behind (no valid Dhan login when it started)
+  /** stop and target set from the phone, per held symbol */
+  levels: Record<string, { stop: number | null; target: number | null }>
+}
+export type AlgosState = {
+  now: number
+  open: boolean
+  /** why nothing can be started right now */
+  closed: string | null
+  token: { set: boolean; until: string | null }
+  battery: { percent: number; plugged: boolean } | null
+  /** why the next auto start would fail (an expiring Dhan login), or null */
+  auto_warning: string | null
+  /** the day's caffeinate is keeping the laptop awake */
+  awake: boolean
+  /** today's own actions and the scheduler's, for Activity. t is IST-shifted seconds */
+  actions: { t: number; who: 'you' | 'auto'; what: string }[]
+  algos: Algo[]
+}
+export const getAlgos = () => fetch('/api/algos').then(json<AlgosState>)
+const algoPost = (strategy: string, what: string, body?: unknown) =>
+  pgSend<AlgosState>(`/api/algos/${encodeURIComponent(strategy)}/${what}`, 'POST', body)
+export const startAlgo = (strategy: string, req: AlgoStart) => algoPost(strategy, 'start', req)
+export const pauseAlgo = (strategy: string, paused: boolean) => algoPost(strategy, 'pause', { paused })
+export const stopAlgo = (strategy: string) => algoPost(strategy, 'stop')
+export const autoAlgo = (strategy: string, on: boolean) => algoPost(strategy, 'auto', { on })
+export const setAlgoLevels = (strategy: string, symbol: string, stop: number | null, target: number | null) =>
+  algoPost(strategy, 'levels', { symbol, stop, target })
+export type AlgoBar = { t: number; o: number; h: number; l: number; c: number; v: number }
+export const getAlgoBars = (symbol: string, interval: string) =>
+  fetch(`/api/algos/bars?symbol=${encodeURIComponent(symbol)}&interval=${interval}`).then(
+    json<{ bars: AlgoBar[] }>,
+  )
+export type PastTrade = {
+  algo: string
+  day: string
+  sym: string
+  at: number
+  out: number
+  qty: number
+  pin: number
+  pout: number
+  pnl: number
+}
+export const getAlgoHistory = (days: number) =>
+  fetch(`/api/algos/history?days=${days}`).then(json<{ trades: PastTrade[] }>)
+// every running one at once, and the laptop itself (Phone.tsx)
+export const pauseAlgos = (paused: boolean) => pgSend<AlgosState>('/api/algos/pause', 'POST', { paused })
+export const stopAlgos = () => pgSend<AlgosState>('/api/algos/stop', 'POST')
+export const sleepLaptop = () => pgSend<AlgosState>('/api/algos/sleep', 'POST')
 
 export const runEngineBacktest = (req: EngineBacktestRequest) =>
   fetch('/api/engine/backtest', {

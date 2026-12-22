@@ -4,7 +4,7 @@ middleware in main.py; these endpoints are the only ones it lets through unauthe
 The shape of it:
 
     setup     once, from the machine itself      -> account + recovery code + session + trust
-    login     password + PIN                     -> session + 48h device trust
+    login     password + PIN (+ authenticator)   -> session + 48h device trust
     unlock    PIN alone, trusted browser only    -> session
     recover   one-time code + new credentials    -> works from anywhere, revokes everything else
 
@@ -14,6 +14,7 @@ sends the request whatever CORS says about reading the reply, and needs no cooki
 only way to wipe a forgotten login is the script on the machine: `python -m app.reset_login`.
 """
 from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel
 
 from app.core import auth
 from app.schemas import LoginRequest, RecoverRequest, SetupRequest, UnlockRequest
@@ -77,6 +78,7 @@ def auth_status(request: Request):
         "username": auth.username() if auth.configured() else None,
         "pin_length": auth.MIN_PIN,
         "has_recovery_code": auth.has_recovery_code(),
+        "totp": auth.totp_enabled(),
     }
 
 
@@ -110,10 +112,11 @@ def auth_login(req: LoginRequest, request: Request, response: Response):
     wait = auth.locked_for(client)
     if wait:
         raise HTTPException(status_code=429, detail=f"too many attempts - try again in {wait}s")
-    if not auth.check_credentials(req.password, req.pin):
+    # Both checks always run (no short-circuit), and one message for every field: which was wrong is a hint.
+    ok = auth.check_credentials(req.password, req.pin)
+    if not (auth.check_totp(req.code or "") and ok):
         auth.record_failure(client)
-        # One message for both fields: which one was wrong is a hint.
-        raise HTTPException(status_code=401, detail="wrong password or PIN")
+        raise HTTPException(status_code=401, detail="wrong password, PIN or code" if auth.totp_enabled() else "wrong password or PIN")
     auth.clear_failures(client)
     return _sign_in(request, response, trust_device=True)
 
@@ -160,8 +163,8 @@ def auth_change(req: SetupRequest, request: Request, response: Response):
 
     Every other session and every trusted device is dropped - if the reason for changing is that
     something leaked, leaving them alive would defeat the change."""
-    if not auth.check_credentials(req.current_password or "", req.current_pin or ""):
-        raise HTTPException(status_code=401, detail="current password or PIN is wrong")
+    if not (auth.check_credentials(req.current_password or "", req.current_pin or "") and auth.check_totp(req.current_code or "")):
+        raise HTTPException(status_code=401, detail="current password, PIN or code is wrong")
     problem = auth.validate_new_credentials(req.username, req.password, req.pin)
     if problem:
         raise HTTPException(status_code=422, detail=problem)
@@ -191,6 +194,7 @@ def auth_recover(req: RecoverRequest, request: Request, response: Response):
         raise HTTPException(status_code=422, detail=problem)
     auth.clear_failures(client)
     auth.set_credentials(auth.username() or "", req.password, req.pin)
+    auth.disable_totp()  # the recovery code is also the way back from a lost authenticator
     auth.end_all_sessions()
     code = auth.issue_recovery_code()  # the used one is now spent
     return {**_sign_in(request, response, trust_device=True), "recovery_code": code}
@@ -200,6 +204,53 @@ def auth_recover(req: RecoverRequest, request: Request, response: Response):
 def auth_new_recovery_code(req: LoginRequest):
     """A fresh recovery code, shown once. Re-proves the password and PIN first - otherwise an open
     laptop would hand out a permanent key to the app."""
-    if not auth.check_credentials(req.password, req.pin):
-        raise HTTPException(status_code=401, detail="wrong password or PIN")
+    _reprove(req)
     return {"recovery_code": auth.issue_recovery_code()}
+
+
+def _reprove(req: LoginRequest):
+    if not (auth.check_credentials(req.password, req.pin) and auth.check_totp(req.code or "")):
+        raise HTTPException(status_code=401, detail="wrong password, PIN or code")
+
+
+@router.post("/api/auth/totp/start")
+def totp_start(req: LoginRequest):
+    """Step 1 of turning the authenticator on: a new secret for the app to scan or type. Not active
+    until /confirm sees a code from it, so a typo here can't lock you out."""
+    if auth.totp_enabled():
+        raise HTTPException(status_code=409, detail="the authenticator is already on")
+    _reprove(req)
+    secret = auth.start_totp()
+    import base64
+    import io
+
+    import qrcode
+    import qrcode.image.svg
+
+    label = f"Stoklore:{auth.username() or 'me'}".replace(" ", "%20")
+    uri = f"otpauth://totp/{label}?secret={secret}&issuer=Stoklore"
+    buf = io.BytesIO()
+    qrcode.make(uri, image_factory=qrcode.image.svg.SvgPathImage, border=2).save(buf)
+    return {"secret": secret, "uri": uri, "qr": "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode()}
+
+
+class TotpConfirm(BaseModel):
+    code: str
+
+
+@router.post("/api/auth/totp/confirm")
+def totp_confirm(req: TotpConfirm, request: Request, response: Response):
+    """Step 2: the first code from the app turns it on. Every other browser is signed out, so each
+    one has to pass the new code to get back in."""
+    if not auth.confirm_totp(req.code):
+        raise HTTPException(status_code=401, detail="that code doesn't match - check the phone's clock and try again")
+    auth.end_all_sessions()
+    return _sign_in(request, response, trust_device=True)
+
+
+@router.post("/api/auth/totp/off")
+def totp_off(req: LoginRequest):
+    """Needs the password, PIN and a current code. Lost the phone? The recovery code turns it off."""
+    _reprove(req)
+    auth.disable_totp()
+    return {"ok": True}

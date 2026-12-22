@@ -127,6 +127,9 @@
         <!-- the small box the tile and the spend widget's "Other" open: its own task, so the app doesn't come up behind it -->
         <activity android:name=".SpendActivity" android:exported="false" android:theme="@style/SpendDialog" android:taskAffinity="" android:excludeFromRecents="true" android:noHistory="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize" android:windowSoftInputMode="stateVisible|adjustResize" />
+        <!-- the user's own Stoklore on their laptop: a web view without the app's bridge -->
+        <activity android:name=".LaptopActivity" android:exported="false" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density" />
         <!-- only the system may bind it -->
         <service android:name=".SpendTile" android:exported="true" android:label="Stoklore" android:icon="@drawable/ic_stat" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
